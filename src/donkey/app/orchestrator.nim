@@ -639,7 +639,6 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
     commitments = result.blackboard.renderForUser(),
     skills = skillsBlock)
 
-  const MaxAttachmentsPerTurn = 10
   var attachmentUrls = userPayload.mediaUrls
   if attachmentUrls.len == 0 and userPayload.mediaUrl.len > 0:
     attachmentUrls = @[userPayload.mediaUrl]
