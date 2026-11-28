@@ -40,6 +40,7 @@ const
   TelegramApiBase*   = "https://api.telegram.org"
   DefaultPollTimeout = 1    ## 1 s: short enough for multi-channel fairness
   TelegramMaxChars*  = 4096 ## Telegram sendMessage hard limit
+  RichMaxChars*      = 32768 ## Bot API 10.1 rich-message text limit
   TelegramCaptionLimit* = 1024 ## media caption limit
   TelegramMaxUploadBytes* = 50 * 1024 * 1024
     ## Bot API upload ceiling. The size is checked before any byte is read, so
@@ -266,6 +267,25 @@ func renderTelegramHtml*(text: string; isHtml = false): string =
 
 # ── ChannelPort implementation ────────────────────────────────────────────────
 
+proc buildRichSendBody*(chatId: int64; html, replyTo: string;
+                        firstChunk: bool): JsonNode =
+  ## Payload for sendRichMessage. That method uses `reply_parameters` instead
+  ## of `reply_to_message_id`, and has no `parse_mode` (content is in the
+  ## rich_message object). Kept pure so the wire shape can be tested offline.
+  var body = %* {"chat_id": chatId, "rich_message": %* {"html": html}}
+  let (_, messageId, threadId) = splitTelegramReplyTarget(replyTo)
+  if threadId.len > 0:
+    try: body["message_thread_id"] = %parseBiggestInt(threadId)
+    except ValueError: discard
+  if firstChunk and messageId.len > 0:
+    try:
+      body["reply_parameters"] = %* {
+        "message_id": parseBiggestInt(messageId),
+        "allow_sending_without_reply": true
+      }
+    except ValueError: discard
+  body
+
 proc applyReplyTarget(body: var JsonNode; replyTo: string; firstChunk: bool) =
   ## Splits the composite reply target into the message id and the forum
   ## thread. The anchor belongs to the first chunk only, but the thread belongs
@@ -290,7 +310,8 @@ proc applyReplyTarget(body: var JsonNode; replyTo: string; firstChunk: bool) =
       discard
 
 proc sendMessageBody(a: TelegramAdapter; body: JsonNode; replyTo: string;
-                     firstChunk: bool): Result[JsonNode, string] {.gcsafe.} =
+                     firstChunk: bool;
+                     methodName = "sendMessage"): Result[JsonNode, string] {.gcsafe.} =
   ## Posts a sendMessage payload. When the reply anchor no longer exists, the
   ## API refuses the whole message; retry once without the anchor so the text
   ## still arrives. A per-chat flood window is respected before the call.
@@ -298,7 +319,7 @@ proc sendMessageBody(a: TelegramAdapter; body: JsonNode; replyTo: string;
   let waitMs = a.flood.remainingMs(chatId, epochMs())
   if waitMs > 0:
     sleep(int(min(waitMs, FloodMaxWaitMs)))
-  let res = a.post("sendMessage", body)
+  let res = a.post(methodName, body)
   if res.isErr:
     let retryAfter = parseRetryAfterMs(res.error)
     if retryAfter > 0:
@@ -307,16 +328,18 @@ proc sendMessageBody(a: TelegramAdapter; body: JsonNode; replyTo: string;
   if firstChunk and replyTo.len > 0 and isMissingReplyAnchorError(res.error):
     var retry = body
     retry.delete("reply_to_message_id")
-    return a.post("sendMessage", retry)
+    retry.delete("reply_parameters")
+    return a.post(methodName, retry)
   if body.hasKey("message_thread_id") and isMissingThreadError(res.error):
     ## The topic is gone; deliver to the chat root instead of dropping it.
     var retry = body
     retry.delete("message_thread_id")
-    let second = a.post("sendMessage", retry)
+    let second = a.post(methodName, retry)
     if second.isOk or not isMissingReplyAnchorError(second.error):
       return second
     retry.delete("reply_to_message_id")
-    return a.post("sendMessage", retry)
+    retry.delete("reply_parameters")
+    return a.post(methodName, retry)
   res
 
 proc sendChunkOnce(a: TelegramAdapter; chatId: int64; text, replyTo: string;
@@ -335,6 +358,19 @@ proc sendChunkOnce(a: TelegramAdapter; chatId: int64; text, replyTo: string;
   plain = withLinkPreviewPolicy(plain, a.settings.linkPreviews)
   discard ? a.sendMessageBody(plain, replyTo, firstChunk)
   ok()
+
+proc sendRichOnce(a: TelegramAdapter; chatId: int64; text, replyTo: string;
+                  firstChunk: bool;
+                  isHtml = false): Result[string, string] =
+  ## Sends a Markdown table as a rich message, so Telegram renders a real
+  ## <table> instead of the flattened text of a regular message. On failure the
+  ## caller falls through to the regular path (HTML, then raw text).
+  let clean = sanitizeForTelegram(text)
+  let html = if isHtml: clean else: markdownToRichHtml(clean)
+  let body = buildRichSendBody(chatId, html, replyTo, firstChunk)
+  let res = a.sendMessageBody(body, replyTo, firstChunk, "sendRichMessage")
+  if res.isErr: return err(res.error)
+  ok($res.value["result"]["message_id"].getInt())
 
 proc sendChunk(a: TelegramAdapter; chatId: int64; text, replyTo: string;
                firstChunk: bool;
@@ -589,6 +625,13 @@ proc send*(a: TelegramAdapter; msg: OutboundMessage): Result[void, string] =
         ? a.sendChunk(chatId, chunk, msg.replyTo, false, msg.isHtml)
     return ok()
 
+  ## A table cannot be rendered in a regular message: send it as rich content
+  ## (Bot API 10.1+) when it fits, without splitting the table across chunks.
+  if not msg.isHtml and hasMarkdownTable(msg.text) and
+     msg.text.len <= RichMaxChars:
+    let rich = a.sendRichOnce(chatId, msg.text, msg.replyTo, true, msg.isHtml)
+    if rich.isOk: return ok()
+
   for i, chunk in splitForTelegram(msg.text, TelegramMaxChars):
     ? a.sendChunk(chatId, chunk, msg.replyTo, i == 0, msg.isHtml)
   ok()
@@ -617,20 +660,28 @@ proc sendReturnId*(a: TelegramAdapter; msg: OutboundMessage): Result[string, str
     return ok("")   ## the API refuses empty text; nothing to deliver
 
   var lastId = ""
-  for i, chunk in splitForTelegram(msg.text, TelegramMaxChars):
-    let html = renderTelegramHtml(chunk, msg.isHtml)
-    var body = %* {"chat_id": chatId, "text": html, "parse_mode": "HTML"}
-    body = withLinkPreviewPolicy(body, a.settings.linkPreviews)
-    applyReplyTarget(body, msg.replyTo, i == 0)
-    let res = a.sendMessageBody(body, msg.replyTo, i == 0)
-    if res.isOk:
-      lastId = $res.value["result"]["message_id"].getInt()
-    else:
-      # Fallback
-      body.delete("parse_mode")
-      body["text"] = %chunk
-      let res2 = ? a.sendMessageBody(body, msg.replyTo, i == 0)
-      lastId = $res2["result"]["message_id"].getInt()
+  var sentRich = false
+  if not msg.isHtml and hasMarkdownTable(msg.text) and
+     msg.text.len <= RichMaxChars:
+    let rich = a.sendRichOnce(chatId, msg.text, msg.replyTo, true, msg.isHtml)
+    if rich.isOk:
+      lastId = rich.value
+      sentRich = true
+  if not sentRich:
+    for i, chunk in splitForTelegram(msg.text, TelegramMaxChars):
+      let html = renderTelegramHtml(chunk, msg.isHtml)
+      var body = %* {"chat_id": chatId, "text": html, "parse_mode": "HTML"}
+      body = withLinkPreviewPolicy(body, a.settings.linkPreviews)
+      applyReplyTarget(body, msg.replyTo, i == 0)
+      let res = a.sendMessageBody(body, msg.replyTo, i == 0)
+      if res.isOk:
+        lastId = $res.value["result"]["message_id"].getInt()
+      else:
+        # Fallback
+        body.delete("parse_mode")
+        body["text"] = %chunk
+        let res2 = ? a.sendMessageBody(body, msg.replyTo, i == 0)
+        lastId = $res2["result"]["message_id"].getInt()
   ok(lastId)
 
 proc editMessage*(a: TelegramAdapter; userId: UserId;
@@ -642,6 +693,16 @@ proc editMessage*(a: TelegramAdapter; userId: UserId;
   let chatId = parseBiggestInt(rawId).int64
   let sanitizedText = sanitizeForTelegram(text)
   let chunks = planEditChunks(sanitizedText, TelegramMaxChars)
+  if not isHtml and chunks.len == 1 and hasMarkdownTable(chunks[0]) and
+     chunks[0].len <= RichMaxChars:
+    ## Editing in place keeps a real table; regular HTML would flatten it.
+    let richBody = %* {
+      "chat_id": chatId,
+      "message_id": parseBiggestInt(msgId),
+      "rich_message": %* {"html": markdownToRichHtml(sanitizedText)}
+    }
+    let richRes = a.post("editMessageText", richBody)
+    if richRes.isOk or isEditNoopError(richRes.error): return ok()
   let html = renderTelegramHtml(chunks[0], isHtml)
   var body = %* {"chat_id": chatId, "message_id": parseBiggestInt(msgId), "text": html, "parse_mode": "HTML"}
   let res = a.post("editMessageText", body)

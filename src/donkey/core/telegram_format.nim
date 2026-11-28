@@ -105,8 +105,58 @@ func findFenceClose(md: string; start, runLen: int): int =
       inc i
   -1
 
-func markdownToTelegramHtml*(md: string): string =
-  ## Robust Markdown -> Telegram HTML converter.
+func isTableSeparatorLine*(line: string): bool =
+  ## GFM separator row: `|---|`, `|:--:|--:|`. Needs at least one dash.
+  let s = line.strip
+  s.len > 0 and '-' in s and s.allCharsInSet({'-', '|', ' ', ':'})
+
+func splitTableRow(line: string): seq[string] =
+  var s = line.strip
+  if s.len > 0 and s[0] == '|': s = s[1 ..< s.len]
+  if s.len > 0 and s[^1] == '|': s = s[0 ..< ^1]
+  for part in s.split('|'):
+    result.add(part.strip)
+
+func hasMarkdownTable*(md: string): bool =
+  ## True when a line starting with `|` is followed by a GFM separator row.
+  ## Used to decide between a regular message and a rich message (real table).
+  var header = false
+  var i = 0
+  while i < md.len:
+    var j = md.find('\n', i)
+    if j < 0: j = md.len
+    let line = md[i ..< j].strip
+    if header and isTableSeparatorLine(line):
+      return true
+    elif line.len > 0 and line[0] == '|':
+      header = true
+    elif line.len > 0:
+      header = false
+    i = j + 1
+  false
+
+func richBlockSuffix(buf: string): bool =
+  ## A block just closed; Telegram breaks the line already, so a bare newline
+  ## must not become an extra <br> next to a block container.
+  for tag in ["</table>", "</pre>", "</blockquote>", "</h1>", "</h2>",
+              "</h3>", "</h4>", "</h5>", "</h6>"]:
+    if buf.endsWith(tag): return true
+  false
+
+func richBlockAhead(md: string; pos: int): bool =
+  ## The next content is a block (table, heading, quote or fence), which
+  ## likewise supplies its own line break.
+  var j = pos
+  while j < md.len and (md[j] == '\n' or md[j] == '\r'): inc j
+  if j >= md.len: return false
+  case md[j]
+  of '|', '#', '>': true
+  of '`': backtickRun(md, j) >= 3
+  else: false
+
+func renderMarkdown(md: string; rich: bool): string =
+  ## Robust Markdown -> Telegram HTML converter. With `rich`, emits the
+  ## superset used by rich messages (real `<table>`, `<h1>`..`<h6>`).
   ## Implementation logic inspired by nullclaw.
   var buf = ""
   var i = 0
@@ -163,9 +213,14 @@ func markdownToTelegramHtml*(md: string): string =
         i += level + 1 # skip "### "
         var endIdx = md.find('\n', i)
         if endIdx < 0: endIdx = md.len
-        buf.add("<b>")
-        buf.add(markdownToTelegramHtml(md[i ..< endIdx]))
-        buf.add("</b>")
+        if rich:
+          buf.add("<h" & $level & ">")
+          buf.add(renderMarkdown(md[i ..< endIdx], rich))
+          buf.add("</h" & $level & ">")
+        else:
+          buf.add("<b>")
+          buf.add(renderMarkdown(md[i ..< endIdx], rich))
+          buf.add("</b>")
         i = endIdx
         lineStart = true
         continue
@@ -180,7 +235,7 @@ func markdownToTelegramHtml*(md: string): string =
         let contentStart = if i + 1 < md.len and md[i + 1] == ' ': i + 2 else: i + 1
         let lineContent = md[contentStart ..< endIdx]
         
-        buf.add(markdownToTelegramHtml(lineContent))
+        buf.add(renderMarkdown(lineContent, rich))
         
         i = endIdx
         if i < md.len:
@@ -202,7 +257,7 @@ func markdownToTelegramHtml*(md: string): string =
       let close = findUnescaped(md, "**", i + 2)
       if close >= 0:
         buf.add("<b>")
-        buf.add(markdownToTelegramHtml(md[i + 2 ..< close]))
+        buf.add(renderMarkdown(md[i + 2 ..< close], rich))
         buf.add("</b>")
         i = close + 2
         lineStart = false
@@ -213,7 +268,7 @@ func markdownToTelegramHtml*(md: string): string =
       let close = findUnescaped(md, "__", i + 2)
       if close >= 0:
         buf.add("<b>")
-        buf.add(markdownToTelegramHtml(md[i + 2 ..< close]))
+        buf.add(renderMarkdown(md[i + 2 ..< close], rich))
         buf.add("</b>")
         i = close + 2
         lineStart = false
@@ -224,7 +279,7 @@ func markdownToTelegramHtml*(md: string): string =
       let close = findUnescaped(md, "*", i + 1)
       if close > i + 1:
         buf.add("<i>")
-        buf.add(markdownToTelegramHtml(md[i + 1 ..< close]))
+        buf.add(renderMarkdown(md[i + 1 ..< close], rich))
         buf.add("</i>")
         i = close + 1
         lineStart = false
@@ -235,7 +290,7 @@ func markdownToTelegramHtml*(md: string): string =
       let close = findUnescaped(md, "_", i + 1)
       if close > i + 1:
         buf.add("<i>")
-        buf.add(markdownToTelegramHtml(md[i + 1 ..< close]))
+        buf.add(renderMarkdown(md[i + 1 ..< close], rich))
         buf.add("</i>")
         i = close + 1
         lineStart = false
@@ -246,7 +301,7 @@ func markdownToTelegramHtml*(md: string): string =
       let close = findUnescaped(md, "~~", i + 2)
       if close >= 0:
         buf.add("<s>")
-        buf.add(markdownToTelegramHtml(md[i + 2 ..< close]))
+        buf.add(renderMarkdown(md[i + 2 ..< close], rich))
         buf.add("</s>")
         i = close + 2
         lineStart = false
@@ -269,11 +324,11 @@ func markdownToTelegramHtml*(md: string): string =
           lineStart = false
           continue
 
-    # ── Tables | col | → clean text lines ──
-    # Markdown tables: | A | B | \n |---|---|\n | 1 | 2 |
-    # Telegram has no table HTML; strip syntax and format as clean text.
+    # ── Tables ──
+    # Regular messages: flat " • " lines (no <table> in regular Telegram HTML).
+    # Rich messages: a real <table>, with inline conversion inside each cell.
     if md[i] == '|':
-      var tableLines: seq[string] = @[]
+      var rows: seq[seq[string]] = @[]
       var j = i
       var foundTable = false
       while j < md.len:
@@ -282,34 +337,46 @@ func markdownToTelegramHtml*(md: string): string =
         let line = md[j ..< lineEndIdx].strip
         if line.len > 0 and line[0] == '|':
           foundTable = true
-          let isSep = (let body = line[1 ..< line.len]; body.len > 0 and body.allCharsInSet({'-', '|', ' ', ':'}))
-          if not isSep:
-            var cells = line
-            if cells[^1] == '|': cells = cells[0 ..< ^1]
-            if cells.len > 0 and cells[0] == '|': cells = cells[1 ..< cells.len]
-            let parts = cells.split('|')
-            var cleanParts: seq[string]
-            for p in parts:
-              let stripped = p.strip
-              if stripped.len > 0: cleanParts.add(stripped)
-            tableLines.add(cleanParts.join(" • "))
+          if not isTableSeparatorLine(line):
+            rows.add(splitTableRow(line))
         elif foundTable:
           break
         if lineEnd < 0:
           j = md.len
           break
         j = lineEnd + 1
-      if foundTable and tableLines.len > 0:
-        for t in tableLines:
-          buf.add(t)
-          buf.add('\n')
+      if foundTable and rows.len > 0:
+        if rich:
+          buf.add("<table>")
+          for rowIdx, row in rows:
+            let cellTag = if rowIdx == 0: "th" else: "td"
+            buf.add("<tr>")
+            for cell in row:
+              buf.add("<" & cellTag & ">")
+              buf.add(renderMarkdown(cell, rich))
+              buf.add("</" & cellTag & ">")
+            buf.add("</tr>")
+          buf.add("</table>")
+        else:
+          for row in rows:
+            var parts: seq[string] = @[]
+            for cell in row:
+              parts.add(renderMarkdown(cell, rich))
+            buf.add(parts.join(" • "))
+            buf.add('\n')
         i = j
         lineStart = true
         continue
 
     # ── Normal character ──
     if md[i] == '\n':
-      buf.add('\n')
+      ## Rich HTML collapses bare newlines; materialise prose breaks as <br>,
+      ## but leave them literal at block boundaries (a <br> there adds a blank
+      ## line or becomes an invalid child of a container).
+      if rich and not richBlockSuffix(buf) and not richBlockAhead(md, i + 1):
+        buf.add("<br>")
+      else:
+        buf.add('\n')
       lineStart = true
     else:
       case md[i]
@@ -321,3 +388,11 @@ func markdownToTelegramHtml*(md: string): string =
     i += 1
 
   result = buf
+
+func markdownToTelegramHtml*(md: string): string =
+  ## HTML for a regular Telegram message (no table, no heading tags).
+  renderMarkdown(md, false)
+
+func markdownToRichHtml*(md: string): string =
+  ## HTML for a rich Telegram message: real tables and h1-h6 headings.
+  renderMarkdown(md, true)

@@ -98,5 +98,33 @@ proc runTests*() =
       check markdownToTelegramHtml("__a \\___") == "<b>a _</b>"
       check markdownToTelegramHtml("~~a \\~~~") == "<s>a ~</s>"
 
+  suite "telegram_format — rich messages (real tables)":
+
+    test "detects a GFM table and ignores stray pipes in prose":
+      check hasMarkdownTable("| A | B |\n|---|---|\n| 1 | 2 |")
+      check hasMarkdownTable("texto\n\n| A | B |\n|:--|--:|\n| 1 | 2 |")
+      check not hasMarkdownTable("use ||spoiler|| ou `a | b` na frase")
+      check not hasMarkdownTable("| A | B |\ntexto sem linha separadora")
+
+    test "rich HTML renders a real table with inline formatting in cells":
+      let md = "| Camada | ByteRover | Meu `MEMORY.md` |\n|---|---|---|\n| **Esquema** | Context Tree `Domain > Topic` | Lista plana |\n| **Retrieval** | <100 ms | lendo na mão |"
+      check markdownToRichHtml(md) ==
+        "<table><tr><th>Camada</th><th>ByteRover</th><th>Meu <code>MEMORY.md</code></th></tr>" &
+        "<tr><td><b>Esquema</b></td><td>Context Tree <code>Domain &gt; Topic</code></td><td>Lista plana</td></tr>" &
+        "<tr><td><b>Retrieval</b></td><td>&lt;100 ms</td><td>lendo na mão</td></tr></table>"
+
+    test "regular HTML keeps the flat rendering but escapes and converts cells":
+      let md = "| A | B |\n|---|---|\n| <100 ms | `code` |"
+      check markdownToTelegramHtml(md) == "A • B\n&lt;100 ms • <code>code</code>\n"
+
+    test "rich HTML renders headings as h1-h6":
+      check markdownToRichHtml("## Titulo") == "<h2>Titulo</h2>"
+      check markdownToTelegramHtml("## Titulo") == "<b>Titulo</b>"
+
+    test "rich HTML materialises line breaks that Telegram would collapse":
+      check markdownToRichHtml("linha 1\nlinha 2") == "linha 1<br>linha 2"
+      check markdownToRichHtml("## Titulo\ntexto") == "<h2>Titulo</h2>\ntexto"
+      check markdownToTelegramHtml("linha 1\nlinha 2") == "linha 1\nlinha 2"
+
 when isMainModule:
   runTests()

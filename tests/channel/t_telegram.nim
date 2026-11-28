@@ -252,5 +252,21 @@ proc runTests*() =
       let a = newTelegramAdapter("token", resolverPath)
       check a.http.retryConflict
 
+  suite "telegram rich messages (real tables)":
+
+    test "rich body carries rich_message.html and reply_parameters":
+      let body = buildRichSendBody(42, "<table><tr><th>A</th></tr></table>", "999#c123#t7", true)
+      check body["chat_id"].getInt() == 42
+      check body["rich_message"]["html"].getStr() == "<table><tr><th>A</th></tr></table>"
+      check body["reply_parameters"]["message_id"].getInt() == 123
+      check body["message_thread_id"].getInt() == 7
+      check not body.hasKey("parse_mode")
+      check not body.hasKey("text")
+
+    test "a continuation chunk does not reply to the anchor":
+      let body = buildRichSendBody(42, "<table></table>", "999#c123", false)
+      check not body.hasKey("reply_parameters")
+      check body["chat_id"].getInt() == 42
+
 when isMainModule:
   runTests()
