@@ -34,6 +34,8 @@ src/donkey/app/orchestrator
 docs/*
 !docs/hermes-mining/
 !docs/hermes-mining/**
+!docs/rfc/
+!docs/rfc/**
 .ralph-tui/
 
 # Downloaded SDKs (análise apenas, não são deps)

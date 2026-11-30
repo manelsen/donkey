@@ -81,6 +81,9 @@ See [Installation Guide](getting_started/installation.md) for detailed setup.
 - [Outbound Presentation](architecture.md) - UI surface ownership, fallback policy, and streaming/status model
 - [Architecture](ARCHITECTURE.md) - Ports and adapters, layers, the tool loop
 
+### Design (RFCs)
+- [RFC 0001 — Circuit breaker recovery](rfc/0001-circuit-breaker-recovery.md) - Half-open probe, automatic recovery and `ctl breaker reset`
+
 ### Reference
 - [Configuration](reference/configuration.md) - Complete configuration reference
 - [API Reference](reference/README.md) - Public API documentation

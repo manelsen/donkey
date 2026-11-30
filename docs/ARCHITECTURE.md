@@ -106,7 +106,10 @@ For each incoming user message the orchestrator runs up to `MaxToolRoundsOrch`
 Provider and channel adapters reach HTTP through `HttpPort` (an
 `HttpRuntimePort` of closures), never `std/httpclient`. `StdHttpAdapter`
 (`adapters/http/std_http.nim`) adds the allowlist, a circuit breaker per
-host, retries with backoff and the 429/409 handling; each attempt runs in
+host, retries with backoff and the 429/409 handling. A tripped breaker
+recovers by itself: after the cooldown it admits one probe and closes on a
+successful answer; an operator can force it closed with `donkey ctl breaker
+reset <host>`. Each attempt runs in
 `deadline_transport`, a pool of threads each with its own Chronos loop, TLS
 by BearSSL, and a deadline that covers the whole request (connection,
 headers and every read of the body). The caller blocks only until the
