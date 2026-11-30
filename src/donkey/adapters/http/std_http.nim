@@ -141,11 +141,14 @@ proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
       let val = res.get()
       # HTTP 429 Too Many Requests: respeita retry-after se presente
       if val.status == 429:
+        ## Flood control is not a transport failure: the host answered, so it
+        ## closes the breaker (and releases a half-open probe) instead of
+        ## leaving it open.
+        if a.circuitBreaker:
+          recordSuccess(host)
         if attemptLimit <= 1:
           ## The caller handles the penalty itself (per-chat window); hand the
           ## original response over so it can read `parameters.retry_after`.
-          ## Flood control is not a transport failure, so it must not open the
-          ## circuit breaker for the host.
           return ok(val)
         let wait = rateLimitWaitMs(val)
         lastError = "HTTP 429 (rate limited)"
@@ -155,7 +158,6 @@ proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
         if attempt < attemptLimit:
           sleep(wait.get)
           continue
-        ## Rate limiting is not a host failure: keep the breaker closed.
         return err("HTTP 429 rate limited after " & $attemptLimit & " attempts. Last error: " & lastError)
       if not shouldRetryStatus(val.status, retryKind(meth), a.retryConflict):
         if a.circuitBreaker:
@@ -168,6 +170,8 @@ proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
         if attempt < attemptLimit:
           sleep(getBackoffMs(attempt))
           continue
+        if a.circuitBreaker:
+          recordSuccess(host)      ## the host answered; release the probe
         return err("HTTP 409 conflict after " & $attemptLimit & " attempts")
       lastError = "HTTP " & $val.status
       if a.returnServerError and attempt == attemptLimit:
@@ -180,7 +184,10 @@ proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
       lastError = res.error
       if res.error.startsWith(BodyTooLargeError):
         ## The server answered: too much, not a failure of the host, and
-        ## another attempt would read the same excess again.
+        ## another attempt would read the same excess again. Release any
+        ## half-open probe with a success for the host.
+        if a.circuitBreaker:
+          recordSuccess(host)
         return err(res.error)
 
     if a.circuitBreaker:

@@ -9,6 +9,7 @@ import donkey/infra/thread_handle
 import donkey/adapters/http/deadline_transport
 import chronos/apps/http/httpclient
 import donkey/adapters/http/std_http
+import donkey/adapters/http/circuit_breakers
 
 type ServerArg = object
   port: int
@@ -98,6 +99,9 @@ proc handle(arg: ConnArg) {.thread.} =
       of "/count":
         discard gCounted.fetchAdd(1)
         client.send("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+      of "/429":
+        client.send("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\n" &
+                    "Content-Length: 0\r\nConnection: close\r\n\r\n")
       of "/redirect":
         client.send("HTTP/1.1 302 Found\r\nLocation: /ok\r\n" &
                     "Content-Length: 0\r\nConnection: close\r\n\r\n")
@@ -316,6 +320,23 @@ proc runTests*() =
       let res = adapter.postNoRedirect(url("/echo"), "ping")
       check res.get.status == 200
       check res.get.body == "ping"
+
+    test "a 429 counts as the host answering and resets the breaker":
+      initReliability()
+      let host = "127.0.0.1:" & $gPort
+      recordFailure(host)
+      recordFailure(host)
+      check checkCircuit(host)          ## two failures are not enough to trip
+
+      let adapter = newStdHttpAdapter(timeout = 5, maxRetries = 1,
+                                      circuitBreaker = true)
+      let res = adapter.get(url("/429"))
+      check res.isOk
+      check res.get.status == 429
+      check breakerState(host) == csClosed
+
+      recordFailure(host)
+      check checkCircuit(host)          ## the 429 must have cleared failCount
 
 when isMainModule:
   runTests()
