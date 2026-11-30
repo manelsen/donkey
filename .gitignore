@@ -12,6 +12,10 @@ nimblecache/
 *.enc
 .secret_key
 secrets.toml
+# Local dotenv with live credentials (keep a committed .env.example instead)
+.env
+.env.*
+!.env.example
 
 # Testament artifacts: ignore compiled test binaries, allow source dirs and .nim files
 testresults/
