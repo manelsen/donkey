@@ -580,6 +580,15 @@ proc ctlStatus*(cfg: DonkeyConfig): Result[void, string] =
   echo formatDaemonStatus(st)
   ok()
 
+proc ctlBreakerReset*(cfg: DonkeyConfig; host: string): Result[void, string] =
+  ## Closes the circuit breaker for `host` immediately (operator recovery).
+  let sockPath = cfg.home / SockFileName
+  let r = ipcClient.queryBreakerReset(sockPath, host)
+  if r.isErr:
+    return err(r.error)
+  echo "Circuit breaker reset for " & host
+  ok()
+
 # ── ctl schedule commands ──────────────────────────────────────────────────────
 ## `schedule list/show` are read-only and work with the daemon stopped: they
 ## open `{home}/state/schedules.json` through the same store the daemon uses.
@@ -1097,6 +1106,15 @@ proc dispatchCtl*(cfg: DonkeyConfig;
   # ── status ──
   if args[1] == "status" and args.len >= 2:
     let r = ctlStatus(cfg)
+    if r.isErr: echo r.error; return 1
+    return 0
+
+  # ── breaker ──
+  if args[1] == "breaker" and args.len >= 3 and args[2] == "reset":
+    if args.len < 4:
+      echo "usage: donkey ctl breaker reset <host>"
+      return 1
+    let r = ctlBreakerReset(cfg, args[3])
     if r.isErr: echo r.error; return 1
     return 0
 

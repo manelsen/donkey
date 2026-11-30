@@ -42,7 +42,7 @@ proc breaker(name: string): ptr CircuitBreaker =
   let fresh = name notin gBreakers
   result = addr gBreakers.mgetOrPut(name)
   if fresh:
-    result[] = CircuitBreaker(maxFailures: 3, resetTimeout: 60, state: csClosed)
+    result[] = newCircuitBreaker()
 
 proc initReliability*() {.gcsafe.} =
   ## Enables (or resets) circuit breaking.
@@ -56,33 +56,30 @@ proc breakerState*(name: string): CircuitState {.gcsafe.} =
     result = gBreakers.get(name).state
 
 proc checkCircuit*(name: string): bool {.gcsafe.} =
-  ## Returns true if the circuit is CLOSED (allowed) or HALF-OPEN (testing).
+  ## True when a request may go out: CLOSED, or the one half-open probe.
   withBreakers:
     if not gReliabilityReady or not trackable(name): return true
     if name notin gBreakers:
       discard breaker(name)
       return true
-    let b = breaker(name)
-    if b.state == csOpen:
-      if (nowMs() - b.lastFailure) > (b.resetTimeout * 1000):
-        b.state = csHalfOpen
-        return true
-      return false
-    return true
+    result = breaker(name)[].allowsRequest(nowMs())
 
 proc recordSuccess*(name: string) {.gcsafe.} =
   withBreakers:
     if not gReliabilityReady: return
     if name in gBreakers:
-      let b = breaker(name)
-      b.failCount = 0
-      b.state = csClosed
+      breaker(name)[].noteSuccess()
 
 proc recordFailure*(name: string) {.gcsafe.} =
   withBreakers:
     if not gReliabilityReady or not trackable(name): return
-    let b = breaker(name)
-    b.failCount.inc
-    b.lastFailure = nowMs()
-    if b.failCount >= b.maxFailures:
-      b.state = csOpen
+    breaker(name)[].noteFailure(nowMs())
+
+proc resetCircuit*(name: string): bool {.gcsafe.} =
+  ## Operator-initiated recovery: closes `name` immediately. False when the
+  ## host has no breaker yet; its next request creates a fresh closed one.
+  withBreakers:
+    if name in gBreakers:
+      breaker(name)[].resetCircuitBreaker()
+      return true
+    return false

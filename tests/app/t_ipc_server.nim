@@ -33,5 +33,30 @@ proc runTests*() =
       let unknown = parseJson(waitFor request(sockPath, """{"cmd":"nope"}"""))
       check not unknown["ok"].getBool
 
+    test "breaker_reset forwards the host to the reset provider":
+      let sockPath = getTempDir() / ("donkey_ipc_reset_" & $getCurrentProcessId() & ".sock")
+      defer: removeFile(sockPath)
+      let statusFn: StatusProvider = proc(): DaemonStatus {.gcsafe, raises: [].} =
+        DaemonStatus()
+      let logFn: LogProvider = proc(n: int): seq[IpcLogEntry] {.gcsafe, raises: [].} =
+        @[]
+      let resetFn: ResetProvider = proc(host: string): bool {.gcsafe, raises: [].} =
+        host == "api.telegram.org"
+      startIpcServer(newFsAdapter(), sockPath, statusFn, logFn, resetFn)
+
+      let okResp = parseJson(waitFor request(sockPath,
+        """{"cmd":"breaker_reset","host":"api.telegram.org"}"""))
+      check okResp["ok"].getBool
+      check okResp["data"]["host"].getStr == "api.telegram.org"
+      check okResp["data"]["reset"].getBool
+
+      let missing = parseJson(waitFor request(sockPath,
+        """{"cmd":"breaker_reset"}"""))
+      check not missing["ok"].getBool
+
+      let refused = parseJson(waitFor request(sockPath,
+        """{"cmd":"breaker_reset","host":"other.example"}"""))
+      check not refused["ok"].getBool
+
 when isMainModule:
   runTests()

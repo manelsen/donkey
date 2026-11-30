@@ -1351,8 +1351,11 @@ proc setupIpcServer(cfg: DonkeyConfig;
   let gwAuthorizeFn: AuthorizeFn =
     proc(userId: UserId): AuthVerdict {.gcsafe, raises: [].} =
       authorizeUser(userId, gatewayAccess, cfg.dmPolicy)
+  let ipcResetFn: ResetProvider =
+    proc(host: string): bool {.gcsafe, raises: [].} =
+      resetCircuit(host)
   try:
-    startIpcServer(newFsAdapter(), sockPath, ipcStatusFn, ipcLogFn)
+    startIpcServer(newFsAdapter(), sockPath, ipcStatusFn, ipcLogFn, ipcResetFn)
     log.info("IPC socket: " & sockPath)
   except CatchableError as e:
     log.warn("IPC socket disabled: " & e.msg)

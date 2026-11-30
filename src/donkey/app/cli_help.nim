@@ -64,6 +64,7 @@ Commands:
   ctl memory import <uuid>       Import .md paddock into MAGMA
   ctl memory export <uuid> [dir] Export MAGMA memory view as .md
   ctl status                     Show daemon status (daemon must be running)
+  ctl breaker reset <host>       Close the circuit breaker for one host now
   tui                            Open live TUI dashboard (daemon must be running)
   service install                Install as systemd --user service
   service remove                 Remove the systemd --user service

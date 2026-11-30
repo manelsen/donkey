@@ -217,6 +217,9 @@ it learned, and lets people steer it with `/learn`, `/refine` and
 
 - **Every HTTP request has a deadline** for the whole exchange (connection,
   headers, each read), over BearSSL with certificate checks.
+- **Circuit breakers recover by themselves**: after the cooldown one probe is
+  admitted, and a successful answer closes the circuit; `donkey ctl breaker
+  reset <host>` forces it closed now.
 - **Turns survive a crash**: a journal in `state/turns/` resumes them without
   repeating side effects; no tool call can hold the loop.
 - **Dead letters**: replies a channel refused are kept and retried

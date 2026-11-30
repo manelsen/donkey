@@ -47,6 +47,13 @@ proc queryStatus*(sockPath: string): Result[DaemonStatus, string] =
     return err(r{"error"}.getStr("unknown error from daemon"))
   r{"data"} |> fromJsonStatus |> ok
 
+proc queryBreakerReset*(sockPath, host: string): Result[void, string] =
+  ## Closes the circuit breaker for one host in the running daemon.
+  let r = ? ipcQuery(sockPath, %*{"cmd": "breaker_reset", "host": host})
+  if not r{"ok"}.getBool(false):
+    return err(r{"error"}.getStr("unknown error from daemon"))
+  ok()
+
 proc queryLogs*(sockPath: string; n: int = 50): Result[seq[IpcLogEntry], string] =
   let r = ? ipcQuery(sockPath, %*{"cmd": "logs", "n": n})
   if not r{"ok"}.getBool(false):
