@@ -4,6 +4,7 @@
 ## Commands:
 ##   {"cmd":"status"}       -> DaemonStatus
 ##   {"cmd":"logs","n":50}  -> last N IpcLogEntry records
+##   {"cmd":"breaker_reset","host":"api.telegram.org"} -> closes that breaker
 
 import std/[json, strutils]
 

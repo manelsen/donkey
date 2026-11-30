@@ -15,8 +15,9 @@ proc runTests*() =
       check "Usage:\n  " & AppSlug & " [options] [command]" in help
       check "--config <path>" in help
       check ConfigFileName in help
-      for command in ["setup", "start", "ctl status", "ctl user list",
-                      "ctl memory import <uuid>", "service install", "doctor"]:
+      for command in ["setup", "start", "ctl status", "ctl breaker reset <host>",
+                      "ctl user list", "ctl memory import <uuid>",
+                      "service install", "doctor"]:
         check command in help
 
 when isMainModule:
