@@ -110,8 +110,7 @@ proc applyInboundAttachment*(msg: var InboundMessage;
   if visionSupported:
     if download.data.len != 0:
       mediaUrl = imageDataUrl(mimeType, download.data).valueOr("")
-    elif download.localPath.len > 0 and store.readSmall != nil and
-        size in 1'i64 .. int64(MaxInlineImageEncodedBytes div 4 * 3):
+    elif download.localPath.len > 0 and store.readSmall != nil and inlineImageFits(mimeType, size):
       let raw = store.readSmall(saved, size).valueOr("")
       mediaUrl = imageDataUrl(mimeType, raw.toOpenArrayByte(0, raw.high)).valueOr("")
 

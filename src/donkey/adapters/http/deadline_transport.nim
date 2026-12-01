@@ -62,7 +62,9 @@ type
     maxBodyBytes*:  int
       ## the most of a response body that is read; a larger one is refused
       ## before the rest arrives. <= 0 selects a default by content type.
-    downloadPath*:  string  ## an owned temporary file for successful responses
+    downloadPath*:  string
+      ## A temporary file the caller owns and removes. An interrupted or
+      ## failed download can leave partial content in it.
 
   TransportResponse* = object
     status*:  int
