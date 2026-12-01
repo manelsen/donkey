@@ -5,7 +5,7 @@
 ## caps the output and cleans up the container.
 
 import ../../config/environment
-import std/[atomics, os, strtabs, strutils, times]
+import std/[atomics, monotimes, os, strtabs, strutils, times]
 when defined(posix):
   import std/posix
 
@@ -13,6 +13,7 @@ import chronos
 import chronos/asyncproc as asyncproc
 import chronos/streams/asyncstream
 import nimcrypto/sha2
+import ../../core/log
 import ../../core/pipeops
 import ../../domain/tools/code_pure
 
@@ -30,6 +31,7 @@ type
     artifactBytes*: int64
 
 var codeRunCounter: Atomic[int]
+var ociRunActive: Atomic[bool]
 ## Atomic, not a gcsafe promise: container names must stay unique even if a
 ## future caller invokes execute_code from more than one OS thread.
 
@@ -45,12 +47,6 @@ proc executableAvailable(name: string): bool =
   if '/' in name or '\\' in name:
     return fileExists(name)
   findExeSafe(name).len > 0
-
-proc timeoutCommand(): string =
-  ## GNU coreutils `timeout`; Homebrew installs it as `gtimeout`.
-  result = findExeSafe("timeout")
-  if result.len == 0:
-    result = findExeSafe("gtimeout")
 
 proc canonicalPath*(path: string): Result[string, string] =
   ## Filesystem I/O stays in infra; the app layer only interprets the Result.
@@ -91,14 +87,14 @@ proc regularFileSize*(path: string): Result[int64, string] =
     err("cannot read file size: " & path & ": " & e.msg)
 
 proc killProcessGroup(p: AsyncProcessRef) =
-  ## timeout is started with ProcessGroup, so a hard kill must target the whole
-  ## group; otherwise a child that ignores SIGTERM survives as an orphan.
+  ## Processes start in their own group. The launcher can exit while a
+  ## descendant is still holding the group's pipes open.
   when defined(posix):
     if p.pid > 0:
       discard posix.kill(Pid(-p.pid), SIGKILL)
   discard p.kill()
 
-proc nextContainerName(): string =
+proc nextContainerName*(): string =
   buildContainerName(getCurrentProcessId().int, epochMs(),
                      codeRunCounter.fetchAdd(1))
 
@@ -125,145 +121,130 @@ proc codeProcessEnv(): StringTableRef =
       if value.len > 0:
         result[name] = value
 
-proc cleanupContainerAsync(runtimeCmd, name: string): Future[void] {.async.} =
-  if runtimeCmd.len == 0 or name.len == 0:
-    return
-  let timeoutExe = timeoutCommand()
-  if timeoutExe.len == 0:
-    return
-  var p: AsyncProcessRef
+type ProcessCapture = ref object
+  output: string
+  truncated: bool
+
+proc waitProcessExit(p: AsyncProcessRef): Future[int] {.async.} =
+  ## Chronos waitForExit depends on SIGCHLD on Linux. A daemon worker
+  ## can receive that signal, so poll the nonblocking child status instead.
+  while true:
+    let running = p.running().valueOr:
+      raise newException(IOError, "cannot read child process status: " & $error)
+    if not running:
+      return p.peekExitCode().valueOr:
+        raise newException(IOError, "cannot read child exit code: " & $error)
+    await sleepAsync(chronos.milliseconds(25))
+
+proc reapProcess(p: AsyncProcessRef): Future[int] {.async.} =
   try:
-    p = await asyncproc.startProcess(
-      timeoutExe,
-      arguments = @["--kill-after=2s", "2s", runtimeCmd, "kill", name],
-      environment = codeProcessEnv(),
-      options = {AsyncProcessOption.UsePath, AsyncProcessOption.StdErrToStdOut,
-                 AsyncProcessOption.ProcessGroup},
-      stdoutHandle = AsyncProcess.Pipe)
+    return await waitProcessExit(p).wait(chronos.seconds(2))
   except CancelledError:
     raise
   except CatchableError:
-    return
-  try:
-    try:
-      discard await p.waitForExit()
-    except CancelledError:
-      killProcessGroup(p)
-      try:
-        discard await p.waitForExit(chronos.seconds(2))
-      except CatchableError:
-        discard
-      raise
-    except CatchableError:
-      discard
-  finally:
-    await p.closeWait()
+    return -1
 
-proc killAfter(p: AsyncProcessRef; seconds: int) {.async.} =
-  await sleepAsync(chronos.seconds(seconds))
-  let alive = p.running().valueOr:
-    false
-  if alive:
-    killProcessGroup(p)
+proc captureAndWait(p: AsyncProcessRef; capture: ProcessCapture; cap: int): Future[int] {.async.} =
+  let stream = p.stdoutStream
+  while true:
+    let remaining = cap - capture.output.len
+    let chunk = await stream.read(min(8192, remaining + 1))
+    if chunk.len == 0:
+      break
+    let take = min(remaining, chunk.len)
+    for i in 0 ..< take:
+      capture.output.add(char(chunk[i]))
+    if take < chunk.len:
+      capture.truncated = true
+      killProcessGroup(p)
+      return await reapProcess(p)
+  return await waitProcessExit(p)
 
 proc runBoundedProcessAsync*(argv: seq[string]; timeoutSec: int;
-                             maxOutputBytes: int):
+                             maxOutputBytes: int; workingDir = "";
+                             environment: StringTableRef = nil):
                              Future[Result[CodeRunResult, string]] {.async.} =
   ## Asynchronous variant of the bounded runner. It never blocks the Chronos
   ## loop while the child runs; stdout is read with async I/O, the output cap
-  ## is enforced incrementally, and a timer kills the whole process group at
-  ## the wall-clock deadline.
+  ## is enforced incrementally, and one deadline covers pipe reads and exit.
   if argv.len == 0:
     return err("empty execution argv")
   let seconds = clampCodeTimeoutSec(timeoutSec)
   let cap = clampCodeMaxOutputBytes(maxOutputBytes)
 
   var p: AsyncProcessRef
-  let started = epochTime()
+  let started = getMonoTime()
   try:
     p = await asyncproc.startProcess(
-      argv[0],
+      argv[0], workingDir = workingDir,
       arguments = argv[1 .. ^1],
-      environment = codeProcessEnv(),
+      environment = if environment == nil: codeProcessEnv() else: environment,
       options = {AsyncProcessOption.UsePath, AsyncProcessOption.StdErrToStdOut,
                  AsyncProcessOption.ProcessGroup},
       stdoutHandle = AsyncProcess.Pipe)
+  except CancelledError:
+    raise
   except CatchableError as e:
     return err("cannot start execution: " & e.msg)
 
-  let killerFut = killAfter(p, seconds)
-  var output = ""
-  var truncated = false
-  var readError = ""
-  try:
-    let stream = p.stdoutStream
-    while true:
-      let want = min(8192, cap - output.len + 1)
-      let chunk = await stream.read(want)
-      if chunk.len == 0:
-        break
-      if output.len + chunk.len > cap:
-        let take = max(0, cap - output.len)
-        for i in 0 ..< take:
-          output.add(char(chunk[i]))
-        truncated = true
-        break
-      for b in chunk:
-        output.add(char(b))
-  except CancelledError:
-    ## Cancellation must not leave the child or its descendants running.
-    if not finished(killerFut):
-      await killerFut.cancelAndWait()
-    killProcessGroup(p)
-    try:
-      discard await p.waitForExit(chronos.seconds(2))
-    except CatchableError:
-      discard
-    await p.closeWait()
-    raise
-  except CatchableError as e:
-    readError = e.msg
-
-  if truncated:
-    killProcessGroup(p)
-  if not finished(killerFut):
-    await killerFut.cancelAndWait()
+  let capture = ProcessCapture()
+  var timedOut = false
   var exitCode = -1
   try:
-    if truncated:
-      exitCode = await p.waitForExit(chronos.seconds(2))
-    else:
-      ## The timer owns the wall-clock deadline. Waiting here with a short
-      ## grace period would kill a program that closes stdout but keeps working.
-      exitCode = await p.waitForExit()
+    exitCode = await captureAndWait(p, capture, cap).wait(chronos.seconds(seconds))
+  except AsyncTimeoutError:
+    timedOut = true
+    killProcessGroup(p)
+    exitCode = await noCancel(reapProcess(p))
+    if exitCode == 0:
+      exitCode = 124  ## launcher exited, but a descendant kept the pipe open
   except CancelledError:
     killProcessGroup(p)
-    try:
-      discard await p.waitForExit(chronos.seconds(2))
-    except CatchableError:
-      discard
-    await p.closeWait()
+    discard await noCancel(reapProcess(p))
     raise
-  except CatchableError:
+  except CatchableError as e:
     killProcessGroup(p)
-    try:
-      exitCode = await p.waitForExit(chronos.seconds(2))
-    except CatchableError:
-      exitCode = -1
-  let durationMs = int64((epochTime() - started) * 1000.0)
-  await p.closeWait()
-  let capped = capExecutionOutput(output, cap)
-  let timedOut = exitCode in {137, 143} and
-    durationMs >= int64(seconds * 1000 - 250)
-  result = ok(CodeRunResult(
+    exitCode = await noCancel(reapProcess(p))
+    if capture.output.len == 0:
+      return err("cannot finish execution: " & e.msg)
+  finally:
+    await noCancel(p.closeWait())
+  let capped = capExecutionOutput(capture.output, cap)
+  return ok(CodeRunResult(
     output: capped.text,
     exitCode: exitCode,
     timedOut: timedOut,
-    truncated: truncated or capped.truncated,
-    durationMs: durationMs,
+    truncated: capture.truncated or capped.truncated,
+    durationMs: (getMonoTime() - started).inMilliseconds,
   ))
-  if readError.len > 0 and output.len == 0:
-    result = err("cannot read execution output: " & readError)
+
+proc runNamedOciProcess*(argv: seq[string]; name: string; timeoutSec, maxOutputBytes: int;
+                         log = newLogger("sandbox")):
+                         Future[Result[CodeRunResult, string]] {.async.} =
+  ## Reap the runtime CLI and remove the named container on separate deadlines.
+  if argv.len == 0 or name.len == 0:
+    return err("invalid OCI execution request")
+  var idle = false
+  if not ociRunActive.compareExchange(idle, true):
+    return err("OCI sandbox is busy; try again after the active command finishes")
+  defer: ociRunActive.store(false)
+  try:
+    var executed = await runBoundedProcessAsync(argv, timeoutSec, maxOutputBytes)
+    if executed.isOk:
+      executed.value.sandbox = cskOci
+      executed.value.containerName = name
+    return executed
+  finally:
+    let cleanup = await noCancel(runBoundedProcessAsync(@[argv[0], "rm", "-f", name], 2, 1024))
+    if cleanup.isErr:
+      log.warn("OCI cleanup could not run container=" & name)
+    else:
+      let removal = cleanup.get
+      let output = removal.output.toLowerAscii()
+      if removal.exitCode != 0 and "no such container" notin output and
+          "no container with name or id" notin output:
+        log.warn("OCI cleanup could not confirm removal container=" & name &
+                 " exit=" & $removal.exitCode & " timeout=" & $removal.timedOut)
 
 proc runOciCodeAsync*(runtimeCmd, image, workspace: string;
                       uid, gid: int;
@@ -281,23 +262,18 @@ proc runOciCodeAsync*(runtimeCmd, image, workspace: string;
                               language, code, name)
   if argv.len == 0:
     return err("invalid OCI execution request")
-  try:
-    let run = await runBoundedProcessAsync(argv, timeoutSec, maxOutputBytes)
-    if run.isErr:
-      return err(run.error)
-    var res = run.get()
-    res.sandbox = cskOci
-    res.containerName = name
-    res.image = image
-    res.artifactHash = stringSha256(code)
-    res.artifactBytes = int64(code.len)
-    if res.exitCode == 125 or
-       (res.exitCode != 0 and ociInfrastructureFailure(res.output)):
-      return err("container runtime failed: " & formatCodeResult(
-        res.output, res.exitCode, res.timedOut, res.truncated))
-    ok(res)
-  finally:
-    await cleanupContainerAsync(runtimeCmd, name)
+  let run = await runNamedOciProcess(argv, name, timeoutSec, maxOutputBytes)
+  if run.isErr:
+    return err(run.error)
+  var res = run.get()
+  res.image = image
+  res.artifactHash = stringSha256(code)
+  res.artifactBytes = int64(code.len)
+  if res.exitCode == 125 or
+     (res.exitCode != 0 and ociInfrastructureFailure(res.output)):
+    return err("container runtime failed: " & formatCodeResult(
+      res.output, res.exitCode, res.timedOut, res.truncated))
+  ok(res)
 
 proc runWasmCodeAsync*(workspace, wasmPath: string;
                        timeoutSec: int;
