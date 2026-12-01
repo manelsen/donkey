@@ -22,6 +22,7 @@
 import std/[locks, monotimes, os, strutils, uri]
 import chronos
 import chronos/apps/http/httpclient
+import chronos/streams/asyncstream
 import threading/channels
 import ../../core/pipeops
 import ../../core/security/net_boundary
@@ -39,9 +40,12 @@ const BodyTooLargeError* = "response body larger than "
   ## The start of the error for a body over the cap; StdHttpAdapter matches
   ## it (not retried, not a host failure), so both sides use this constant.
 
-const DefaultMaxBodyBytes* = 64 * 1024 * 1024
-  ## Every response is read at most this far: a server that sends a huge body
-  ## costs the daemon this much memory at most, never more (E9's open item).
+const
+  BodyBudgetError* = "HTTP response buffer budget exhausted"
+  DownloadWriteError* = "could not write HTTP download"
+  DefaultMaxBodyBytes* = 64 * 1024 * 1024
+  DefaultMaxJsonBytes = 8 * 1024 * 1024
+  BufferedBodyBudgetBytes = 80 * 1024 * 1024
 
 type
   TransportRequest* = object
@@ -57,7 +61,10 @@ type
     deadlineMs*:    int      ## the whole request; <= 0 uses the default
     maxBodyBytes*:  int
       ## the most of a response body that is read; a larger one is refused
-      ## before the rest arrives. <= 0 uses DefaultMaxBodyBytes.
+      ## before the rest arrives. <= 0 selects a default by content type.
+    downloadPath*:  string
+      ## A temporary file the caller owns and removes. An interrupted or
+      ## failed download can leave partial content in it.
 
   TransportResponse* = object
     status*:  int
@@ -89,6 +96,7 @@ let gJobs = newJobQueue()
 var gPoolLock: Lock
 var gPoolStarted = false
 var gPoolError: FixedText[256]  ## why the pool did not start; not GC memory
+var gReservedBodyBytes: int    ## protected by gPoolLock
 var gWorkers: array[TransportWorkers, ThreadHandle[WorkerArg]]
 initLock(gPoolLock)
 
@@ -185,6 +193,70 @@ proc readyToConnect(address: var HttpAddress; expiresAt: int64;
     return err(deadlineError(request))
   ok()
 
+func responseBodyLimit(request: TransportRequest; contentType: string): int =
+  if request.maxBodyBytes > 0:
+    return request.maxBodyBytes
+  let mime = contentType.split(';', 1)[0].strip.toLowerAscii
+  if mime == "application/json" or mime.endsWith("+json"):
+    DefaultMaxJsonBytes
+  else:
+    DefaultMaxBodyBytes
+
+proc reserveBodyBytes(bytes: int): bool =
+  withLock gPoolLock:
+    if bytes > BufferedBodyBudgetBytes - gReservedBodyBytes:
+      return false
+    gReservedBodyBytes += bytes
+  true
+
+proc releaseBodyBytes(bytes: int) =
+  withLock gPoolLock:
+    gReservedBodyBytes -= bytes
+
+proc readBody(response: HttpClientResponseRef; limit: int; output: File):
+    Future[Result[string, string]] {.async: (raises: [CancelledError, HttpError, AsyncStreamError]).} =
+  if response.bodyFlag == HttpClientBodyFlag.NoBody:
+    return ok("")
+  let knownLength = response.bodyFlag == HttpClientBodyFlag.Sized
+  if knownLength and response.contentLength > uint64(limit):
+    return err(BodyTooLargeError & $limit & " bytes")
+  let reservation =
+    if output != nil: 0
+    elif knownLength: int(response.contentLength)
+    else: limit
+  if not reserveBodyBytes(reservation):
+    return err(BodyBudgetError)
+  defer: releaseBodyBytes(reservation)
+
+  let reader = response.getBodyReader()
+  var data = newStringOfCap(if knownLength: reservation else: min(reservation, 16384))
+  var received = 0
+  var chunk: array[16384, char]
+  try:
+    while true:
+      let remaining = limit - received
+      let size = await reader.readOnce(addr chunk[0], min(chunk.len - 1, remaining) + 1)
+      if size == 0:
+        break
+      if size > remaining:
+        return err(BodyTooLargeError & $limit & " bytes")
+      if output == nil:
+        data.setLen(received + size)
+        copyMem(addr data[received], addr chunk[0], size)
+      else:
+        try:
+          if output.writeBuffer(addr chunk[0], size) != size:
+            return err(DownloadWriteError)
+        except IOError:
+          return err(DownloadWriteError)
+      received += size
+  finally:
+    await reader.closeWait()
+  if knownLength and uint64(received) != response.contentLength:
+    return err("HTTP response ended before Content-Length")
+  await response.finish()
+  return ok(move(data))
+
 proc perform(request: TransportRequest; expiresAt: int64): Future[TransportReply] {.
     async: (raises: [CancelledError]).} =
   let meth = methodOf(request.meth).valueOr:
@@ -232,17 +304,22 @@ proc perform(request: TransportRequest; expiresAt: int64): Future[TransportReply
       await exchange.closeWait()
       exchange = nil
       inc hops
-    let limit = if request.maxBodyBytes > 0: request.maxBodyBytes else: DefaultMaxBodyBytes
-    let bytes = await response.getBodyBytes(limit + 1)
-    if bytes.len > limit:
-      return err(BodyTooLargeError & $limit & " bytes")
-    var reply = TransportResponse(status: response.status,
-                                  body: newString(bytes.len))
-    for i, b in bytes: reply.body[i] = char(b)
+    let limit = responseBodyLimit(request, response.headers.getString("content-type"))
+    var output: File
+    if request.downloadPath.len > 0 and response.status in 200 .. 299:
+      if not output.open(request.downloadPath, fmWrite, bufSize = 0):
+        return err(DownloadWriteError)
+    defer:
+      if output != nil:
+        output.close()
+    let body = ? (await readBody(response, limit, output))
+    var reply = TransportResponse(status: response.status, body: body)
     for key, value in response.headers.stringItems():
       reply.headers.add((key, value))
     return ok(reply)
   except HttpError as e:
+    return err(e.msg)
+  except AsyncStreamError as e:
     return err(e.msg)
   finally:
     if response != nil: await response.closeWait()

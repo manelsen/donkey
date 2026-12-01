@@ -5,7 +5,7 @@
 ## std/httpclient bounded each read only, so a server that dripped bytes held
 ## the caller forever.
 
-import std/[httpcore, strutils, os, json, options]
+import std/[httpcore, strutils, os, json, options, tempfiles]
 import ../../ports/http
 import ../../core/pipeops
 import ./circuit_breakers
@@ -114,7 +114,7 @@ proc rateLimitWaitMs*(resp: HttpResponse): Option[int] =
 proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
                       headers: seq[HttpHeader];
                       redirectLimit = 5;
-                      timeoutSec = 0): Result[HttpResponse, string] {.gcsafe.} =
+                      timeoutSec = 0; downloadPath = ""): Result[HttpResponse, string] {.gcsafe.} =
   # Extract host for circuit breaker and allowlist
   let host = if url.contains("//"): url.split("//")[1].split("/")[0] else: url
 
@@ -134,6 +134,7 @@ proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
       meth: $meth, url: url, body: body, headers: headers,
       redirectLimit: redirectLimit, proxy: a.proxy, allowlist: a.allowlist,
       deadlineMs: effectiveTimeout * 1000, maxBodyBytes: a.maxResponseBytes,
+      downloadPath: downloadPath,
     )).map(proc(r: TransportResponse): HttpResponse =
       HttpResponse(status: r.status, body: r.body, headers: r.headers))
 
@@ -182,10 +183,10 @@ proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
         return ok(val)
     else:
       lastError = res.error
-      if res.error.startsWith(BodyTooLargeError):
-        ## The server answered: too much, not a failure of the host, and
-        ## another attempt would read the same excess again. Release any
-        ## half-open probe with a success for the host.
+      if res.error.startsWith(BodyTooLargeError) or
+          res.error in [BodyBudgetError, DownloadWriteError]:
+        ## These limits were reached after the host answered. Release any
+        ## half-open probe without retrying the body read.
         if a.circuitBreaker:
           recordSuccess(host)
         return err(res.error)
@@ -200,6 +201,36 @@ proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
 proc get*(a: StdHttpAdapter; url: string;
           headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
   a.requestWithRetry(HttpGet, url, "", headers)
+
+func downloadAdapter(a: StdHttpAdapter): StdHttpAdapter =
+  result = a
+  if result.maxResponseBytes <= 0:
+    result.maxResponseBytes = DefaultMaxBodyBytes
+
+proc getDownload*(a: StdHttpAdapter; url: string;
+                  headers: seq[HttpHeader]): Result[HttpResponse, string] {.gcsafe.} =
+  a.downloadAdapter.get(url, headers)
+
+proc downloadToTemp*(a: StdHttpAdapter; url: string;
+                     headers: seq[HttpHeader] = @[]): Result[tuple[path: string, size: int64], string] {.gcsafe.} =
+  ## On success the caller owns the temporary file.
+  var path = ""
+  var handedOff = false
+  defer:
+    if not handedOff and path.len > 0:
+      discard tryRemoveFile(path)
+  try:
+    let temp = createTempFile("donkey-download-", "")
+    path = temp.path
+    temp.cfile.close()
+    let reply = ? a.downloadAdapter.requestWithRetry(HttpGet, url, "", headers, downloadPath = path)
+    if reply.status notin 200 .. 299:
+      return err("download failed: HTTP " & $reply.status)
+    let size = getFileSize(path)
+    handedOff = true
+    ok((path: path, size: size))
+  except CatchableError:
+    err(DownloadWriteError)
 
 proc post*(a: StdHttpAdapter; url, body: string;
            headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =

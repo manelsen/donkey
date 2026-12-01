@@ -20,7 +20,7 @@ type
     fileName*: string
     fileSize*: int64
     mimeType*: string
-    localPath*: string  ## empty if not saved to disk yet
+    localPath*: string  ## nonempty means the caller owns this temporary download
     data*: seq[byte]
 
   ChannelPort* = concept c, var vc

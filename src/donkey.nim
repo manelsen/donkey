@@ -1510,8 +1510,12 @@ proc processInboundMediaDownload(msg: var InboundMessage;
   let fileId = msg.mediaUrl
   let downloadResult = channelPort.downloadFile(fileId)
   if downloadResult.isOk:
+    let download = downloadResult.get()
+    defer:
+      if download.localPath.len > 0:
+        discard tryRemoveFile(download.localPath)
     let saveResult = applyInboundAttachment(
-      msg, downloadResult.value, paddockDir, newAttachmentStore(),
+      msg, download, paddockDir, newAttachmentStore(),
       msg.mediaFileName, msg.mediaMimeType)
     if saveResult.isOk:
       log.info($msg.channel & ": attached " & saveResult.value.relPath &
@@ -1638,8 +1642,8 @@ proc drainTelegramEvents(runtime:      var DaemonRuntime;
       stageReaction(runtime.presentationState, outboundPorts, msg)
     
     # Download media if present
-    processInboundMediaDownload(msg, mediaPort,
-                                memory.paddockDir(msg.userId), log)
+    if msg.mediaUrl.len > 0 and runtime.sm.canAdmitSessionTask(msg.userId, tkUserMsg):
+      processInboundMediaDownload(msg, mediaPort, memory.paddockDir(msg.userId), log)
     
     if telegram_runtime.handleTelegramMessage(
       msg, runtime.sm, tgAdapter, runtime.presentationState, memory, completeBuilder,
@@ -1825,12 +1829,13 @@ proc handleGatewayFallback(ctx: DaemonContext;
         userId: msg.userId, channel: msg.channel, text: approvalReply.get))
     return
   var resolvedMsg = msg
-  processInboundMediaDownload(
-    resolvedMsg,
-    outboundPortForChannel(outboundPorts, resolvedMsg.channel),
-    memory.paddockDir(resolvedMsg.userId),
-    log,
-  )
+  if resolvedMsg.mediaUrl.len > 0 and ctx.runtime.sm.canAdmitSessionTask(msg.userId, tkUserMsg):
+    processInboundMediaDownload(
+      resolvedMsg,
+      outboundPortForChannel(outboundPorts, resolvedMsg.channel),
+      memory.paddockDir(resolvedMsg.userId),
+      log,
+    )
   handleDaemonSessionFallback(
     ctx.runtime,
     resolvedMsg,
@@ -2338,9 +2343,10 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
   ## wait in the queues until the loop and the channels are up.
   let resumed = resumeInterruptedTurns(ctx.runtime.sm, sessionServices,
                                        ctx.runtime.msgSeq, epochMs())
-  if resumed.replayed + resumed.notified + resumed.dropped > 0:
+  if resumed.replayed + resumed.notified + resumed.dropped + resumed.deferred > 0:
     log.warn("interrupted turns: " & $resumed.replayed & " replayed, " &
-             $resumed.notified & " notified, " & $resumed.dropped & " dropped")
+             $resumed.notified & " notified, " & $resumed.dropped & " dropped, " &
+             $resumed.deferred & " deferred")
   let drainer = buildDaemonGatewayDrainer(ctx, cfg, memory, log)
 
   ## Heartbeat: periodic maintenance (reminders go out on the daemon tick)

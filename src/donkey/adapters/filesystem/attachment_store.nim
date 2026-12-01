@@ -48,7 +48,19 @@ func candidateName(name: string; n: int): string =
   if dot > 0: name[0 ..< dot] & "_" & $n & name[dot .. ^1]
   else: name & "_" & $n
 
-proc writeExclusive(directory, fileName: string; data: seq[byte]): Result[string, string] =
+type WriteAttachment = proc(fd: cint): Result[void, string] {.gcsafe, raises: [].}
+
+when defined(posix):
+  proc writeAll(fd: cint; data: openArray[byte]): Result[void, string] =
+    var written = 0
+    while written < data.len:
+      let size = posix.write(fd, unsafeAddr data[written], data.len - written)
+      if size <= 0:
+        return err("attachment cannot be written")
+      written += size
+    ok()
+
+proc writeExclusive(directory, fileName: string; write: WriteAttachment): Result[string, string] =
   ## Creates a new file under `directory` (never an existing one, never
   ## through a link) and writes `data` to it; its name.
   when defined(posix):
@@ -63,27 +75,21 @@ proc writeExclusive(directory, fileName: string; data: seq[byte]): Result[string
       if fd < 0:
         if errno == EEXIST or errno == ELOOP: continue   ## taken, or a link: next name
         return err("attachment cannot be created")
-      var written = 0
-      while written < data.len:
-        let got = posix.write(fd, unsafeAddr data[written], data.len - written)
-        if got <= 0:
-          discard posix.close(fd)
-          discard posixUnlinkAt(dirFd, name.cstring, 0)
-          return err("attachment cannot be written")
-        written += got
-      if posix.close(fd) != 0:
+      let saved = write(fd)
+      let closed = posix.close(fd) == 0
+      if saved.isErr or not closed:
         ## The data may not have reached the disk: no partial file is left.
         discard posixUnlinkAt(dirFd, name.cstring, 0)
-        return err("attachment cannot be written")
+        return err(if saved.isErr: saved.error else: "attachment cannot be written")
       return ok(name)
     err("no free name for the attachment")
   else:
     discard directory
     discard fileName
-    discard data
+    discard write
     err("attachments need a POSIX system")
 
-proc saveAttachment(directory, fileName: string; data: seq[byte]):
+proc saveAttachment(directory, fileName: string; write: WriteAttachment):
                     Result[SavedAttachment, string] =
   let paddock = parentDir(directory)
   if paddock.len > 0:
@@ -93,7 +99,7 @@ proc saveAttachment(directory, fileName: string; data: seq[byte]):
   if symlinkExists(directory):
     return err("attachments path is a symlink: " & directory)
   ? fsPaths.secureDir(directory)
-  let name = ? writeExclusive(directory, sanitizeAttachmentName(fileName), data)
+  let name = ? writeExclusive(directory, sanitizeAttachmentName(fileName), write)
   let saved = directory / name
   let realDir = ? fsPaths.canonicalPath(directory)
   let realFile = ? fsPaths.canonicalPath(saved)
@@ -102,9 +108,41 @@ proc saveAttachment(directory, fileName: string; data: seq[byte]):
   ? fsPaths.secureFile(saved)
   ok(SavedAttachment(fileName: name, absPath: realFile))
 
+proc saveFromFile(directory, fileName, sourcePath: string): Result[SavedAttachment, string] =
+  when defined(posix):
+    let source = posix.open(sourcePath.cstring, O_RDONLY or O_NONBLOCK or PosixONoFollow)
+    if source < 0:
+      return err("attachment download cannot be opened")
+    defer: discard posix.close(source)
+    var fileInfo: Stat
+    if posix.fstat(source, fileInfo) != 0 or not S_ISREG(fileInfo.st_mode):
+      return err("attachment download is not a regular file")
+    saveAttachment(directory, fileName, proc(fd: cint): Result[void, string] =
+      var buffer: array[32768, byte]
+      while true:
+        let size = posix.read(source, addr buffer[0], buffer.len)
+        if size == 0:
+          return ok()
+        if size < 0:
+          return err("attachment download cannot be read")
+        ? writeAll(fd, buffer.toOpenArray(0, size - 1)))
+  else:
+    err("attachments need a POSIX system")
+
+proc readSmall(attachment: SavedAttachment; limit: int64): Result[string, string] =
+  var source = ? openPathComponent(attachment.absPath.parentDir, attachment.absPath)
+  defer: source.closeComponent()
+  source.readPathComponent(limit)
+
 proc newAttachmentStore*(): AttachmentStorePort =
   AttachmentStorePort(
     save: proc(directory, fileName: string; data: seq[byte]):
             Result[SavedAttachment, string] {.gcsafe, raises: [].} =
-      saveAttachment(directory, fileName, data),
+      when defined(posix):
+        saveAttachment(directory, fileName, proc(fd: cint): Result[void, string] =
+          writeAll(fd, data))
+      else:
+        err("attachments need a POSIX system"),
+    saveFromFile: saveFromFile,
+    readSmall: readSmall,
   )

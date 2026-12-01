@@ -48,8 +48,13 @@ proc fetchBytes*(http: HttpPort; url: string;
   ## GETs `url` and returns the body as bytes. Any non-2xx status is an
   ## error — otherwise an error page (404 HTML, 401 JSON) would be handed
   ## to the caller as if it were the requested file.
+  mixin getDownload
   try:
-    let resp = ? http.get(url, headers)
+    let resp =
+      when compiles(http.getDownload(url, headers)):
+        ? http.getDownload(url, headers)
+      else:
+        ? http.get(url, headers)
     if resp.status < 200 or resp.status >= 300:
       return err("download failed: HTTP " & $resp.status)
     ok(resp.body.toBytes)

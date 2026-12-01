@@ -67,6 +67,14 @@ func parseDataUrl*(raw: string): Result[InlineImage, string] =
       return err("data URL payload is not base64")
   ok(InlineImage(mimeType: mime, data: payload))
 
+const DataUrlFixedBytes = "data:;base64,".len
+
+func inlineImageFits*(mime: string; rawBytes: int64;
+                      maxEncodedBytes = MaxInlineImageEncodedBytes): bool =
+  let prefixBytes = DataUrlFixedBytes + mime.strip.len
+  rawBytes > 0 and maxEncodedBytes >= prefixBytes and
+    rawBytes <= int64((maxEncodedBytes - prefixBytes) div 4) * 3
+
 func imageDataUrl*(mime: string; data: openArray[byte];
                    maxEncodedBytes = MaxInlineImageEncodedBytes):
                      Result[string, string] =
@@ -78,10 +86,10 @@ func imageDataUrl*(mime: string; data: openArray[byte];
     return err("unsupported image media type: " & mediaType)
   if data.len == 0:
     return err("image is empty")
-  let url = "data:" & mediaType & ";base64," & encode(data)
-  if url.len > maxEncodedBytes:
-    return err("inline image too large (" & $url.len & " encoded bytes)")
-  ok(url)
+  if not inlineImageFits(mediaType, data.len.int64, maxEncodedBytes):
+    let encodedSize = DataUrlFixedBytes + mediaType.len + ((data.len + 2) div 3) * 4
+    return err("inline image too large (" & $encodedSize & " encoded bytes)")
+  ok("data:" & mediaType & ";base64," & encode(data))
 
 func inlineImagesForTurn*(urls: seq[string]): seq[string] =
   ## Keeps http(s) URLs and paths untouched, in order. Only data URLs count

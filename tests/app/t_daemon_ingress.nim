@@ -1,4 +1,4 @@
-import std/[os, strutils, tables, unittest]
+import std/[os, strutils, tables, tempfiles, unittest]
 import chronos
 import chronos/asyncsync
 import donkey/app/session_ingress
@@ -166,6 +166,50 @@ proc runTests*() =
       check outbox.len == 1
       let reply = waitFor outbox.get()
       check "não autorizado" in reply.text
+
+    test "session ingress refuses a busy user's excess messages":
+      let temp = createTempDir("donkey-busy-user-", "")
+      defer: removeDir(temp)
+      let outbox = newAsyncQueue[OutboundMessage]()
+      let services = makeTestServices(MdFileAdapter(paddocksDir: temp), outbox)
+      var sm: SessionManager
+      sm.init()
+      let uid = UserId("busy-user")
+      let entry = sm.getOrCreate(uid)
+      for i in 1 .. 8:
+        entry.inbox.addLastNoWait(newTaskMsg($i, tkUserMsg, $uid, "waiting"))
+      var msgSeq = 0
+      let msg = InboundMessage(userId: uid, channel: ckTelegram, channelId: "42",
+                               text: "excess", bridgeToken: 7)
+      discard startSessionIngress(sm, msg, services, msgSeq)
+      check msgSeq == 0
+      check entry.inbox.len == 8
+      check not sm.canAdmitSessionTask(uid, tkUserMsg)
+      check sm.canAdmitSessionTask(uid, tkStop)
+      check outbox.len == 1
+      if outbox.len > 0:
+        let reply = outbox.popFirstNoWait()
+        check reply.replyKind == rkTurnError
+        check reply.bridgeToken == 7
+
+    test "saturated ingress does not create more session actors":
+      let temp = createTempDir("donkey-busy-daemon-", "")
+      defer: removeDir(temp)
+      let outbox = newAsyncQueue[OutboundMessage]()
+      let services = makeTestServices(MdFileAdapter(paddocksDir: temp), outbox)
+      var sm: SessionManager
+      sm.init()
+      for user in 1 .. 4:
+        let uid = UserId("busy-" & $user)
+        let entry = sm.getOrCreate(uid)
+        for i in 1 .. 8:
+          entry.inbox.addLastNoWait(newTaskMsg($i, tkUserMsg, $uid, "waiting"))
+      var msgSeq = 0
+      let msg = InboundMessage(userId: UserId("newcomer"), channel: ckTelegram,
+                               channelId: "42", text: "please queue")
+      discard startSessionIngress(sm, msg, services, msgSeq)
+      check not sm.hasSession(msg.userId)
+      check outbox.len == 1
 
     test "enqueueSessionMessage diverts next reply to askInbox":
       var entry = SessionEntry(

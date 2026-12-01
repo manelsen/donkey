@@ -23,13 +23,21 @@ const
   RestoredRuntimeSignature* = "__donkey_restored_runtime__"
     ## Sentinel used after process restart. A restored entry has metadata but no
     ## live orchestrator, so the next inbound message rebuilds the runtime.
+  MaxUserTurns* = 8
+  MaxDaemonTurns = 32
+  ReservedControlTurns = 8
+  SessionBusyText* = "O Donkey está ocupado. Tente novamente em instantes."
 
 var gSessionCounter: uint64 = 0
 
 type
+  SessionActivity* = ref object
+    activeTurns*: int
+
   SessionEntry* = object
     inbox*:                AsyncQueue[AgentMessage]
     askInbox*:             AsyncQueue[string]
+    activity*:             SessionActivity
     awaitingAsk*:          bool
     lastInboundAtMs*:      int64
     lastInboundEpochMs*:   int64   ## wall-clock timestamp for the registry
@@ -64,6 +72,7 @@ proc newSessionEntry(toolCatalogSignature: SessionRuntimeSignature): SessionEntr
   SessionEntry(
     inbox: newAsyncQueue[AgentMessage](),
     askInbox: newAsyncQueue[string](),
+    activity: SessionActivity(),
     awaitingAsk: false,
     lastInboundAtMs: 0,
     lastInboundEpochMs: 0,
@@ -343,6 +352,26 @@ func listSessionDetails*(sm: SessionManager): seq[SessionDetail] =
       cmp(a.userId, b.userId))
 
 func sessionCount*(sm: SessionManager): int = sm.entries.len
+
+func outstandingTurns(entry: SessionEntry): int =
+  if entry.inbox != nil:
+    result = entry.inbox.len
+  if entry.activity != nil:
+    result += entry.activity.activeTurns
+
+func canAdmitSessionTask*(sm: SessionManager; userId: UserId;
+                          kind: TaskKind): bool =
+  let control = kind in {tkStop, tkNew, tkRestart, tkReset}
+  let userLimit = MaxUserTurns + ord(control)
+  let daemonLimit = MaxDaemonTurns + (if control: ReservedControlTurns else: 0)
+  if sm.entries.getOrDefault($userId).outstandingTurns >= userLimit:
+    return false
+  var total = 0
+  for _, entry in sm.entries:
+    total += entry.outstandingTurns
+    if total >= daemonLimit:
+      return false
+  true
 
 func snapshot*(sm: SessionManager; userId: UserId): SessionIngressState =
   let uid = $userId

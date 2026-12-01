@@ -111,7 +111,7 @@ proc drainSlackEvents*(slAdapter: var SlackAdapter;
                                     callback.value, ckSlack, messageId):
             slAdapter.send(OutboundMessage(
               userId: userId, channel: ckSlack,
-              text: NoLiveSessionText)).isOkOr:
+              text: sm.sessionTaskRejection(userId))).isOkOr:
               log.error("sl send onboarding feedback failed for user=" & $userId &
                         " reason=" & error)
           (hasEvent, event) = slAdapter.tryRecvEvent()

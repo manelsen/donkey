@@ -48,6 +48,9 @@ type
 const NoLiveSessionText* = "Envie uma mensagem primeiro para iniciar o onboarding."
   ## The answer to a button pressed without a live session to take it.
 
+func sessionTaskRejection*(sm: SessionManager; userId: UserId): string =
+  if sm.hasLiveSession(userId): SessionBusyText else: NoLiveSessionText
+
 proc enqueueSessionTask*(sm: var SessionManager; msgSeq: var int;
                          userId: UserId; kind: TaskKind; value: string;
                          channel: ChannelKind; messageId: string;
@@ -55,6 +58,8 @@ proc enqueueSessionTask*(sm: var SessionManager; msgSeq: var int;
   ## Pushes a task into the user's session inbox. Without `create`, false when
   ## there is no live session (the caller tells the user).
   if not create and not sm.hasLiveSession(userId):
+    return false
+  if not sm.canAdmitSessionTask(userId, kind):
     return false
   let entry = sm.getOrCreate(userId)
   inc msgSeq
@@ -168,13 +173,17 @@ proc sessionTask(sm: var SessionManager; msgSeq: var int;
                  req: CommandDispatchRequest): CommandOutcome =
   let kind = req.command.kind
   let create = req.sessionMode == smCreate
-  if not create and not sm.hasLiveSession(req.userId):
+  let live = sm.hasLiveSession(req.userId)
+  if not create and not live:
     return replied(rtNoSession, noSessionText(kind))
-  if interruptsTurn(kind):
+  let taskKind = commandTaskKind(req.command)
+  let admitted = sm.canAdmitSessionTask(req.userId, taskKind)
+  if interruptsTurn(kind) and (live or admitted):
     ## The task is queued behind the busy actor: the stop flag and the
     ## approval denial must take effect before it, on every channel.
     requestTurnInterrupt(sm, req.userId)
-  let taskKind = commandTaskKind(req.command)
+  if not admitted:
+    return replied(rtUi, SessionBusyText, failed = true)
   if create and req.ensureSession != nil:
     req.ensureSession(taskKind, "")
   else:

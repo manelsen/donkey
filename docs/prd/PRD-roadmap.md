@@ -725,6 +725,69 @@ aprovação, como as outras ações para fora).
 
 ---
 
+## E14. Atualização em VPS com pouca memória
+
+**Proposta de 30/11/2026.** A compilação completa foi encerrada pelo kernel
+com código 137 numa VPS com 951 MiB de RAM e 2 GiB de swap. Em outro
+momento, o kernel matou o daemon e depois o BOINC. A recuperação do circuit
+breaker já entrou em `master`, com deploy pendente na VPS.
+[Registro do incidente e do deploy](../rfc/0001-circuit-breaker-recovery.md#7-limite-desta-vps-e-deploy).
+
+A atualização em Linux x86_64 com glibc 2.28 ou superior usa o binário
+publicado pelo CI e o script `deploy/update.sh`. Na abertura deste épico,
+o nightly ainda apontava para `5225667f`, anterior à correção.
+[Publicação nightly](https://github.com/manelsen/donkey/releases/tag/nightly) ·
+[CI da correção](https://github.com/manelsen/donkey/actions/runs/46538685635).
+
+- **E14.1 Publicar e validar a atualização.** Confirmar que o commit do
+  binário publicado inclui `b4cab4f3`, que adiciona o reset via IPC. Instalar
+  o artefato com `deploy/update.sh` e registrar o commit implantado.
+  *Aceite.* O checksum confere, `donkey ctl status` responde depois do
+  reinício e o Telegram completa um turno. Em uma instância de validação,
+  confirmar que `donkey ctl breaker reset api.telegram.org` fecha um breaker
+  já registrado e que `deploy/update.sh --rollback` restaura o binário anterior.
+  *Verificado localmente em 30/11.* O nightly `0ab41304` inclui a correção.
+  O checksum confere e o binário lista o reset no help. O script de atualização
+  instalou um binário de teste e restaurou o anterior com `--rollback`.
+- **E14.2 Diagnosticar a compilação local.** Reproduzir o build num ambiente
+  isolado com o limite de memória da VPS. Identificar a etapa e o processo
+  encerrado. Comparar o build limpo com `nim c src/donkey.nim` ao build
+  limpo com `--parallelBuild:1`, mantendo as demais opções.
+  *Aceite.* Registrar comando, versões de Nim e do compilador C, limite de
+  RAM e swap, pico de memória e código de saída. Quando uma configuração
+  concluir o build nesse limite, validar o binário com `donkey --version`.
+  *Ensaio local de 30/11.* No commit `9d810cb0`, Nim 2.4.2 e GCC 13.3.0
+  concluíram `nim c src/donkey.nim` e `nim c --parallelBuild:1 src/donkey.nim`
+  com caches vazios, uma execução por modo. Ambos saíram com código 0,
+  atingiram 951 MiB no cgroup e registraram `oom_kill=0`. O limite de swap
+  era 2 GiB e o pico de swap foi zero. Os dois binários retornaram a versão.
+  O ensaio isolado ainda não reproduziu o OOM do build na VPS.
+- **E14.3 Validar a convivência com o BOINC.** Após aprovação do operador,
+  testar os limites de memória do cgroup e os ajustes nas preferências do
+  BOINC descritos no RFC.
+  *Aceite.* Durante uma janela normal do BOINC, concluir um turno no Donkey,
+  verificar que as tarefas do BOINC avançam e conferir no log do kernel e
+  nos contadores do cgroup que não houve novos OOM kills nessa janela.
+  [Proposta para o BOINC](../rfc/0001-circuit-breaker-recovery.md#8-contexto-operacional--boinc-e-o-oom-da-madrugada).
+- **E14.4 Limitar a memória em uso pelo daemon.** Admitir até 8 turnos por
+  usuário e 32 no daemon, entre execução e espera. Reservar espaço para os
+  comandos que interrompem turnos. Limitar respostas JSON a 8 MiB por padrão
+  e compartilhar um orçamento de 80 MiB para corpos HTTP em leitura.
+  Gravar os downloads do Telegram em blocos e só carregar para envio ao
+  modelo as imagens que cabem no limite inline.
+  *Aceite.* Sob o limite de memória da VPS, um excesso de turnos recebe
+  aviso de ocupação. Uma resposta HTTP pequena ainda passa durante a
+  saturação do orçamento de leitura. Após uma interrupção do daemon, um
+  turno elegível volta pelo journal e recebe resposta.
+  *Verificado localmente em 30/11.* Os testes de admissão e HTTP passaram no
+  cgroup de 951 MiB com `oom_kill=0`. Com o binário real e Telegram simulado,
+  o daemon recusou o excesso de um usuário e concluiu o turno de outro.
+  Em um teste separado, o systemd reiniciou o daemon após `SIGKILL` durante
+  um turno. O `ctl status` respondeu e o Telegram recebeu a resposta do turno
+  retomado uma vez.
+
+---
+
 ## Ordem e dependências
 
 E1 → E2 → E3 (E3.6 depois de E2) → E4 → E5 → E6 (E6.5 depois de E5).
@@ -734,3 +797,6 @@ Quarta rodada: E8 (feito) → E9 → E10 → E11 → E12 → E13. Renumerada em
 26/11: a escrita no GitHub subiu para E11 e a supervisão para E12; os canais
 restantes foram para o fim. E10.4 e os cartões de E9.2 e E9.4 usam o mesmo
 mecanismo de aprovação que E11.3.
+
+E14.1 depende do artefato de CI com a correção do breaker. E14.2 e E14.4
+podem andar em paralelo. E14.3 depende da aprovação do operador da VPS.

@@ -4,6 +4,8 @@ import donkey/app/inbound_media
 import donkey/adapters/filesystem/attachment_store
 import donkey/adapters/filesystem/fs_adapter
 import donkey/domain/message
+import donkey/domain/providers/media_pure
+import donkey/ports/attachment_store
 import donkey/ports/channel
 
 const TestRoot = "/tmp/donkey_inbound_media_tests"
@@ -46,6 +48,38 @@ proc runTests*() =
       check "attachments/Memory Export.md" in msg.text
       check "fs_read" in msg.text
       check "telegram-file-id" notin msg.text
+
+    test "a streamed attachment is saved without losing its inline image":
+      let source = TestRoot / "download.tmp"
+      writeFile(source, "png")
+      var msg = InboundMessage(mediaUrl: "file-id")
+      let res = applyInboundAttachment(msg,
+        FileDownload(localPath: source, fileName: "photo.png", fileSize: 3,
+                     mimeType: "image/png"), TestRoot, newAttachmentStore())
+      check res.isOk
+      if res.isOk:
+        check readFile(res.get().absPath) == "png"
+        check msg.mediaUrl == "data:image/png;base64,cG5n"
+
+    test "a streamed image above the encoded limit stays on disk without a second read":
+      let rawSize = ((MaxInlineImageEncodedBytes - "data:image/png;base64,".len) div 4) * 3 + 1
+      let source = TestRoot / "download.tmp"
+      writeFile(source, 'x'.repeat(rawSize))
+      var store = newAttachmentStore()
+      var readAttempted = false
+      store.readSmall = proc(attachment: SavedAttachment; limit: int64):
+                           Result[string, string] {.gcsafe, raises: [].} =
+        readAttempted = true
+        err("unexpected inline read")
+      var msg = InboundMessage(mediaUrl: "file-id")
+      let res = applyInboundAttachment(msg,
+        FileDownload(localPath: source, fileName: "photo.png", fileSize: rawSize.int64,
+                     mimeType: "image/png"), TestRoot, store)
+      check res.isOk
+      check not readAttempted
+      check msg.mediaUrl == ""
+      if res.isOk:
+        check getFileSize(res.get().absPath) == rawSize.int64
 
     test "sanitizes path traversal names":
       var msg = InboundMessage()

@@ -15,6 +15,10 @@ type
   AttachmentStorePort* = object
     save*: proc(directory, fileName: string; data: seq[byte]):
             Result[SavedAttachment, string] {.gcsafe, raises: [].}
+    saveFromFile*: proc(directory, fileName, sourcePath: string):
+            Result[SavedAttachment, string] {.gcsafe, raises: [].}
+    readSmall*: proc(attachment: SavedAttachment; limit: int64):
+            Result[string, string] {.gcsafe, raises: [].}
 
 func unavailableAttachments*(): AttachmentStorePort =
   ## Fail-closed default: a zeroed proc field would crash.

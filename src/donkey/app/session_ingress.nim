@@ -56,6 +56,7 @@ type
   SessionIngressContext* = object
     plan*:  EnsureSessionPlan
     msgId*: string
+    overloaded*: bool
 
   SessionIngressServices* = object
     cfg*:                        DonkeyConfig
@@ -298,7 +299,8 @@ proc startSessionOrchestrator*(plan: EnsureSessionPlan;
                              schedules = schedules, backtrail = backtrail,
                              streamRouting = bootstrap.streamRouting,
                              process = process, attachments = attachments,
-                             journal = journal, botPersonas = botPersonas)
+                             journal = journal, botPersonas = botPersonas,
+                             activity = plan.entry[].activity)
 
 func sessionTaskMsg(msg: InboundMessage; msgId: string;
                      recentContext = ""): AgentMessage =
@@ -318,6 +320,16 @@ proc enqueueSessionMessage*(entry: var SessionEntry;
     entry.askInbox.addLastNoWait(msg.text)
   of sitActorInbox:
     entry.inbox.addLastNoWait(sessionTaskMsg(msg, msgId))
+
+proc refuseOverload(msg: InboundMessage; services: SessionIngressServices;
+                    taskKind: TaskKind; resumed: bool): SessionIngressContext =
+  const MaxBusyReplyBacklog = 64
+  if taskKind notin {tkSchedule, tkHeartbeat} and not resumed and services.globalOutbox != nil and
+      (msg.bridgeToken != 0 or services.globalOutbox.len < MaxBusyReplyBacklog):
+    services.globalOutbox.putNoWait(OutboundMessage(
+      userId: msg.userId, channel: msg.channel, replyTo: sessionReplyTo(msg),
+      text: SessionBusyText, replyKind: rkTurnError, bridgeToken: msg.bridgeToken))
+  SessionIngressContext(overloaded: true)
 
 proc startSessionIngress*(sm: var SessionManager;
                           msg: InboundMessage;
@@ -348,6 +360,12 @@ proc startSessionIngress*(sm: var SessionManager;
           text: "Acesso não autorizado. Peça ao administrador para incluir seu usuário na allowlist.",
         ))
       return
+
+  let answersAsk = msg.bridgeToken == 0 and not resumed
+  let hasAsk = taskKind == tkUserMsg and answersAsk and sm.snapshot(msg.userId).awaitingAsk
+  let hasCapacity = sm.canAdmitSessionTask(msg.userId, taskKind)
+  if not hasCapacity and not hasAsk:
+    return refuseOverload(msg, services, taskKind, resumed)
 
   let routingHook: RoutingTelemetryHook =
     proc(selection: ProviderSelection;
@@ -381,7 +399,12 @@ proc startSessionIngress*(sm: var SessionManager;
   ## never answer an open ask; delivering it there would hand the question to
   ## the wrong turn and drop this one.
   ## A replayed turn is not an answer to a question asked after it either.
-  let answersAsk = msg.bridgeToken == 0 and not resumed
+  if not hasCapacity:
+    let decision = decideSessionIngress(SessionIngressRequest(
+      userId: msg.userId, state: sm.snapshot(msg.userId), nextSignature: signature),
+      answerableAsk = answersAsk)
+    if decision.target != sitAskInbox:
+      return refuseOverload(msg, services, taskKind, resumed)
   result = sm.buildSessionIngressContext(
     msg, signature, msgSeq,
     recordActivity = taskKind notin {tkSchedule, tkHeartbeat},
@@ -517,6 +540,8 @@ proc enqueueScheduledTask*(sm: var SessionManager;
   let ctx = startSessionIngress(
     sm, msg, services, msgSeq, tkSchedule,
     formatScheduledTaskPayload(spec, instantMs))
+  if ctx.overloaded:
+    return err("scheduled task dropped: session capacity exhausted")
   if ctx.msgId.len == 0:
     ## Defensive backstop: the gates above mirror `startSessionIngress`, but an
     ## empty context still means the task never reached the inbox.
@@ -546,6 +571,7 @@ type
     replayed*: int   ## put back in the user's session
     notified*: int   ## answered with a notice
     dropped*:  int   ## the user can no longer be served (revoked, denied)
+    deferred*: int   ## kept in the journal when startup capacity is full
 
 proc canServe(services: SessionIngressServices; uid: UserId): bool {.gcsafe.} =
   ## The gates the ingress applies, checked before a session is touched.
@@ -576,6 +602,9 @@ proc resumeInterruptedTurns*(sm: var SessionManager;
       continue
     case decideRecovery(r, nowMs)
     of rcReplay:
+      if not sm.canAdmitSessionTask(uid, tkUserMsg):
+        inc result.deferred
+        continue
       var counted = r
       counted.resumes = r.resumes + 1
       journal.begin(counted).isOkOr:
