@@ -86,11 +86,15 @@ proc applyInboundAttachment*(msg: var InboundMessage;
   let chosenName =
     if preferredName.strip.len > 0: preferredName
     else: download.fileName
-  let saved = store.save(attachmentsDir, chosenName, download.data)
-  if saved.isErr:
-    return err(saved.error)
+  let saved =
+    if download.localPath.len == 0:
+      ? store.save(attachmentsDir, chosenName, download.data)
+    else:
+      if store.saveFromFile == nil:
+        return err("attachment store cannot save a downloaded file")
+      ? store.saveFromFile(attachmentsDir, chosenName, download.localPath)
 
-  let relPath = AttachmentDirName / saved.get().fileName
+  let relPath = AttachmentDirName / saved.fileName
   let mimeType =
     if preferredMime.strip.len > 0: preferredMime.strip
     elif download.mimeType.strip.len > 0: download.mimeType.strip
@@ -104,9 +108,12 @@ proc applyInboundAttachment*(msg: var InboundMessage;
 
   var mediaUrl = ""
   if visionSupported:
-    let inlined = imageDataUrl(mimeType, download.data)
-    if inlined.isOk:
-      mediaUrl = inlined.get()
+    if download.data.len != 0:
+      mediaUrl = imageDataUrl(mimeType, download.data).valueOr("")
+    elif download.localPath.len > 0 and store.readSmall != nil and
+        size in 1'i64 .. int64(MaxInlineImageEncodedBytes div 4 * 3):
+      let raw = store.readSmall(saved, size).valueOr("")
+      mediaUrl = imageDataUrl(mimeType, raw.toOpenArrayByte(0, raw.high)).valueOr("")
 
   if msg.text.len > 0:
     if not msg.text.endsWith("\n"):
@@ -124,7 +131,7 @@ proc applyInboundAttachment*(msg: var InboundMessage;
 
   ok(InboundAttachment(
     relPath: relPath,
-    absPath: saved.get().absPath,
+    absPath: saved.absPath,
     mimeType: mimeType,
     size: size,
     isImage: image,

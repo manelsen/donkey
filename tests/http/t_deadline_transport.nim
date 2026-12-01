@@ -4,6 +4,7 @@
 ## a channel loop) forever. A local server plays each case.
 
 import std/[atomics, nativesockets, net, os, strutils, times, unittest]
+import donkey/core/media_download
 import donkey/core/pipeops
 import donkey/infra/thread_handle
 import donkey/adapters/http/deadline_transport
@@ -31,6 +32,7 @@ proc readRequest(client: Socket): string =
     result.add "\n" & client.recv(length, timeout = 2000)
 
 var gCounted: Atomic[int]  ## requests that reached /count
+var gPressureHeaders, gBudgetRefusals: Atomic[int]
 var gPortForServer: int    ## set before the server starts; read by handlers
 
 type ConnArg = object
@@ -50,6 +52,18 @@ proc handle(arg: ConnArg) {.thread.} =
         for _ in 0 ..< 32:
           try: client.send(chunk)
           except CatchableError: break
+      of "/bigjson":
+        client.send("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" &
+                    "Content-Length: 9437184\r\nConnection: close\r\n\r\n")
+        let chunk = "x".repeat(65536)
+        for _ in 0 ..< 144:
+          try: client.send(chunk)
+          except CatchableError: break
+      of "/pressure", "/large-truncated":
+        client.send("HTTP/1.1 200 OK\r\nContent-Length: 50331648\r\n\r\nx")
+        if path == "/pressure":
+          discard gPressureHeaders.fetchAdd(1)
+          sleep(2600)
       of "/bigchunked":
         ## The same without a length: the cap must hold on the bytes read.
         client.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
@@ -160,6 +174,12 @@ proc occupy(arg: BusyArg) {.thread.} =
   discard transportRequest(TransportRequest(meth: "GET", url: arg.url,
                                             deadlineMs: 2_000))
 
+proc readLarge(arg: BusyArg) {.thread.} =
+  let adapter = newStdHttpAdapter(timeout = 2, maxRetries = 1, circuitBreaker = false)
+  let res = adapter.get(arg.url)
+  if res.isErr and res.error == BodyBudgetError:
+    discard gBudgetRefusals.fetchAdd(1)
+
 proc timed(body: proc(): Result[TransportResponse, string]): (Result[TransportResponse, string], float) =
   let started = epochTime()
   let res = body()
@@ -187,6 +207,50 @@ proc runTests*() =
       let fits = transportRequest(TransportRequest(meth: "GET", url: url("/big"),
         deadlineMs: 10_000, maxBodyBytes: 4 * 1024 * 1024))
       check fits.isOk and fits.get.body.len == 2097152
+
+    test "ordinary JSON responses use a smaller body limit than downloads":
+      let request = TransportRequest(meth: "GET", url: url("/bigjson"),
+                                     deadlineMs: 5_000)
+      let refused = transportRequest(request)
+      check refused.isErr and refused.error.startsWith(BodyTooLargeError)
+      var explicit = request
+      explicit.maxBodyBytes = 10 * 1024 * 1024
+      let accepted = transportRequest(explicit)
+      check accepted.isOk and accepted.get.body.len == 9437184
+      let adapter = newStdHttpAdapter(timeout = 5, maxRetries = 1, circuitBreaker = false)
+      let attachment = adapter.fetchBytes(url("/bigjson"), @[])
+      check attachment.isOk and attachment.get.len == 9437184
+
+    test "concurrent large responses share the body budget and leave room for small replies":
+      var first = spawnThread(readLarge, BusyArg(url: url("/pressure")))
+      var second = spawnThread(readLarge, BusyArg(url: url("/pressure")))
+      let until = epochTime() + 1.5
+      while gPressureHeaders.load() < 2 and epochTime() < until:
+        sleep(10)
+      check gPressureHeaders.load() == 2
+      let light = transportRequest(TransportRequest(meth: "GET", url: url("/ok")))
+      check light.isOk and light.get.body == "hello"
+      joinAndFree(first)
+      joinAndFree(second)
+      check gBudgetRefusals.load() == 1
+      let recovered = transportRequest(TransportRequest(meth: "GET", url: url("/large-truncated")))
+      check recovered.isErr and recovered.error != BodyBudgetError
+
+    test "downloads stream chunked content to a private file and enforce the cap":
+      let adapter = newStdHttpAdapter(timeout = 5, maxRetries = 1, circuitBreaker = false)
+      let res = adapter.downloadToTemp(url("/bigchunked"))
+      check res.isOk
+      if res.isOk:
+        let file = res.get()
+        defer: discard tryRemoveFile(file.path)
+        check file.size == 2097152
+        check readFile(file.path) == "x".repeat(2097152)
+        when defined(posix):
+          check getFilePermissions(file.path) == {fpUserRead, fpUserWrite}
+      let small = newStdHttpAdapter(timeout = 5, maxRetries = 1, circuitBreaker = false,
+                                    maxResponseBytes = 1024 * 1024)
+      let refused = small.downloadToTemp(url("/bigchunked"))
+      check refused.isErr and refused.error.startsWith(BodyTooLargeError)
 
     test "the adapter passes its cap to the transport":
       let small = newStdHttpAdapter(timeout = 10, maxRetries = 3, circuitBreaker = false,

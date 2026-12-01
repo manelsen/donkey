@@ -608,7 +608,7 @@ proc handleDiscordEvent*(sm: var SessionManager;
       if not enqueueSessionTask(sm, msgSeq, userId, callbackTaskKind(callback),
                                 callback.value, ckDiscord, event.messageId):
         dcAdapter.send(OutboundMessage(userId: userId, channel: ckDiscord,
-                                       text: NoLiveSessionText)).isOkOr:
+                                       text: sm.sessionTaskRejection(userId))).isOkOr:
           core_log.log(logger, core_log.lvlError, "dc no-session reply: " & error)
     of cbrNone:
       discard

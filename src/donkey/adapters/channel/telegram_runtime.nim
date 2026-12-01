@@ -704,7 +704,7 @@ proc handleTelegramCoreCallback*(sm: var SessionManager;
     elif not enqueueSessionTask(sm, msgSeq, msg.userId, callbackTaskKind(callback),
                                 callback.value, ckTelegram, replyTarget(msg)):
       discard tgAdapter.send(OutboundMessage(userId: msg.userId, channel: ckTelegram,
-                                             text: NoLiveSessionText,
+                                             text: sm.sessionTaskRejection(msg.userId),
                                              replyTo: replyTarget(msg)))
     return true
   false

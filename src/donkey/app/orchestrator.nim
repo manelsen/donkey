@@ -977,21 +977,28 @@ proc handleActorMessage(inbox: AsyncQueue[AgentMessage];
 # ── Debounce collector ─────────────────────────────────────────────────────────
 
 proc collectWithDebounce*(inbox: AsyncQueue[AgentMessage];
-                          cfg: DebounceConfig = defaultDebounceConfig()):
+                          cfg: DebounceConfig = defaultDebounceConfig();
+                          activity: SessionActivity = nil):
                           Future[AgentMessage] {.async.} =
   ## Waits for the first amkTask, then accumulates fragments while they keep
   ## arriving inside the adaptive window: more parts (or a short last part)
   ## hold the window open longer, up to `maxWindowMs`. Returns one AgentMessage
   ## with all payloads joined by `mergeUserPayloads`. `amkCancel` always wins.
   let first = await inbox.get()
+  if activity != nil:
+    inc activity.activeTurns
+  var delivered = false
+  defer:
+    if activity != nil and not delivered:
+      dec activity.activeTurns
   if first.kind != amkTask or first.taskKind != tkUserMsg:
+    delivered = true
     return first   ## cancel / control task / stray — pass through untouched
 
-  var texts = @[first.payload]
   var latest = first
   var state = initDebounce(first.payload, nowMonoMs())
 
-  while true:
+  while state.parts.len < MaxUserTurns:
     ## Recompute the remaining wait after every part: the adaptive window can
     ## grow mid-burst, so a fixed timeout would close too early.
     let lastTextLen = decodeUserPayload(state.parts[^1]).text.len
@@ -1003,7 +1010,9 @@ proc collectWithDebounce*(inbox: AsyncQueue[AgentMessage];
       break   ## adaptive window closed
     let next = nextFut.read()
     case next.kind
-    of amkCancel: return next          ## cancel wins
+    of amkCancel:
+      delivered = true
+      return next
     of amkTask:
       if next.taskKind != tkUserMsg:
         ## A control task must stay its own turn. Put it back at the front and
@@ -1017,7 +1026,6 @@ proc collectWithDebounce*(inbox: AsyncQueue[AgentMessage];
         discard tryAddFirstNoWait(inbox, next)
         break
       state = appendFragment(next.payload, nowMonoMs(), state)
-      texts.add(next.payload)
       latest = next
     else: discard
 
@@ -1041,10 +1049,11 @@ proc collectWithDebounce*(inbox: AsyncQueue[AgentMessage];
   for item in pending:
     discard tryAddLastNoWait(inbox, item)
   if sawCancel:
-    return cancelMsg
-
-  result         = latest
-  result.payload = mergeUserPayloads(texts)
+    result = cancelMsg
+  else:
+    result = latest
+    result.payload = mergeUserPayloads(state.parts)
+  delivered = true
 
 # ── Main orchestrator ──────────────────────────────────────────────────────────
 
@@ -1082,7 +1091,8 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
                       process:        ProcessRuntimePort = unavailableProcess();
                       attachments:    AttachmentStorePort = unavailableAttachments();
                       journal:        TurnJournalPort = TurnJournalPort();
-                      botPersonas:    BotPersonas = BotPersonas()): Future[void] {.async.} =
+                      botPersonas:    BotPersonas = BotPersonas();
+                      activity:       SessionActivity = nil): Future[void] {.async.} =
   ## Persistent actor. Loops: debounce → memory → LLM → reply → repeat.
   ## `env` is the snapshot tool and turn settings are read from.
   if daemonShuttingDown():
@@ -1134,15 +1144,19 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
 
   try:
     while true:
-      let msg = await collectWithDebounce(inbox, debounceConfigFromEnv(stateRuntime.env))
-      let actorResult = await handleActorMessage(
-        inbox, session, globalOutbox, memInbox, toolInbox, memOut, toolOut, memory,
-        completeFn, errorExplainFn, http, fs, streamFactory, tools, webAllowlist, toolWebPolicy, paddockDir, typingFn, log,
-        providerLabel, sandboxMode, sandboxRuntimeCmd, sandboxImage, sessionId,
-        toolsSuffix, state, msg, stateRuntime, asyncCompleteFn, reviewRt = review)
-      stateRuntime = actorResult.stateRuntime
-      if actorResult.shouldStop:
-        break
+      let msg = await collectWithDebounce(inbox, debounceConfigFromEnv(stateRuntime.env), activity)
+      try:
+        let actorResult = await handleActorMessage(
+          inbox, session, globalOutbox, memInbox, toolInbox, memOut, toolOut, memory,
+          completeFn, errorExplainFn, http, fs, streamFactory, tools, webAllowlist, toolWebPolicy, paddockDir, typingFn, log,
+          providerLabel, sandboxMode, sandboxRuntimeCmd, sandboxImage, sessionId,
+          toolsSuffix, state, msg, stateRuntime, asyncCompleteFn, reviewRt = review)
+        stateRuntime = actorResult.stateRuntime
+        if actorResult.shouldStop:
+          break
+      finally:
+        if activity != nil:
+          dec activity.activeTurns
   finally:
     if stateRuntime.subagents != nil:
       await stateRuntime.subagents.cancelAll()

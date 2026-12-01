@@ -107,7 +107,7 @@ proc telegramOutboundPort*(tg: ptr TelegramAdapter;
     setMessageReaction: proc(userId: UserId; channelId, msgId, emoji: string): Result[void, string] {.gcsafe.} =
       forUser(userId)[].setMessageReaction(userId, channelId, msgId, emoji),
     downloadFile: proc(fileId: string): Result[FileDownload, string] {.gcsafe.} =
-      tg[].downloadFile(fileId),
+      tg[].downloadFileToDisk(fileId),
   )
 
 type DiscordPick* = proc(userId: UserId): ptr DiscordAdapter {.gcsafe.}

@@ -47,6 +47,18 @@ proc runTests*() =
       check "fs_read" in msg.text
       check "telegram-file-id" notin msg.text
 
+    test "a streamed attachment is saved without losing its inline image":
+      let source = TestRoot / "download.tmp"
+      writeFile(source, "png")
+      var msg = InboundMessage(mediaUrl: "file-id")
+      let res = applyInboundAttachment(msg,
+        FileDownload(localPath: source, fileName: "photo.png", fileSize: 3,
+                     mimeType: "image/png"), TestRoot, newAttachmentStore())
+      check res.isOk
+      if res.isOk:
+        check readFile(res.get().absPath) == "png"
+        check msg.mediaUrl == "data:image/png;base64,cG5n"
+
     test "sanitizes path traversal names":
       var msg = InboundMessage()
       let res = applyInboundAttachment(

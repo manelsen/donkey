@@ -78,10 +78,11 @@ func imageDataUrl*(mime: string; data: openArray[byte];
     return err("unsupported image media type: " & mediaType)
   if data.len == 0:
     return err("image is empty")
-  let url = "data:" & mediaType & ";base64," & encode(data)
-  if url.len > maxEncodedBytes:
-    return err("inline image too large (" & $url.len & " encoded bytes)")
-  ok(url)
+  let prefix = "data:" & mediaType & ";base64,"
+  let encodedSize = prefix.len + ((data.len + 2) div 3) * 4
+  if encodedSize > maxEncodedBytes:
+    return err("inline image too large (" & $encodedSize & " encoded bytes)")
+  ok(prefix & encode(data))
 
 func inlineImagesForTurn*(urls: seq[string]): seq[string] =
   ## Keeps http(s) URLs and paths untouched, in order. Only data URLs count

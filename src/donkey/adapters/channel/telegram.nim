@@ -826,20 +826,22 @@ proc getFile*(a: TelegramAdapter; fileId: string): Result[string, string] =
   else:
     err(res.error)
 
+func downloadUrl(a: TelegramAdapter; filePath: string): string =
+  a.apiBaseValue & "/file/bot" & a.token & "/" & filePath
+
 proc downloadFileBytes*(a: TelegramAdapter; filePath: string): Result[seq[byte], string] =
   ## Downloads file content from Telegram servers.
   ## filePath should be obtained from getFile() first.
-  let url = a.apiBaseValue & "/file/bot" & a.token & "/" & filePath
-  a.http.fetchBytes(url, @[])
+  a.http.fetchBytes(a.downloadUrl(filePath), @[])
+
+proc downloadFilePath(a: TelegramAdapter; fileId: string): Result[string, string] =
+  if fileId.startsWith("tg://"):
+    ok(fileId["tg://".len .. ^1])
+  else:
+    a.getFile(fileId)
 
 proc downloadFile*(a: TelegramAdapter; fileId: string): Result[FileDownload, string] =
-  ## Complete file download: gets file info and downloads content.
-  ## Returns FileDownload with path, name, size and data.
-  let filePath =
-    if fileId.startsWith("tg://"):
-      fileId["tg://".len .. ^1]
-    else:
-      ? a.getFile(fileId)
+  let filePath = ? a.downloadFilePath(fileId)
   let data = ? a.downloadFileBytes(filePath)
   
   # Extract file name from path
@@ -852,6 +854,12 @@ proc downloadFile*(a: TelegramAdapter; fileId: string): Result[FileDownload, str
     localPath: "",
     data: data
   ))
+
+proc downloadFileToDisk*(a: TelegramAdapter; fileId: string): Result[FileDownload, string] =
+  let filePath = ? a.downloadFilePath(fileId)
+  let downloaded = ? a.http.downloadToTemp(a.downloadUrl(filePath))
+  ok(FileDownload(fileName: filePath.split('/')[^1], fileSize: downloaded.size,
+                  mimeType: extractMimeType(filePath), localPath: downloaded.path))
 
 proc registerBotCommands*(a: TelegramAdapter): Result[void, string] =
   ## Registers bot commands in the Telegram menu (the / hint list).
