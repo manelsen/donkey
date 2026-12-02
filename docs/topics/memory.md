@@ -137,7 +137,7 @@ Donkey can automatically save useful conversation turns into structured memory.
 Recent hardening in the runtime makes this safer:
 
 - operational failure text is no longer auto-captured as memory
-- turns are no longer truncated at tiny limits by default
+- turns are capped at 4,000 bytes per side; truncated turns carry a `**Transcript:** sessions/<id>.jsonl` pointer back to the unclipped session log
 - short user messages are captured too, because a short message is often a
   correction; only greetings, bare acknowledgements and slash commands are
   skipped (policy in `domain/memory/capture_pure.nim`)
@@ -260,7 +260,7 @@ the next turn of the same session, oldest first, inside explicit borders:
 - Excerpts that share an entry are merged, and no entry appears twice.
 - Hits of any other origin, and legacy nodes, are delivered alone.
 
-The policy and the rendering live in `domain/memory/recall_pure.nim`.
+The policy and the rendering live in `domain/memory/recall_pure.nim`. Set `DONKEY_MEMORY_SCORE_CUTOFF_RATIO` (e.g. `0.35`, default `0` = off) to drop weak tail hits whose score falls below that fraction of the top hit.
 
 ## Session Transcripts
 

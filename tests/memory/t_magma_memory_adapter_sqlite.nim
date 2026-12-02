@@ -12,6 +12,7 @@ when defined(withSqlite):
   import donkey/domain/memory/query_policy_pure
   import donkey/ports/memory
   import donkey/ports/multigraph_store
+  import donkey/ports/reranking
 
   proc fakeEmbedFn(text: string): seq[float32] {.gcsafe.} =
     result = @[0.0'f32, 0.0'f32, 0.0'f32, 0.0'f32]
@@ -383,6 +384,21 @@ when defined(withSqlite):
       check failing.readUserMd(UserId("u1")).isErr
       check failing.readPreferences(UserId("u1")).isErr
       check failing.readContext(UserId("u1")).isErr
+
+    test "score-adaptive cutoff drops weak tail hits while keeping the top hit":
+      var cfg = defaultSearchConfig()
+      cfg.minScoreRatio = 0.5'f32
+      let rerank: RerankFn = proc(query: string;
+                                  candidates: seq[RerankCandidate]): seq[float32] {.gcsafe.} =
+        result = newSeq[float32](candidates.len)
+        for i, c in candidates:
+          result[i] = if "forte" in c.content: 0.95'f32 else: 0.05'f32
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn, rerank, cfg)
+      a.appendMemory(UserId("u1"), "evidencia forte sobre o deploy")
+      a.appendMemory(UserId("u1"), "ruido fraco sobre o deploy")
+      let hits = a.search(UserId("u1"), "deploy", 4)
+      check hits.len == 1
+      check "forte" in hits[0].content
 
     test "legacy nodes do not take the place of memories in the search":
       ## Lessons and entities written before they were dropped are still in

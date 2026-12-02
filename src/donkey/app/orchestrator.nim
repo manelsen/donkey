@@ -768,13 +768,13 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
     if shouldCaptureUnanswered(turnSetup.userText, replyFailed = true):
       onboarding_runtime.safeAppendMemory(
         memory, turnSetup.uid,
-        formatUnansweredMemoryEntry(turnSetup.userText),
+        formatUnansweredMemoryEntry(turnSetup.userText, result.sessionId),
         turnOrigin(result.sessionId)).isOkOr:
           log.warn("auto memory capture: " & error)
   elif not shouldSkipAutoMemoryCapture(turnSetup.userText, loopResult.finalText):
     onboarding_runtime.safeAppendMemory(
       memory, turnSetup.uid,
-      formatAutoMemoryEntry(turnSetup.userText, loopResult.finalText),
+      formatAutoMemoryEntry(turnSetup.userText, loopResult.finalText, result.sessionId),
       turnOrigin(result.sessionId)).isOkOr:
         log.warn("auto memory capture: " & error)
 
