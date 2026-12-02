@@ -80,7 +80,7 @@ func tokenSplit(text: string): seq[string] =
   ## Splits text into tokens on whitespace and common key=value delimiters.
   var current = ""
   for c in text:
-    if c in {' ', '\t', '\n', '\r', '"', '\'', ',', ';', '(', ')', '[', ']', '{', '}'}:
+    if c in {' ', '\t', '\n', '\r', '"', '\'', '`', ',', ';', '(', ')', '[', ']', '{', '}'}:
       if current.len > 0:
         result.add(current)
         current = ""
@@ -218,11 +218,53 @@ func scanContextualKeys(text: string): seq[SecretFinding] =
       if looksLikePassword(val):
         result.add SecretFinding(kind: skContextualKey, hint: makeHint(val))
 
+const BenignExtensions = [
+  ".md", ".json", ".jsonl", ".toml", ".yaml", ".yml", ".txt", ".log",
+  ".nim", ".nims", ".py", ".ts", ".js", ".sh", ".env", ".csv", ".tsv",
+  ".html", ".xml", ".pdf", ".sql", ".sqlite", ".conf", ".cfg", ".ini", ".lock",
+]
+
+func isBenignPathOrUrl*(token: string): bool =
+  ## True for URLs, host/route paths, filesystem paths, and common filenames
+  ## that routinely exceed 3.5 bits/char of Shannon entropy without being secrets.
+  let lower = token.toLowerAscii()
+  if lower.startsWith("http://") or lower.startsWith("https://") or
+     lower.startsWith("~/") or lower.startsWith("./") or
+     lower.startsWith("../") or lower.startsWith("/"):
+    return true
+  for ext in BenignExtensions:
+    if lower.endsWith(ext):
+      return true
+  let slash = lower.find('/')
+  if slash > 0:
+    let head = lower[0 ..< slash]
+    let dot = head.find('.')
+    if dot > 0 and dot < head.len - 1:
+      return true
+  false
+
+func looksLikeRandomSecret(token: string): bool =
+  ## True when an unprefixed high-entropy token has the character diversity of
+  ## a random credential rather than a lowercase slug or human identifier.
+  if token.len < MinTokenLen or isBenignPathOrUrl(token):
+    return false
+  var hasLower, hasUpper, hasDigit = false
+  for c in token:
+    if c in {'a'..'z'}: hasLower = true
+    elif c in {'A'..'Z'}: hasUpper = true
+    elif c in {'0'..'9'}: hasDigit = true
+  let classes = ord(hasLower) + ord(hasUpper) + ord(hasDigit)
+  if classes < 2:
+    return false
+  if not hasUpper and ('-' in token or '_' in token or '.' in token):
+    return token |>-> entropyAbove(4.2'f64)
+  token |>-> entropyAbove(EntropyThreshold)
+
 func scanHighEntropy(text: string): seq[SecretFinding] =
   ## Flags tokens with Shannon entropy > EntropyThreshold.
   ## Catches random-looking strings that don't match any known prefix mask.
   for token in tokenSplit(text):
-    if token.len >= MinTokenLen and (token |>-> entropyAbove(EntropyThreshold)):
+    if looksLikeRandomSecret(token):
       result.add SecretFinding(kind: skHighEntropy, hint: makeHint(token))
 
 # ── public API ────────────────────────────────────────────────────────────────

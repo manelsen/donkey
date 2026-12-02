@@ -56,7 +56,7 @@ func stripThoughtTags*(text: string): string =
 const MaskLabel = "[REDACTED]"
 
 ## Delimiter characters matching the tokenizer used in secret_scan.
-const TokenDelimiters = {' ', '\t', '\n', '\r', '"', '\'', ',', ';',
+const TokenDelimiters = {' ', '\t', '\n', '\r', '"', '\'', '`', ',', ';',
                          '(', ')', '[', ']', '{', '}'}
 
 func looksLikeStreamSecretToken(token: string): bool =
@@ -75,9 +75,8 @@ func looksLikeAssignedSecret(token: string): bool =
     startsWithKnownSecretPrefix(token[sep + 1 .. ^1])
 
 func isBenignToken(token: string): bool =
-  ## URLs and git-style hex hashes are common in legitimate answers.
-  let lower = token.toLowerAscii()
-  if lower.startsWith("http://") or lower.startsWith("https://"):
+  ## URLs, paths/filenames, and git-style hex hashes are common in answers.
+  if isBenignPathOrUrl(token):
     return true
   if token.len in {40, 64}:
     var allHex = true
