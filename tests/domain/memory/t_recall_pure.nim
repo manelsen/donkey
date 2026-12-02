@@ -29,6 +29,13 @@ proc runTests*() =
       check clipped.len <= RecallNeighborMaxChars
       check clipped.endsWith("[…truncated]")
 
+    test "passesAdaptiveCutoff always keeps top hit and filters weak tail":
+      check passesAdaptiveCutoff(0.1'f32, 0.0'f32, 0.5'f32, keptCount = 0)
+      check passesAdaptiveCutoff(0.45'f32, 0.9'f32, 0.5'f32, keptCount = 1)
+      check not passesAdaptiveCutoff(0.44'f32, 0.9'f32, 0.5'f32, keptCount = 1)
+      check passesAdaptiveCutoff(0.01'f32, 0.9'f32, 0.0'f32, keptCount = 3)
+      check passesAdaptiveCutoff(0.0'f32, 0.0'f32, 0.5'f32, keptCount = 2)
+
   suite "recall — rendering":
 
     test "hit without a window renders as a single tagged line":

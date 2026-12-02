@@ -228,3 +228,15 @@ func renderRecall*(ranked: seq[MemoryHit]): string =
   if blocks.len > 0:
     parts.insert(RecallExcerptNote, 0)
   parts.join("\n")
+
+func passesAdaptiveCutoff*(score, topScore, minScoreRatio: float32;
+                           keptCount: int): bool =
+  ## Score-adaptive recall cutoff: always keeps the top hit (`keptCount <= 0`),
+  ## and drops weak tail hits whose score falls below `topScore * minScoreRatio`
+  ## when `minScoreRatio > 0`. Returns true when disabled (`minScoreRatio <= 0`)
+  ## or when scores are unranked (`topScore <= 0`).
+  if keptCount <= 0:
+    return true
+  if minScoreRatio <= 0.0'f32 or topScore <= 0.0'f32:
+    return true
+  score >= topScore * minScoreRatio

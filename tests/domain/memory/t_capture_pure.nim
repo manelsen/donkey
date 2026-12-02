@@ -52,6 +52,23 @@ proc runTests*() =
       let entry = formatAutoMemoryEntry("pergunta", "resposta")
       check entry == "- **User:** pergunta\n  **Response:** resposta\n"
 
+    test "untruncated turn omits transcript pointer even with session id":
+      let entry = formatAutoMemoryEntry("pergunta", "resposta", sessionId = "s42")
+      check entry == "- **User:** pergunta\n  **Response:** resposta\n"
+      check "**Transcript:**" notin entry
+
+    test "truncated turn appends transcript pointer when session id is given":
+      let longReply = repeat("a", AutoMemoryCaptureMaxChars + 50)
+      let entry = formatAutoMemoryEntry("pergunta", longReply, sessionId = "s42")
+      check "[…truncated]" in entry
+      check "  **Transcript:** sessions/s42.jsonl\n" in entry
+
+    test "truncated unanswered turn appends transcript pointer":
+      let longMsg = repeat("b", AutoMemoryCaptureMaxChars + 50)
+      let entry = formatUnansweredMemoryEntry(longMsg, sessionId = "s99")
+      check "[…truncated]" in entry
+      check "  **Transcript:** sessions/s99.jsonl\n" in entry
+
 proc runUnansweredTests*() =
   suite "capture of a turn whose reply failed":
 

@@ -30,6 +30,8 @@ when defined(withPostgres) or defined(withSqlite):
 
   proc buildMagmaEmbedFn(env: Environment): EmbedFn {.gcsafe.} =
     let embedKey = env.get("OPENROUTER_API_KEY")
+    if embedKey.len == 0:
+      return proc(text: string): seq[float32] {.gcsafe.} = @[]
     let embedAdapter = newOpenRouterEmbeddingAdapter(embedKey)
     result = proc(text: string): seq[float32] {.gcsafe.} =
       embedAdapter.embed(text)
@@ -73,6 +75,10 @@ when defined(withPostgres) or defined(withSqlite):
     result.rerankWeight = env.envFloatOrUnit(
       "DONKEY_MEMORY_RERANK_WEIGHT",
       result.rerankWeight,
+    )
+    result.minScoreRatio = env.envFloatOrUnit(
+      "DONKEY_MEMORY_SCORE_CUTOFF_RATIO",
+      result.minScoreRatio,
     )
 
   func normalizeRerankProvider(raw: string): string =
@@ -199,25 +205,31 @@ when defined(withPostgres) or defined(withSqlite):
     else:
       discard
 
-  proc newCtlMagmaAdapter(memory: MdFileAdapter): MagmaMemoryAdapter =
-    when defined(withSqlite):
-      if memory.magmaSqlitePath.len > 0:
-        return newSqliteMagmaMemoryAdapter(
-          memory.magmaSqlitePath,
-          buildMagmaEmbedFn(memory.magmaEnv),
-          nil,
-          buildMagmaSearchConfig(memory.magmaEnv),
-          vectorExtensionPath = memory.magmaSqliteVectorPath,
-        )
-    when defined(withPostgres):
-      if memory.magmaDsn.len > 0:
-        return newMagmaMemoryAdapter(
-          memory.magmaDsn,
-          buildMagmaEmbedFn(memory.magmaEnv),
-          nil,
-          buildMagmaSearchConfig(memory.magmaEnv),
-        )
-    nil
+  proc newCtlMagmaAdapter(memory: MdFileAdapter): MagmaMemoryAdapter {.gcsafe, raises: [].} =
+    try:
+      when defined(withSqlite):
+        if memory.magmaSqlitePath.len > 0:
+          let dbDir = parentDir(memory.magmaSqlitePath)
+          if dbDir.len > 0:
+            createDir(dbDir)
+          return newSqliteMagmaMemoryAdapter(
+            memory.magmaSqlitePath,
+            buildMagmaEmbedFn(memory.magmaEnv),
+            nil,
+            buildMagmaSearchConfig(memory.magmaEnv),
+            vectorExtensionPath = memory.magmaSqliteVectorPath,
+          )
+      when defined(withPostgres):
+        if memory.magmaDsn.len > 0:
+          return newMagmaMemoryAdapter(
+            memory.magmaDsn,
+            buildMagmaEmbedFn(memory.magmaEnv),
+            nil,
+            buildMagmaSearchConfig(memory.magmaEnv),
+          )
+      nil
+    except Exception:  ## effect boundary: callee raises are unannotated
+      nil
 
   proc buildMemoryExportEntries(ctx: UserContext): seq[MemoryExportEntry] =
     @[
@@ -303,7 +315,9 @@ when defined(withPostgres) or defined(withSqlite):
     ## does it on a worker thread). The SQLite reads stay here: local, fast.
     if not memory.hasMagmaBackend:
       return nil
-    let magmaSearch = memory.newMagmaAdapter()
+    let magmaSearch = newCtlMagmaAdapter(memory)
+    if magmaSearch == nil:
+      return nil
     result = proc(userId: UserId; query: string; limit: int;
                   queryEmbedding: seq[float32];
                   policy: Option[QueryPolicy]): seq[MemoryHit] {.gcsafe, raises: [].} =
@@ -319,7 +333,9 @@ when defined(withPostgres) or defined(withSqlite):
   proc buildGlobalMagmaSearchFn*(memory: MdFileAdapter): SyncSearchFn {.gcsafe, raises: [].} =
     if not memory.hasMagmaBackend:
       return nil
-    let magmaSearch = memory.newMagmaAdapter()
+    let magmaSearch = newCtlMagmaAdapter(memory)
+    if magmaSearch == nil:
+      return nil
     result = proc(userId: UserId; query: string; limit: int): seq[MemoryHit]
                   {.gcsafe, raises: [].} =
       try:

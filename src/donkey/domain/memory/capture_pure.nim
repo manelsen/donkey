@@ -86,9 +86,23 @@ func clipAutoMemoryCapture*(text: string): string =
     dec cut
   trimmed[0 ..< cut] & AutoMemoryTruncationMarker
 
-func formatAutoMemoryEntry*(userText, responseText: string): string =
-  "- **User:** " & clipAutoMemoryCapture(userText) & "\n" &
+func isClippedAutoMemory*(text: string): bool =
+  ## True when `clipAutoMemoryCapture` will cut `text` at the byte cap.
+  text.strip.len > AutoMemoryCaptureMaxChars
+
+func transcriptPointerLine(sessionId: string): string =
+  let sid = sessionId.strip
+  if sid.len == 0:
+    return ""
+  "  **Transcript:** sessions/" & sid & ".jsonl\n"
+
+func formatAutoMemoryEntry*(userText, responseText: string;
+                            sessionId = ""): string =
+  result = "- **User:** " & clipAutoMemoryCapture(userText) & "\n" &
     "  **Response:** " & clipAutoMemoryCapture(responseText) & "\n"
+  if sessionId.len > 0 and
+     (isClippedAutoMemory(userText) or isClippedAutoMemory(responseText)):
+    result.add(transcriptPointerLine(sessionId))
 
 func shouldCaptureUnanswered*(userText: string; replyFailed: bool): bool =
   ## A turn whose reply failed (the provider gave an error) has no response
@@ -96,6 +110,9 @@ func shouldCaptureUnanswered*(userText: string; replyFailed: bool): bool =
   ## remembering: kept when it is substantive.
   replyFailed and not isTrivialUserText(userText)
 
-func formatUnansweredMemoryEntry*(userText: string): string =
-  "- **User:** " & clipAutoMemoryCapture(userText) & "\n" &
+func formatUnansweredMemoryEntry*(userText: string;
+                                  sessionId = ""): string =
+  result = "- **User:** " & clipAutoMemoryCapture(userText) & "\n" &
     "  **Response:** (no reply: the provider failed)\n"
+  if sessionId.len > 0 and isClippedAutoMemory(userText):
+    result.add(transcriptPointerLine(sessionId))

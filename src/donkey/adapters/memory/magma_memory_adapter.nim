@@ -52,6 +52,7 @@ when defined(withPostgres) or defined(withSqlite):
       recentTopKMultiplier*:   int
       rerankPoolSize*:         int
       rerankWeight*:           float32
+      minScoreRatio*:          float32
 
   func defaultSearchConfig*(): SearchConfig =
     SearchConfig(
@@ -59,6 +60,7 @@ when defined(withPostgres) or defined(withSqlite):
       recentTopKMultiplier: 4,
       rerankPoolSize: 24,
       rerankWeight: 0.85'f32,
+      minScoreRatio: 0.0'f32,
     )
 
   func clampUnit(score: float32): float32 =
@@ -650,13 +652,19 @@ when defined(withPostgres) or defined(withSqlite):
     ## every week) would otherwise fill the recall and push facts out. The
     ## best-ranked copy stays.
     var seenContent = initHashSet[string]()
+    var topScore = 0.0'f32
     for entry in rankedMemories:
       if hits.len >= limit:
+        break
+      if not passesAdaptiveCutoff(
+          entry.finalScore, topScore, a.searchConfig.minScoreRatio, hits.len):
         break
       let key = entry.content.strip
       if key in seenContent:
         continue
       seenContent.incl(key)
+      if hits.len == 0:
+        topScore = entry.finalScore
       var hit = MemoryHit(
         content: entry.content,
         score: entry.finalScore,
