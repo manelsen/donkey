@@ -19,6 +19,7 @@ type PersonSecretsPort* = object
     ## "" when there is none.
   set*:    proc(userId: UserId; name, value: string): Result[void, string] {.gcsafe, raises: [].}
   remove*: proc(userId: UserId; name: string): Result[void, string] {.gcsafe, raises: [].}
+  list*:   proc(userId: UserId): Result[seq[string], string] {.gcsafe, raises: [].}
 
 var gPersonSecrets {.threadvar.}: PersonSecretsPort
   ## Configured at startup on the daemon loop's thread, where turns run.

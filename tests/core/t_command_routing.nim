@@ -221,6 +221,10 @@ proc runGithubTests*() =
       check d.kind == cmdGithub and d.value == "token abc"
       check decideCommandRoute(cmdGithub) == crLocal
       check decideLocalCommandAction(d) == lcaGithub
+      let ds = decideCommandRequest(CommandRequest(channel: ckTelegram, text: "/secret set FOO bar"))
+      check ds.kind == cmdSecret and ds.value == "set FOO bar"
+      check decideCommandRoute(cmdSecret) == crLocal
+      check decideLocalCommandAction(ds) == lcaSecret
       check requesterOnlyCommand(d)
 
 when isMainModule:
