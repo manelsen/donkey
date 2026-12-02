@@ -223,6 +223,21 @@ proc runTests*() =
       check cleanResponse("api_key=sk-abcdefgh") == "[REDACTED]"
       check cleanResponse("API_KEY=sk-abcdefgh") == "[REDACTED]"
 
+    test "preserves backtick URLs, domain routes, and file paths":
+      let cases = [
+        "rota `https://arxiv.org/abs/2612.01503` deu 403",
+        "rota arxiv.org/abs/2612.01503 e huggingface.co/api/daily_papers",
+        "arquivo reminders/rem_1796217184.json e radar-2026-12-02-ensaio.md",
+        "config ~/.donkey/donkey.toml e ./state/schedules.json",
+        "relatorio `recorrente-test-report.md` salvo",
+      ]
+      for sample in cases:
+        check cleanResponse(sample) == sample
+
+    test "still masks secrets wrapped in backticks":
+      let r = cleanResponse("chave: `sk-abcdefghijklmnopqrstuvwxyz1234`")
+      check r == "chave: `[REDACTED]`"
+
     test "preserves URLs and hex hashes":
       check cleanResponse("https://github.com/manelsen/donkey") == "https://github.com/manelsen/donkey"
       let hash = "57afdf4a15e4d7bb6cc2dd1d2908b78543269b39"

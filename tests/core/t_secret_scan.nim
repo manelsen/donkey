@@ -128,6 +128,18 @@ proc runTests*() =
       check findings.len > 0
       check findings[^1].kind == skHighEntropy
 
+    test "file paths, filenames, and domain routes are not flagged as high-entropy":
+      for sample in [
+        "reminders/rem_1796217184.json",
+        "radar-2026-12-02-ensaio.md",
+        "recorrente-test-report.md",
+        "~/.donkey/donkey.toml",
+        "arxiv.org/abs/2612.01503",
+        "huggingface.co/api/daily_papers",
+      ]:
+        let findings = scanForSecrets(sample)
+        check findings.len == 0
+
     test "low-entropy long token not flagged as high-entropy":
       let findings = scanForSecrets("description: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
       let highEntropyFindings = findings.filterIt(it.kind == skHighEntropy)
