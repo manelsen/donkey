@@ -19,7 +19,7 @@
 ## Call sandboxLogLevel once at daemon startup to surface the active mode.
 
 import ../config/environment
-import std/[os, strtabs, strutils]
+import std/[atomics, os, strtabs, strutils, times]
 when defined(posix):
   import std/posix
 import ../config/types
@@ -47,6 +47,19 @@ type
 const
   SandboxExecCommand* = "__sandbox_exec"
   SandboxWriteProbeFile* = ".donkey-write-probe"
+  SandboxBashPidsLimit* = 128
+  SandboxBashMemory* = "256m"
+  SandboxBashMemorySwap* = "512m"
+  SandboxBashCpus* = "1"
+  SandboxBashStopTimeout* = 1
+
+var sandboxRunCounter: Atomic[int]
+
+proc nextSandboxContainerName*(): string {.gcsafe, raises: [].} =
+  ## Unique, argv-safe (only [a-z0-9-]) container name so a timed-out bash
+  ## call can be cleaned up with `<runtime> kill <name>`.
+  "donkey-bash-" & $getCurrentProcessId() & "-" & $getTime().toUnix() & "-" &
+    $sandboxRunCounter.fetchAdd(1)
 
 func canReenterViaHelper(appPath: string): bool {.gcsafe, raises: [].} =
   let base = extractFilename(appPath).toLowerAscii()
@@ -149,12 +162,13 @@ func childEnvPairs(env: StringTableRef): seq[(string, string)] =
   if env != nil:
     for k, v in env: result.add (k, v)
 
-func planSpec(plan: SandboxPlan; env: StringTableRef): ProcessSpec =
+func planSpec(plan: SandboxPlan; env: StringTableRef; timeoutMs = 0): ProcessSpec =
   ## A nil `env` inherits the daemon's environment (the OCI runtime needs it);
   ## otherwise it is the child's whole environment.
   ProcessSpec(command: plan.command, workingDir: plan.workingDir,
               createWorkingDir: plan.ensureWorkDir,
-              env: childEnvPairs(env), replaceEnv: env != nil)
+              env: childEnvPairs(env), replaceEnv: env != nil,
+              timeoutMs: timeoutMs)
 
 # ── Shell.wasm path resolution ────────────────────────────────────────────────
 
@@ -170,8 +184,16 @@ proc resolveShellWasmPath*(): string {.gcsafe, raises: [].} =
 proc buildOciCmd*(cmd, paddock, image: string;
                   runtimeCmd = "docker";
                   allowNetwork = false;
-                  readOnlyRootfs = true): string {.gcsafe, raises: [].} =
+                  readOnlyRootfs = true;
+                  containerName = "";
+                  memory = SandboxBashMemory;
+                  memorySwap = SandboxBashMemorySwap;
+                  cpus = SandboxBashCpus;
+                  pidsLimit = SandboxBashPidsLimit): string {.gcsafe, raises: [].} =
   ## Returns the OCI runtime invocation string without executing it.
+  ## Bash containers get the same kind of resource caps as execute_code:
+  ## a bounded pid count, memory, CPUs, a short stop timeout and a name
+  ## so a timed-out run can be killed deterministically.
   let uid = effectiveUid()
   let gid = effectiveGid()
   let userArg =
@@ -181,6 +203,14 @@ proc buildOciCmd*(cmd, paddock, image: string;
   (if allowNetwork: "" else: "--network=none ") &
   (if readOnlyRootfs: "--read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m " else: "") &
   userArg &
+  "--pids-limit=" & $pidsLimit & " " &
+  "--memory=" & memory & " " &
+  "--memory-swap=" & memorySwap & " " &
+  "--cpus=" & cpus & " " &
+  "--stop-timeout=" & $SandboxBashStopTimeout & " " &
+  "--init " &
+  (if containerName.len > 0: "--name " & quoteShell(containerName) & " " else: "") &
+  "--label=donkey.bash=true " &
   "--cap-drop=ALL --security-opt no-new-privileges " &
   "-v " & quoteShell(paddock & ":/workspace:rw,z") & " " &
   "-w /workspace " &
@@ -205,12 +235,14 @@ proc buildSandboxPlan*(cmd, paddock: string;
                        image: string;
                        runtimeCmd = "docker";
                        allowNetwork = false;
-                       readOnlyRootfs = true): SandboxPlan {.gcsafe, raises: [].} =
+                       readOnlyRootfs = true;
+                       containerName = ""): SandboxPlan {.gcsafe, raises: [].} =
   case mode
   of smNone:
     buildDirectPlan(cmd, paddock)
   of smOci:
-    SandboxPlan(command: buildOciCmd(cmd, paddock, image, runtimeCmd, allowNetwork, readOnlyRootfs),
+    SandboxPlan(command: buildOciCmd(cmd, paddock, image, runtimeCmd, allowNetwork,
+                                     readOnlyRootfs, containerName),
                 workingDir: "",
                 ensureWorkDir: false)
   of smWasm:
@@ -231,10 +263,21 @@ proc formatSandboxResult*(output: string; code: int): string {.gcsafe, raises: [
     result = "[exit " & $code & "]"
 
 proc runSandboxPlan*(process: ProcessRuntimePort; plan: SandboxPlan;
-                     env: StringTableRef = nil): string {.gcsafe, raises: [].} =
-  let ran = process.run(planSpec(plan, env)).valueOr:
+                     env: StringTableRef = nil;
+                     timeoutMs = 0): string {.gcsafe, raises: [].} =
+  let ran = process.run(planSpec(plan, env, timeoutMs)).valueOr:
+    if timeoutMs > 0 and error.contains("timed out"):
+      return "[timeout]"
     return "Error: " & error
   formatSandboxResult(ran.output, ran.exitCode)
+
+proc cleanupSandboxContainer(process: ProcessRuntimePort; runtimeCmd,
+                             containerName: string) {.gcsafe, raises: [].} =
+  ## Best effort: a timed-out CLI may leave the container running.
+  if runtimeCmd.len == 0 or containerName.len == 0:
+    return
+  discard process.run(argvSpec(@[runtimeCmd, "kill", containerName],
+                               timeoutMs = 3000))
 
 func buildSandboxWriteProbeCmd*(): string {.gcsafe, raises: [].} =
   "touch " & SandboxWriteProbeFile & " && rm -f " & SandboxWriteProbeFile
@@ -323,8 +366,16 @@ proc executeOciPlan*(process: ProcessRuntimePort; cmd, paddock, image: string;
                      runtimeCmd = "docker";
                      allowHostFallback = true;
                      allowNetwork = false;
-                     readOnlyRootfs = true): string {.gcsafe, raises: [].} =
-  let ociResult = runSandboxPlan(process, buildSandboxPlan(cmd, paddock, smOci, image, runtimeCmd, allowNetwork, readOnlyRootfs))
+                     readOnlyRootfs = true;
+                     timeoutSec = 0): string {.gcsafe, raises: [].} =
+  let containerName = nextSandboxContainerName()
+  let plan = buildSandboxPlan(cmd, paddock, smOci, image, runtimeCmd,
+                              allowNetwork, readOnlyRootfs, containerName)
+  let timeoutMs = if timeoutSec > 0: timeoutSec * 1000 else: 0
+  let ociResult = runSandboxPlan(process, plan, timeoutMs = timeoutMs)
+  if ociResult == "[timeout]":
+    cleanupSandboxContainer(process, runtimeCmd, containerName)
+    return ociResult
   if isDockerPermissionError(ociResult, runtimeCmd):
     return dockerPermissionHint(runtimeCmd)
   if not shouldFallbackOci(ociResult, runtimeCmd):
@@ -420,7 +471,8 @@ proc sandboxBash*(process: ProcessRuntimePort; fs: FsRuntimePort;
                   runtimeCmd = "docker";
                   allowHostFallback = false;
                   allowNetwork = false;
-                  readOnlyRootfs = true): string {.gcsafe, raises: [].} =
+                  readOnlyRootfs = true;
+                  timeoutSec = 0): string {.gcsafe, raises: [].} =
   ## Executes cmd in the appropriate sandbox for `mode`.
   ## For smNone: runs directly with paddock as CWD.
   ## For smOci: wraps cmd in an ephemeral container with paddock bind-mounted.
@@ -445,7 +497,8 @@ proc sandboxBash*(process: ProcessRuntimePort; fs: FsRuntimePort;
   of smNone:
     runSandboxHelper(process, cmd, paddock)
   of smOci:
-    executeOciPlan(process, cmd, paddock, image, runtimeCmd, allowHostFallback, allowNetwork, readOnlyRootfs)
+    executeOciPlan(process, cmd, paddock, image, runtimeCmd, allowHostFallback,
+                   allowNetwork, readOnlyRootfs, timeoutSec)
 
 # ── Startup log ───────────────────────────────────────────────────────────────
 

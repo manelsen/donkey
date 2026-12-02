@@ -70,6 +70,19 @@ proc runTests*() =
       check "--network=none" notin cmd
       check "--read-only" notin cmd
 
+    test "caps resources and names the bash container":
+      let cmd = buildOciCmd("ls", "/home/u/paddock", "alpine",
+                            containerName = "donkey-bash-test")
+      check cmd.contains("--pids-limit=128")
+      check cmd.contains("--memory=256m")
+      check cmd.contains("--memory-swap=512m")
+      check cmd.contains("--cpus=1")
+      check cmd.contains("--stop-timeout=1")
+      check cmd.contains("--init")
+      check cmd.contains("--name ")
+      check cmd.contains("donkey-bash-test")
+      check cmd.contains("--label=donkey.bash=true")
+
   suite "buildSandboxPlan":
 
     test "smNone keeps original command and working dir":
@@ -138,6 +151,26 @@ proc runTests*() =
 
       check plans.len == 1
       check result.contains("host fallback is disabled")
+
+    test "executeOciPlan times out and kills the named container":
+      var plans: seq[ProcessSpec] = @[]
+      let runner = ProcessRuntimePort(run: proc(spec: ProcessSpec):
+          Result[ProcessOutput, string] {.gcsafe, raises: [].} =
+        plans.add(spec)
+        if spec.argv.len >= 2 and spec.argv[0] == "docker" and spec.argv[1] == "kill":
+          return ok(ProcessOutput(exitCode: 0))
+        err("timed out after 1000 ms"))
+
+      let result = executeOciPlan(runner, "sleep 10", "/tmp/p1", "alpine",
+                                  "docker", false, false, true, timeoutSec = 1)
+
+      check result == "[timeout]"
+      check plans.len == 2
+      check plans[0].command.contains("--name ")
+      check plans[0].command.contains("donkey-bash-")
+      check plans[0].command.contains("--memory=256m")
+      check plans[1].argv.len == 3
+      check plans[1].argv[0 .. 1] == @["docker", "kill"]
 
   suite "formatSandboxResult":
 

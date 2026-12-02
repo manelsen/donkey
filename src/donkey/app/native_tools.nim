@@ -516,7 +516,7 @@ proc executeShellNativeTool(tc: ToolCallRequest;
     return handledOutcome(sandboxBash(ctx.process, ctx.fs, bashCtx.command, ctx.paddockDir,
                         ctx.sandboxMode, ctx.sandboxImage, ctx.sandboxRuntimeCmd,
                         ctx.sandboxAllowHostFallback, ctx.sandboxAllowNetwork,
-                        ctx.sandboxReadOnlyRootfs))
+                        ctx.sandboxReadOnlyRootfs, timeoutSec = bashCtx.timeoutSec))
   of ReadFileToolName:
     let readCtx = parseReadFileContext(j, ctx.paddockDir, ctx.log, ReadFileToolName, ctx.fs).valueOr:
       return handledError(error)
