@@ -45,6 +45,7 @@ type
     cmdPair
     cmdEditor     ## E10.2: confirm, list or revoke the person's editors
     cmdGithub     ## E11.2: the person's own GitHub token
+    cmdSecret     ## per-user encrypted vault (/secret)
   CommandRoute* = enum
     crNone
     crLocal
@@ -79,6 +80,7 @@ type
     lcaReasoningToggle
     lcaEditor
     lcaGithub
+    lcaSecret
 
   CallbackKind* = enum
     cbkUnknown
@@ -160,6 +162,7 @@ func primaryCommandName*(kind: CommandKind): string =
   of cmdPair: "/pair"
   of cmdEditor: "/editor"
   of cmdGithub: "/github"
+  of cmdSecret: "/secret"
   of cmdNone: ""
 
 func commandAliases*(kind: CommandKind): seq[string] =
@@ -170,7 +173,7 @@ func commandAliases*(kind: CommandKind): seq[string] =
     @[]
 
 func commandAcceptsValue*(kind: CommandKind): bool =
-  kind in {cmdModels, cmdThink, cmdBudget, cmdSkill, cmdContinue, cmdCallback, cmdEditor, cmdGithub}
+  kind in {cmdModels, cmdThink, cmdBudget, cmdSkill, cmdContinue, cmdCallback, cmdEditor, cmdGithub, cmdSecret}
 
 func commandAllowsBare*(kind: CommandKind): bool =
   kind != cmdNone and kind notin {cmdContinue, cmdCallback}
@@ -191,7 +194,7 @@ func parseCommandKind*(token: string): CommandKind =
 func decideCommandRoute*(kind: CommandKind): CommandRoute =
   case kind
   of cmdAbout, cmdStart, cmdMenu, cmdWhoami, cmdSkill, cmdForget, cmdDoctor, cmdHelp, cmdMemory,
-     cmdMyCode, cmdContinue, cmdReasoning, cmdPair, cmdEditor, cmdGithub:
+     cmdMyCode, cmdContinue, cmdReasoning, cmdPair, cmdEditor, cmdGithub, cmdSecret:
     crLocal
   of cmdDebug, cmdReset, cmdCompact, cmdNew,
      cmdStop, cmdRestart, cmdBind:
@@ -281,6 +284,8 @@ func decideLocalCommandAction*(decision: CommandDecision): LocalCommandAction =
     lcaEditor
   of cmdGithub:
     lcaGithub
+  of cmdSecret:
+    lcaSecret
   else:
     lcaNone
 func decideCallbackRoute*(kind: CallbackKind): CallbackRoute =

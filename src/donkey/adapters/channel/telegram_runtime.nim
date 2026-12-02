@@ -117,10 +117,11 @@ proc telegramCommandEnv(memory: MdFileAdapter;
                         daemonStartMs = 0'i64;
                         skillRegistry = "";
                         editor: CommandArgFn = nil;
-                        github: GithubCommandFn = nil): CommandEnv =
+                        github: GithubCommandFn = nil;
+                        secret: GithubCommandFn = nil): CommandEnv =
   CommandEnv(services: newCommandServices(memory, completeBuilder, modelCatalogLoader,
                                           toolsCount, toolClientsCount, daemonStartMs,
-                                          skillRegistry, editor, github))
+                                          skillRegistry, editor, github, secret))
 
 proc telegramCommandRequest(msg: InboundMessage; command: CommandDecision;
                             tgAdapter: TelegramAdapter;
@@ -615,7 +616,8 @@ proc handleTelegramCommand*(sm: var SessionManager;
                             ensureTaskSession: proc(msg: InboundMessage; taskKind: TaskKind; payload: string) {.gcsafe.} = nil;
                             skillRegistry = "";
                             editor: CommandArgFn = nil;
-                            github: GithubCommandFn = nil): bool =
+                            github: GithubCommandFn = nil;
+                            secret: GithubCommandFn = nil): bool =
   ## Every Telegram command goes through the shared dispatcher. Telegram only
   ## presents: the menu as a keyboard, a refreshed config keyboard after
   ## /reasoning, markdown and progress texts, and the group refusal for
@@ -639,7 +641,7 @@ proc handleTelegramCommand*(sm: var SessionManager;
     return true
   let env = telegramCommandEnv(memory, completeBuilder, modelCatalogLoader,
                                toolsCount, toolClientsCount, daemonStartMs,
-                               skillRegistry, editor, github)
+                               skillRegistry, editor, github, secret)
   let outcome = dispatchCommand(env, sm, msgSeq,
     telegramCommandRequest(msg, command, tgAdapter, ensureTaskSession))
   if command.route == crLocal and action == lcaReasoningToggle and
@@ -724,7 +726,8 @@ proc handleTelegramMessage*(msg: InboundMessage;
                             ensureTaskSession: proc(msg: InboundMessage; taskKind: TaskKind; payload: string) {.gcsafe.} = nil;
                             skillRegistry = "";
                             editor: CommandArgFn = nil;
-                            github: GithubCommandFn = nil): bool =
+                            github: GithubCommandFn = nil;
+                            secret: GithubCommandFn = nil): bool =
   ## Behavior derived from hermes-agent (MIT) fix 1e18e0503f; see
   ## docs/hermes-mining/telegram/CASES.md#tg-015
   ##
@@ -794,4 +797,4 @@ proc handleTelegramMessage*(msg: InboundMessage;
   handleTelegramCommand(sm, msg, command, tgAdapter, presentationState, memory,
                         completeBuilder, modelCatalogLoader, toolsCount,
                         toolClientsCount, msgSeq, daemonStartMs, logger,
-                        ensureTaskSession, skillRegistry, editor, github)
+                        ensureTaskSession, skillRegistry, editor, github, secret)

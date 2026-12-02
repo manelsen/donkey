@@ -24,6 +24,7 @@ type
     rtContinue
     rtEditor        ## /editor (E10.2): the person's editors
     rtGithub        ## /github (E11.2): the person's GitHub token
+    rtSecret        ## /secret: the person's encrypted vault
     rtNoSession     ## session task requested but the user has no live session
     rtUi            ## text form of a UI command (/models, /think, …)
     rtUnsupported   ## no text form on this channel
@@ -71,7 +72,7 @@ func topicVisibility*(topic: ReplyTopic): ReplyVisibility =
   ## Link codes take over a session; doctor and memory expose private data;
   ## whoami leaks internal user and session ids.
   case topic
-  of rtLinkCode, rtContinue, rtDoctor, rtMemory, rtWhoami, rtEditor, rtGithub: rvRequesterOnly
+  of rtLinkCode, rtContinue, rtDoctor, rtMemory, rtWhoami, rtEditor, rtGithub, rtSecret: rvRequesterOnly
   else: rvPublic
 
 func localActionTopic*(action: LocalCommandAction): ReplyTopic =
@@ -90,6 +91,7 @@ func localActionTopic*(action: LocalCommandAction): ReplyTopic =
   of lcaReasoningToggle:  rtReasoning
   of lcaEditor:           rtEditor
   of lcaGithub:           rtGithub
+  of lcaSecret:           rtSecret
   of lcaNone:             rtUnsupported
 
 func replied*(topic: ReplyTopic; text: string; failed = false): CommandOutcome =

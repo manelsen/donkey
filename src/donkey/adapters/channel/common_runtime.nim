@@ -78,11 +78,12 @@ proc newChannelRuntimeEnv*(memory: MdFileAdapter;
                            daemonStartMs = 0'i64;
                            skillRegistry = "";
                            editor: CommandArgFn = nil;
-                           github: GithubCommandFn = nil): ChannelRuntimeEnv =
+                           github: GithubCommandFn = nil;
+                           secret: GithubCommandFn = nil): ChannelRuntimeEnv =
   ChannelRuntimeEnv(
     commands: CommandEnv(services: newCommandServices(
       memory, completeBuilder, modelCatalogLoader, toolsCount, toolClientsCount,
-      daemonStartMs, skillRegistry, editor, github)),
+      daemonStartMs, skillRegistry, editor, github, secret)),
     memory: memory,
     completeBuilder: completeBuilder,
     modelCatalogLoader: modelCatalogLoader,

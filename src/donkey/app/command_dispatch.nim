@@ -131,6 +131,11 @@ proc localReply(env: CommandEnv; sm: SessionManager;
       replied(topic, "O GitHub não está habilitado nesta instância.", failed = true)
     else:
       fromResult(topic, s.github(userId, req.command.value, req.privateChat))
+  of lcaSecret:
+    if s.secret == nil:
+      replied(topic, "O cofre pessoal não está habilitado nesta instância.", failed = true)
+    else:
+      fromResult(topic, s.secret(userId, req.command.value, req.privateChat))
   of lcaEditor:
     if s.editor == nil:
       replied(topic, "Editores não estão habilitados nesta instância.", failed = true)

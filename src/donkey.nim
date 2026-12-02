@@ -140,6 +140,7 @@ import donkey/app/editor_registry
 import donkey/app/editor_files
 from donkey/ports/command_services import CommandArgFn, GithubCommandFn
 import donkey/app/github_token
+import donkey/app/secret_command
 import donkey/domain/gateway/dashboard_pure
 import donkey/domain/gateway/identity_pure
 import donkey/app/heartbeat
@@ -1237,12 +1238,20 @@ proc personSecrets(home: string): PersonSecretsPort =
     remove: proc(userId: UserId; name: string): Result[void, string] {.gcsafe, raises: [].} =
       let vault = ? newPersonVault(home, $userId)
       discard ? vault.removeSecret(name)
-      ok())
+      ok(),
+    list: proc(userId: UserId): Result[seq[string], string] {.gcsafe, raises: [].} =
+      let vault = ? newPersonVault(home, $userId)
+      vault.listSecretNames())
 
 proc githubCommandFn(home: string): GithubCommandFn =
   let secrets = personSecrets(home)
   proc(userId: UserId; value: string; privateChat: bool): Result[string, string] {.gcsafe.} =
     githubCommand(secrets, userId, value, privateChat)
+
+proc secretCommandFn(home: string): GithubCommandFn =
+  let secrets = personSecrets(home)
+  proc(userId: UserId; value: string; privateChat: bool): Result[string, string] {.gcsafe.} =
+    secretCommand(secrets, userId, value, privateChat)
 
 proc editorCommandFn(editors: EditorRegistry): CommandArgFn =
   ## `/editor` on the channels; nil when the registry could not be opened.
@@ -1652,7 +1661,7 @@ proc drainTelegramEvents(runtime:      var DaemonRuntime;
       proc(msg: InboundMessage; taskKind: TaskKind; payload: string) {.gcsafe.} =
         ensureSessionTask(runtimePtr[].sm, msg, services, runtimePtr[].msgSeq, taskKind, payload),
       skillRegistry(services.cfg.env), editorCommandFn(runtime.editors),
-      githubCommandFn(services.cfg.home)):
+      githubCommandFn(services.cfg.home), secretCommandFn(services.cfg.home)):
       if stagedReaction:
         completeReaction(runtime.presentationState, outboundPorts, msg.channel,
                          msg.userId, msg.channelId, statusMessageId(msg), false)
@@ -1860,7 +1869,7 @@ proc buildDaemonGatewayDrainer(ctx: DaemonContext;
   let cmdEnv = newChannelRuntimeEnv(
     memory, completeBuilder, modelCatalogLoader, toolsCount,
     toolClientsCount, ctx.runtime.daemonStartMs, skillRegistry(cfg.env),
-    editorCommandFn(ctx.runtime.editors), githubCommandFn(cfg.home))
+    editorCommandFn(ctx.runtime.editors), githubCommandFn(cfg.home), secretCommandFn(cfg.home))
 
   initGatewayDrainer(
     drainDiscord = proc(): bool =
@@ -2475,7 +2484,7 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
                            ctx.services.tools.len + nativeSessionTools().len,
                            ctx.services.toolClients.len,
                            ctx.runtime.daemonStartMs, skillRegistry(cfg.env),
-                           editorCommandFn(ctx.runtime.editors), githubCommandFn(cfg.home)),
+                           editorCommandFn(ctx.runtime.editors), githubCommandFn(cfg.home), secretCommandFn(cfg.home)),
       ctx.runtime.msgSeq, log,
       proc(msg: InboundMessage) {.gcsafe.} =
         stageReaction(ctx.runtime.presentationState, outboundPorts, msg),
