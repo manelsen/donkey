@@ -41,7 +41,8 @@ type
     subagentId*: string
 
   BashContext* = object
-    command*: string
+    command*:    string
+    timeoutSec*: int
 
   ReadFileContext* = object
     path*:      string
@@ -330,7 +331,10 @@ func parseAskContext*(j: JsonNode): Result[AskContext, string] =
   ok(AskContext(question: ?j.requireStringField("question")))
 
 func parseBashContext*(j: JsonNode): Result[BashContext, string] =
-  ok(BashContext(command: ?j.requireStringField("command")))
+  let timeoutSec = j.getOrDefault("timeout").getInt(30)
+  ok(BashContext(
+    command:    ?j.requireStringField("command"),
+    timeoutSec: max(1, min(3600, timeoutSec))))
 
 # ── file tools (raw paths) ────────────────────────────────────────────────────
 

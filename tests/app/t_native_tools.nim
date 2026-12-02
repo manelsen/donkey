@@ -392,6 +392,17 @@ proc runTests*() =
       check parsed.isOk
       check parsed.value.command == "pwd"
 
+    test "parseBashContext reads timeout with a 30s default":
+      let withTimeout = parseBashContext(parseJson("""{"command":"pwd","timeout":5}"""))
+      check withTimeout.isOk
+      check withTimeout.value.timeoutSec == 5
+      let defaultTimeout = parseBashContext(parseJson("""{"command":"pwd"}"""))
+      check defaultTimeout.isOk
+      check defaultTimeout.value.timeoutSec == 30
+      let clamped = parseBashContext(parseJson("""{"command":"pwd","timeout":999999}"""))
+      check clamped.isOk
+      check clamped.value.timeoutSec == 3600
+
     test "parseReadFileContext resolves file path inside paddock":
       let parsed = parseReadFileContext(parseJson("""{"path":"src/app.nim","start_line":2}"""), "/tmp/paddock", fs = newFsAdapter())
       check parsed.isOk
