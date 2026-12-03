@@ -9,6 +9,13 @@ import donkey/domain/tools/code_pure
 import donkey/infra/sandbox/code_runner
 
 when defined(linux):
+  proc workerWithSigchld(control: ptr Channel[bool]) {.thread.} =
+    var childSignal, previous: Sigset
+    discard sigemptyset(childSignal)
+    discard sigaddset(childSignal, SIGCHLD)
+    discard pthread_sigmask(SIG_UNBLOCK, childSignal, previous)
+    discard control[].recv()
+
   proc tick(counter: ptr int) {.async.} =
     for _ in 0 ..< 5:
       await sleepAsync(100)
@@ -114,6 +121,42 @@ when defined(linux):
       check res.exitCode == 0
       check elapsed >= 2.5
       check elapsed < 6.0
+
+    test "a process past its deadline is killed even after closing both streams":
+      let run = runBoundedProcess(
+        @["sh", "-c", "exec 1>&- 2>&-; sleep 3"], 1, 1024).get()
+      check run.timedOut
+      check run.exitCode != 0
+
+    test "an exited launcher cannot bypass the deadline with an inherited pipe":
+      let run = runBoundedProcess(
+        @["sh", "-c", "sleep 3 & exit 0"], 1, 1024).get()
+      check run.timedOut
+      check run.exitCode != 0
+
+    test "timeout reaps the child when a worker receives SIGCHLD":
+      var childSignal, previous, unused: Sigset
+      discard sigemptyset(childSignal)
+      discard sigaddset(childSignal, SIGCHLD)
+      discard pthread_sigmask(SIG_BLOCK, childSignal, previous)
+      defer: discard pthread_sigmask(SIG_SETMASK, previous, unused)
+      var control: Channel[bool]
+      control.open(1)
+      var worker: Thread[ptr Channel[bool]]
+      createThread(worker, workerWithSigchld, addr control)
+      defer:
+        control.send(true)
+        joinThread(worker)
+        control.close()
+      let pending = runBoundedProcessAsync(@["sh", "-c", "exec sleep 30"], 1, 1024)
+      let watchdog = sleepAsync(chronos.seconds(4))
+      discard waitFor race(FutureBase(pending), FutureBase(watchdog))
+      check pending.finished()
+      if pending.finished():
+        waitFor watchdog.cancelAndWait()
+        let run = pending.read().get()
+        check run.timedOut
+        check run.exitCode == 137
 
     test "cancellation kills descendants in the timeout group":
       let pidFile = getTempDir() / ("donkey-child-" & $getCurrentProcessId())
