@@ -404,3 +404,7 @@ Skills de terceiros são código + conteúdo potencialmente adversarial. Documen
 2. Traçar roadmap detalhado por fase
 3. Implementar em Red-Green-Refactor estrito — teste antes, código depois
 4. Simples e funcional primeiro; refinar em iterações posteriores
+
+## "shipa"
+
+- **"shipa"** é a palavra do mantenedor para a entrega inteira: branch a partir do branch padrão atualizado, um commit atômico por história (com a falha do teste na mensagem, quando houver TDD), todos os gates, push e PR (com `Closes #<n>` quando houver issue). Nunca mergear: o mantenedor mergeia depois de revisar.
