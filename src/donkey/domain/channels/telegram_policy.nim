@@ -25,6 +25,34 @@ func isMissingReplyAnchorError*(message: string): bool =
   lower.contains("to be replied not found") or
     lower.contains("reply message not found")
 
+proc richFallbackAllowed*(error: string): bool =
+  ## Whether a refused rich message (sendRichMessage, or editMessageText with
+  ## rich_message) may go again through the regular path (HTML, then plain
+  ## text). Only when Telegram answered and refused the request itself: a 400,
+  ## or a 404 from a Bot API server that predates rich messages. Never:
+  ## - a 400 "message is not modified": the edit already holds that content,
+  ##   and the regular edit would strip the formatting;
+  ## - a timeout or network error: the message may have arrived, and the
+  ##   fallback could deliver it twice;
+  ## - 401, 403 or 429: the regular path would be refused the same way.
+  ## `proc` only because `parseJson` is not `noSideEffect`.
+  const prefix = "Telegram API error ["
+  if not error.startsWith(prefix):
+    return false
+  let at = error.find("]: ")
+  if at < 0:
+    return false
+  let answer = try:
+    parseJson(error[at + 3 .. ^1])
+  except CatchableError:
+    return false
+  if answer.kind != JObject:
+    return false
+  case answer{"error_code"}.getInt(0)
+  of 400: not isEditNoopError(answer{"description"}.getStr(""))
+  of 404: true
+  else: false
+
 func shouldSkipOutboundText*(text: string): bool =
   ## Behavior derived from hermes-agent (MIT) fix 83dec2b3ec; see
   ## docs/hermes-mining/telegram/CASES.md#tg-006

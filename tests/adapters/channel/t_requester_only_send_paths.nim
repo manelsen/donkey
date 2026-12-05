@@ -166,6 +166,10 @@ let captureFallback = proc(msg: InboundMessage) {.gcsafe.} = gFallbacks.add(msg)
 
 proc carriesLinkCode(r: Recorded): bool = "link code" in r.body
 
+proc isTelegramText(r: Recorded): bool =
+  ## Replies go as rich messages; the regular sendMessage is the fallback.
+  "sendRichMessage" in r.target or "sendMessage" in r.target
+
 proc runTests*() =
   startServer()
   defer: stopServer()
@@ -879,7 +883,7 @@ proc runTests*() =
         check handleTelegramMessage(msg, sm, tg, state, e.memory, e.completeBuilder,
                                     e.modelCatalogLoader, 0, 0, msgSeq, 0, logger)
         check anyRequest(proc(r: Recorded): bool =
-          "sendMessage" in r.target and RequesterOnlyNotice in r.body)
+          r.isTelegramText and RequesterOnlyNotice in r.body)
         check not anyRequest(carriesLinkCode)
         check not anyRequest(proc(r: Recorded): bool = "Doctor" in r.body)
 
@@ -901,7 +905,7 @@ proc runTests*() =
                                isGroup: true, text: "just chatting")
       check handleTelegramMessage(msg, sm, tg, state, e.memory, e.completeBuilder,
                                   e.modelCatalogLoader, 0, 0, msgSeq, 0, logger)
-      check not anyRequest(proc(r: Recorded): bool = "sendMessage" in r.target)
+      check not anyRequest(proc(r: Recorded): bool = r.isTelegramText)
 
     test "Telegram: a private chat gets the link code":
       reset()
@@ -917,7 +921,7 @@ proc runTests*() =
       check handleTelegramMessage(msg, sm, tg, state, e.memory, e.completeBuilder,
                                   e.modelCatalogLoader, 0, 0, msgSeq, 0, logger)
       check anyRequest(proc(r: Recorded): bool =
-        "sendMessage" in r.target and r.carriesLinkCode)
+        r.isTelegramText and r.carriesLinkCode)
 
     test "Discord: the DM goes to the account that sent the command":
       reset()
@@ -994,7 +998,7 @@ proc runTests*() =
       check handleTelegramMessage(msg, sm, tg, state, e.memory, e.completeBuilder,
                                   e.modelCatalogLoader, 0, 0, msgSeq, 0, logger)
       check anyRequest(proc(r: Recorded): bool =
-        "sendMessage" in r.target and "222" in r.body and "Identity" in r.body)
+        r.isTelegramText and "222" in r.body and "Identity" in r.body)
       check not anyRequest(proc(r: Recorded): bool = "`111`" in r.body)
 
     test "Telegram: a failed /reasoning save is reported, not hidden by the keyboard":
@@ -1027,7 +1031,7 @@ proc runTests*() =
                                   e.modelCatalogLoader, 0, 0, msgSeq, 0, logger)
       if not writable:  ## root writes anywhere
         check anyRequest(proc(r: Recorded): bool =
-          "sendMessage" in r.target and "Não foi possível" in r.body)
+          r.isTelegramText and "Não foi possível" in r.body)
         check not anyRequest(proc(r: Recorded): bool = "editMessage" in r.target)
 
     test "Telegram: /reasoning is confirmed when the /config keyboard cannot be edited":
@@ -1049,7 +1053,7 @@ proc runTests*() =
                                   e.modelCatalogLoader, 0, 0, msgSeq, 0, logger)
       check anyRequest(proc(r: Recorded): bool = "editMessage" in r.target)
       check anyRequest(proc(r: Recorded): bool =
-        "sendMessage" in r.target and "Reasoning desativado." in r.body)
+        r.isTelegramText and "Reasoning desativado." in r.body)
       check getUiMsgId(state, ckTelegram, user, UiSlotConfig) == ""
 
 when isMainModule:
