@@ -5,7 +5,9 @@
 ##
 ## Quirks absorbed here:
 ##   - getUpdates long-polling: offset, limit, timeout params
-##   - sendMessage supports parse_mode=HTML (converted from Markdown)
+##   - replies go as rich messages (sendRichMessage, Bot API 10.1) with the
+##     agent's Markdown; when Telegram refuses them, sendMessage with
+##     parse_mode=HTML (converted from Markdown), then plain text
 ##   - ack advances the offset (offset = update_id + 1)
 ##
 ## IdentityResolver is now in adapters/identity — maps telegram_user_id → UserId.
@@ -72,6 +74,9 @@ type
     resolver*:    IdentityResolver
     http*:        StdHttpAdapter
     uploadHttp*:  HttpRuntimePort ## media uploads; same proxy/allowlist as http
+    apiHttp*:     HttpRuntimePort
+      ## Test-only seam: when `post` is set, JSON Bot API calls go through it
+      ## instead of `http`. Production adapters leave it empty.
     flood*:       FloodGate      ## per-chat penalty windows
     chatIds*:     Table[string, string] ## userId → source chat id
     pollTimeout*: int           ## seconds; 1 for multi-channel, up to 30 for solo
@@ -145,7 +150,9 @@ proc postWith(a: TelegramAdapter; meth: string; body: JsonNode;
   try:
     let headers = @[("Content-Type", "application/json")]
     let sent =
-      if timeoutSec > 0:
+      if not a.apiHttp.post.isNil:
+        a.apiHttp.post(a.apiUrl(meth), $body, headers)
+      elif timeoutSec > 0:
         a.http.postWithTimeout(a.apiUrl(meth), $body, headers, timeoutSec)
       else:
         a.http.post(a.apiUrl(meth), $body, headers)
@@ -267,25 +274,6 @@ func renderTelegramHtml*(text: string; isHtml = false): string =
 
 # ── ChannelPort implementation ────────────────────────────────────────────────
 
-proc buildRichSendBody*(chatId: int64; html, replyTo: string;
-                        firstChunk: bool): JsonNode =
-  ## Payload for sendRichMessage. That method uses `reply_parameters` instead
-  ## of `reply_to_message_id`, and has no `parse_mode` (content is in the
-  ## rich_message object). Kept pure so the wire shape can be tested offline.
-  var body = %* {"chat_id": chatId, "rich_message": %* {"html": html}}
-  let (_, messageId, threadId) = splitTelegramReplyTarget(replyTo)
-  if threadId.len > 0:
-    try: body["message_thread_id"] = %parseBiggestInt(threadId)
-    except ValueError: discard
-  if firstChunk and messageId.len > 0:
-    try:
-      body["reply_parameters"] = %* {
-        "message_id": parseBiggestInt(messageId),
-        "allow_sending_without_reply": true
-      }
-    except ValueError: discard
-  body
-
 proc applyReplyTarget(body: var JsonNode; replyTo: string; firstChunk: bool) =
   ## Splits the composite reply target into the message id and the forum
   ## thread. The anchor belongs to the first chunk only, but the thread belongs
@@ -308,6 +296,29 @@ proc applyReplyTarget(body: var JsonNode; replyTo: string; firstChunk: bool) =
       body["message_thread_id"] = %parseInt(threadId)
     except ValueError:
       discard
+
+proc buildRichSendBody*(chatId: int64; markdown, replyTo: string;
+                        firstChunk: bool): JsonNode =
+  ## Payload for sendRichMessage (Bot API 10.1): the agent's Markdown goes as
+  ## is in `rich_message.markdown`, which Telegram renders (GFM: headings,
+  ## lists, tables, code, strike). The destination and the thread follow the
+  ## reply target like the regular path; the anchor goes in `reply_parameters`
+  ## because the method has no `reply_to_message_id`, and there is no
+  ## `parse_mode`. Kept pure so the wire shape can be tested offline.
+  var body = %* {"chat_id": chatId, "rich_message": %* {"markdown": markdown}}
+  applyReplyTarget(body, replyTo, firstChunk)
+  if body.hasKey("reply_to_message_id"):
+    body["reply_parameters"] = %* {
+      "message_id": body["reply_to_message_id"],
+      "allow_sending_without_reply": true
+    }
+    body.delete("reply_to_message_id")
+  body
+
+func buildRichEditBody*(chatId, messageId: int64; markdown: string): JsonNode =
+  ## Payload for editMessageText with `rich_message` in place of `text`.
+  %* {"chat_id": chatId, "message_id": messageId,
+      "rich_message": %* {"markdown": markdown}}
 
 proc sendMessageBody(a: TelegramAdapter; body: JsonNode; replyTo: string;
                      firstChunk: bool;
@@ -359,18 +370,28 @@ proc sendChunkOnce(a: TelegramAdapter; chatId: int64; text, replyTo: string;
   discard ? a.sendMessageBody(plain, replyTo, firstChunk)
   ok()
 
-proc sendRichOnce(a: TelegramAdapter; chatId: int64; text, replyTo: string;
-                  firstChunk: bool;
-                  isHtml = false): Result[string, string] =
-  ## Sends a Markdown table as a rich message, so Telegram renders a real
-  ## <table> instead of the flattened text of a regular message. On failure the
-  ## caller falls through to the regular path (HTML, then raw text).
-  let clean = sanitizeForTelegram(text)
-  let html = if isHtml: clean else: markdownToRichHtml(clean)
-  let body = buildRichSendBody(chatId, html, replyTo, firstChunk)
-  let res = a.sendMessageBody(body, replyTo, firstChunk, "sendRichMessage")
-  if res.isErr: return err(res.error)
-  ok($res.value["result"]["message_id"].getInt())
+proc sendRichOnce(a: TelegramAdapter; chatId: int64; text,
+                  replyTo: string): Result[string, string] =
+  let body = buildRichSendBody(chatId, sanitizeForTelegram(text), replyTo, true)
+  let sent = ? a.sendMessageBody(body, replyTo, true, "sendRichMessage")
+  ok($sent["result"]["message_id"].getInt())
+
+proc sendRich(a: TelegramAdapter; chatId: int64; text,
+              replyTo: string): Result[string, string] =
+  ## Sends the whole reply as one rich message and returns its id. A flood
+  ## refusal is retried once after the window, like a regular chunk; whether
+  ## any other error may go through the regular path is `richFallbackAllowed`.
+  var retried = false
+  while true:
+    let sent = a.sendRichOnce(chatId, text, replyTo)
+    if sent.isOk or not shouldRetryChunk(sent.error, retried):
+      return sent
+    retried = true
+
+func richEligible(text: string; isHtml: bool): bool =
+  ## Prebuilt HTML keeps the regular path; a reply over the rich limit keeps
+  ## the regular 4096-character chunks.
+  not isHtml and text.len <= RichMaxChars
 
 proc sendChunk(a: TelegramAdapter; chatId: int64; text, replyTo: string;
                firstChunk: bool;
@@ -625,12 +646,12 @@ proc send*(a: TelegramAdapter; msg: OutboundMessage): Result[void, string] =
         ? a.sendChunk(chatId, chunk, msg.replyTo, false, msg.isHtml)
     return ok()
 
-  ## A table cannot be rendered in a regular message: send it as rich content
-  ## (Bot API 10.1+) when it fits, without splitting the table across chunks.
-  if not msg.isHtml and hasMarkdownTable(msg.text) and
-     msg.text.len <= RichMaxChars:
-    let rich = a.sendRichOnce(chatId, msg.text, msg.replyTo, true, msg.isHtml)
+  ## The reply goes as one rich message (Bot API 10.1) when it fits; the
+  ## regular path is the fallback only when Telegram refused the rich form.
+  if richEligible(msg.text, msg.isHtml):
+    let rich = a.sendRich(chatId, msg.text, msg.replyTo)
     if rich.isOk: return ok()
+    if not richFallbackAllowed(rich.error): return err(rich.error)
 
   for i, chunk in splitForTelegram(msg.text, TelegramMaxChars):
     ? a.sendChunk(chatId, chunk, msg.replyTo, i == 0, msg.isHtml)
@@ -659,29 +680,26 @@ proc sendReturnId*(a: TelegramAdapter; msg: OutboundMessage): Result[string, str
   if shouldSkipOutboundText(msg.text):
     return ok("")   ## the API refuses empty text; nothing to deliver
 
+  if richEligible(msg.text, msg.isHtml):
+    let rich = a.sendRich(chatId, msg.text, msg.replyTo)
+    if rich.isOk: return rich
+    if not richFallbackAllowed(rich.error): return err(rich.error)
+
   var lastId = ""
-  var sentRich = false
-  if not msg.isHtml and hasMarkdownTable(msg.text) and
-     msg.text.len <= RichMaxChars:
-    let rich = a.sendRichOnce(chatId, msg.text, msg.replyTo, true, msg.isHtml)
-    if rich.isOk:
-      lastId = rich.value
-      sentRich = true
-  if not sentRich:
-    for i, chunk in splitForTelegram(msg.text, TelegramMaxChars):
-      let html = renderTelegramHtml(chunk, msg.isHtml)
-      var body = %* {"chat_id": chatId, "text": html, "parse_mode": "HTML"}
-      body = withLinkPreviewPolicy(body, a.settings.linkPreviews)
-      applyReplyTarget(body, msg.replyTo, i == 0)
-      let res = a.sendMessageBody(body, msg.replyTo, i == 0)
-      if res.isOk:
-        lastId = $res.value["result"]["message_id"].getInt()
-      else:
-        # Fallback
-        body.delete("parse_mode")
-        body["text"] = %chunk
-        let res2 = ? a.sendMessageBody(body, msg.replyTo, i == 0)
-        lastId = $res2["result"]["message_id"].getInt()
+  for i, chunk in splitForTelegram(msg.text, TelegramMaxChars):
+    let html = renderTelegramHtml(chunk, msg.isHtml)
+    var body = %* {"chat_id": chatId, "text": html, "parse_mode": "HTML"}
+    body = withLinkPreviewPolicy(body, a.settings.linkPreviews)
+    applyReplyTarget(body, msg.replyTo, i == 0)
+    let res = a.sendMessageBody(body, msg.replyTo, i == 0)
+    if res.isOk:
+      lastId = $res.value["result"]["message_id"].getInt()
+    else:
+      # Fallback
+      body.delete("parse_mode")
+      body["text"] = %chunk
+      let res2 = ? a.sendMessageBody(body, msg.replyTo, i == 0)
+      lastId = $res2["result"]["message_id"].getInt()
   ok(lastId)
 
 proc editMessage*(a: TelegramAdapter; userId: UserId;
@@ -693,16 +711,13 @@ proc editMessage*(a: TelegramAdapter; userId: UserId;
   let chatId = parseBiggestInt(rawId).int64
   let sanitizedText = sanitizeForTelegram(text)
   let chunks = planEditChunks(sanitizedText, TelegramMaxChars)
-  if not isHtml and chunks.len == 1 and hasMarkdownTable(chunks[0]) and
-     chunks[0].len <= RichMaxChars:
-    ## Editing in place keeps a real table; regular HTML would flatten it.
-    let richBody = %* {
-      "chat_id": chatId,
-      "message_id": parseBiggestInt(msgId),
-      "rich_message": %* {"html": markdownToRichHtml(sanitizedText)}
-    }
-    let richRes = a.post("editMessageText", richBody)
+  if chunks.len == 1 and richEligible(chunks[0], isHtml):
+    ## The edit carries the Markdown as a rich message. "Not modified" is
+    ## success; the regular edit runs only when Telegram refused the rich form.
+    let richRes = a.post("editMessageText",
+      buildRichEditBody(chatId, parseBiggestInt(msgId).int64, chunks[0]))
     if richRes.isOk or isEditNoopError(richRes.error): return ok()
+    if not richFallbackAllowed(richRes.error): return err(richRes.error)
   let html = renderTelegramHtml(chunks[0], isHtml)
   var body = %* {"chat_id": chatId, "message_id": parseBiggestInt(msgId), "text": html, "parse_mode": "HTML"}
   let res = a.post("editMessageText", body)
@@ -946,6 +961,7 @@ proc answerCallback*(a: TelegramAdapter; callbackId: string): Result[void, strin
 proc newTelegramAdapter*(token: string; identityPath: string;
                          apiBase = ""; pollTimeout = DefaultPollTimeout;
                          uploadHttp: HttpRuntimePort = HttpRuntimePort();
+                         apiHttp: HttpRuntimePort = HttpRuntimePort();
                          settings = telegramSettings(Environment())): TelegramAdapter =
   ## `uploadHttp` is optional so tests can inject a fake. When omitted, the
   ## media transport mirrors the text transport (proxy, allowlist, retry
@@ -983,6 +999,7 @@ proc newTelegramAdapter*(token: string; identityPath: string;
                    retryNonIdempotent = false,
                    retryConflict = true),
     uploadHttp:  upload,
+    apiHttp:     apiHttp,
     pollTimeout: pollTimeout,
     settings:    settings,
   )

@@ -208,5 +208,43 @@ proc runTests*() =
       check albumKey("u1", "g1") == "u1|g1"
       check albumKey("u1", "") == ""
 
+
+  suite "telegram_policy — rich message fallback":
+
+    proc apiError(meth: string; code: int; description: string): string =
+      ## The text `parseTgResp` builds when Telegram answers ok:false.
+      "Telegram API error [" & meth & "]: " &
+        $(%*{"ok": false, "error_code": code, "description": description})
+
+    test "a 400 refusal falls back to the regular message":
+      check richFallbackAllowed(apiError("sendRichMessage", 400,
+        "Bad Request: can't parse rich message"))
+
+    test "a 404 from a Bot API server without rich messages falls back":
+      check richFallbackAllowed(apiError("sendRichMessage", 404, "Not Found"))
+
+    test "an edit that changes nothing does not fall back":
+      check not richFallbackAllowed(apiError("editMessageText", 400,
+        "Bad Request: message is not modified: specified new message content " &
+        "and reply markup are exactly the same"))
+
+    test "401, 403 and 429 do not fall back":
+      check not richFallbackAllowed(apiError("sendRichMessage", 401, "Unauthorized"))
+      check not richFallbackAllowed(apiError("sendRichMessage", 403,
+        "Forbidden: bot was blocked by the user"))
+      check not richFallbackAllowed(apiError("sendRichMessage", 429,
+        "Too Many Requests: retry after 3"))
+
+    test "a timeout or network error does not fall back":
+      check not richFallbackAllowed(
+        "HTTP POST failed after 1 attempts. Last error: request deadline exceeded")
+      check not richFallbackAllowed("Connection refused")
+      check not richFallbackAllowed("")
+
+    test "an answer without an error code does not fall back":
+      check not richFallbackAllowed(
+        "Telegram API error [sendRichMessage]: {\"ok\":false}")
+      check not richFallbackAllowed("Telegram API error [sendRichMessage]: not json")
+
 when isMainModule:
   runTests()

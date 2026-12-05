@@ -252,21 +252,34 @@ proc runTests*() =
       let a = newTelegramAdapter("token", resolverPath)
       check a.http.retryConflict
 
-  suite "telegram rich messages (real tables)":
+  suite "telegram rich messages":
 
-    test "rich body carries rich_message.html and reply_parameters":
-      let body = buildRichSendBody(42, "<table><tr><th>A</th></tr></table>", "999#c123#t7", true)
-      check body["chat_id"].getInt() == 42
-      check body["rich_message"]["html"].getStr() == "<table><tr><th>A</th></tr></table>"
+    test "rich body carries the raw markdown and reply_parameters":
+      let body = buildRichSendBody(42, "**negrito**\n\n| A |\n|---|\n| 1 |",
+                                   "999#c123#t7", true)
+      ## The chat of the reply target wins, as in the regular path.
+      check body["chat_id"].getInt() == 999
+      check body["rich_message"]["markdown"].getStr() ==
+        "**negrito**\n\n| A |\n|---|\n| 1 |"
+      check not body["rich_message"].hasKey("html")
       check body["reply_parameters"]["message_id"].getInt() == 123
       check body["message_thread_id"].getInt() == 7
+      check not body.hasKey("reply_to_message_id")
       check not body.hasKey("parse_mode")
       check not body.hasKey("text")
 
     test "a continuation chunk does not reply to the anchor":
-      let body = buildRichSendBody(42, "<table></table>", "999#c123", false)
+      let body = buildRichSendBody(42, "texto", "999#c123", false)
       check not body.hasKey("reply_parameters")
+      check body["chat_id"].getInt() == 999
+
+    test "rich edit body replaces text with rich_message.markdown":
+      let body = buildRichEditBody(42, 77, "## Título")
       check body["chat_id"].getInt() == 42
+      check body["message_id"].getInt() == 77
+      check body["rich_message"]["markdown"].getStr() == "## Título"
+      check not body.hasKey("text")
+      check not body.hasKey("parse_mode")
 
 when isMainModule:
   runTests()
