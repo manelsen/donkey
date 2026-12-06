@@ -1,9 +1,10 @@
 [PRD]
 # PRD Aprovação acessível: a pessoa responde do jeito que conseguir, e só ela decide
 
-> **Situação em 27/11/2026:** rascunho. As decisões marcadas **[proposta]**
-> são padrões sugeridos que o mantenedor confirma. **A5** decidida em
-> 27/11: o pedido espera a pessoa (opção b).
+> **Situação em 05/12/2026:** aprovada. **A5** decidida em 27/11: o pedido
+> espera a pessoa (opção b). As demais decididas em 05/12: `ok` e `isso` saem
+> da lista do sim (A1), porque muitas vezes querem dizer "entendi"; "sempre"
+> vale também para `bash` e `fs_write` por pessoa (A7, A8).
 >
 > **Depende de:** aprovações (`app/approval_runtime`, E5.2), escrita no
 > GitHub (E11) e A2A (E13.4), todos no master. A etapa E20.3 (a voz decide)
@@ -70,25 +71,25 @@ também há quem use leitor de tela, ditado ou só o celular.
 
 | # | Decisão |
 |---|---|
-| A1 | **[proposta]** Com **um** pedido pendente da pessoa, uma mensagem que seja só um sim (`sim`, `s`, `pode`, `aprovo`, `ok`, `isso`, `yes`, `y`) ou só um não (`não`, `nao`, `n`, `recuso`, `cancela`, `no`) decide o pedido e **não vai ao modelo**. Pontuação e caixa são ignoradas; qualquer outra palavra faz a mensagem seguir para a agente, e o pedido continua pendente. |
-| A2 | **[proposta]** Com **vários**, eles são numerados no texto de cada pedido; a resposta precisa do número (`sim 2`); um "sim" sozinho faz o código listar os pendentes. |
-| A3 | **[proposta]** Uma **nota de voz** cuja transcrição seja só um sim ou um não decide como texto (depende da transcrição antes do turno, PRD Mídia E18.1). |
-| A4 | **[proposta]** O texto do pedido começa por **uma frase do código**, no máximo 140 caracteres, sem emoji nem símbolo no início, com o essencial: o que, onde, para quem ("Publicar um comentário na issue 12 de acme/site."). Depois, numa linha própria, como responder ("Responda sim ou não."); depois, o resumo inteiro. |
+| A1 | **Decidida (mantenedor, 05/12).** Com **um** pedido pendente da pessoa, uma mensagem que seja só um sim (`sim`, `s`, `pode`, `aprovo`, `yes`, `y`; não `ok` nem `isso`, que muitas vezes querem dizer "entendi") ou só um não (`não`, `nao`, `n`, `recuso`, `cancela`, `no`) decide o pedido e **não vai ao modelo**. Pontuação e caixa são ignoradas; qualquer outra palavra faz a mensagem seguir para a agente, e o pedido continua pendente. |
+| A2 | **Decidida (mantenedor, 05/12).** Com **vários**, eles são numerados no texto de cada pedido; a resposta precisa do número (`sim 2`); um "sim" sozinho faz o código listar os pendentes. |
+| A3 | **Decidida (mantenedor, 05/12).** Uma **nota de voz** cuja transcrição seja só um sim ou um não decide como texto (depende da transcrição antes do turno, PRD Mídia E18.1). |
+| A4 | **Decidida (mantenedor, 05/12).** O texto do pedido começa por **uma frase do código**, no máximo 140 caracteres, sem emoji nem símbolo no início, com o essencial: o que, onde, para quem ("Publicar um comentário na issue 12 de acme/site."). Depois, numa linha própria, como responder ("Responda sim ou não."); depois, o resumo inteiro. |
 
 ### 3.2 Esperar
 
 | # | Decisão |
 |---|---|
 | A5 | **Decidida (mantenedor, 27/11): opção (b).** Hoje o turno espera até 300 s e nega. Duas saídas: **(a)** manter a espera no turno, com prazo maior (por exemplo 15 min) e um lembrete no meio; simples, mas o turno fica parado e a sessão também. **(b)** como o Supernova: sem resposta no prazo curto, o turno segue dizendo que pediu confirmação; o pedido fica pendente até **24 h**, com um lembrete às **3 h**; um "sim" depois vira uma **autorização** e chega à agente como mensagem ("[Aprovação #N] aprovada"), que refaz o passo. **Recomendação: (b)**, porque uma pessoa que demora a responder (cega, em reunião, dormindo) não deve perder o pedido nem travar a conversa. |
-| A6 | **[proposta]** Um pedido nascido num **grupo** vai para o **privado** da pessoa; no grupo, a agente só diz que pediu confirmação no privado. Num canal sem privado, fica no chat do turno. |
+| A6 | **Decidida (mantenedor, 05/12).** Um pedido nascido num **grupo** vai para o **privado** da pessoa; no grupo, a agente só diz que pediu confirmação no privado. Num canal sem privado, fica no chat do turno. |
 
 ### 3.3 Permitir por mais tempo
 
 | # | Decisão |
 |---|---|
-| A7 | **[proposta]** Permissões permanentes ganham **prazo escolhido pela pessoa**: 1 hora (`sim 1 hora`), 24 horas (`sim 24 horas`) ou sempre (`sim sempre`); o botão "sempre" passa a oferecer os três onde couber. |
-| A8 | **[proposta]** Admitem permissão por prazo: a amostragem de um MCP (como hoje), uma ferramenta de alto risco por pessoa (`bash`, `fs_write`…), um repositório e ação do GitHub, um agente A2A. **Nunca admitem:** o que o operador marcou como "sempre pergunta" (a escrita do GitHub em `ask` continua perguntando a cada vez, E11.3). |
-| A9 | **[proposta]** `/permissoes` no chat lista e revoga as permissões da própria pessoa; a agente pode **revogar** a pedido da pessoa, **nunca conceder**. |
+| A7 | **Decidida (mantenedor, 05/12).** Permissões permanentes ganham **prazo escolhido pela pessoa**: 1 hora (`sim 1 hora`), 24 horas (`sim 24 horas`) ou sempre (`sim sempre`), inclusive para `bash` e `fs_write` por pessoa; o botão "sempre" passa a oferecer os três onde couber. |
+| A8 | **Decidida (mantenedor, 05/12).** Admitem permissão por prazo: a amostragem de um MCP (como hoje), uma ferramenta de alto risco por pessoa (`bash`, `fs_write`…), um repositório e ação do GitHub, um agente A2A. **Nunca admitem:** o que o operador marcou como "sempre pergunta" (a escrita do GitHub em `ask` continua perguntando a cada vez, E11.3). |
+| A9 | **Decidida (mantenedor, 05/12).** `/permissoes` no chat lista e revoga as permissões da própria pessoa; a agente pode **revogar** a pedido da pessoa, **nunca conceder**. |
 
 ## 4. O que a pessoa vive
 

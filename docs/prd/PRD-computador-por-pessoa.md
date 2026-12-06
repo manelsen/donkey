@@ -1,8 +1,9 @@
 [PRD]
 # PRD Computador por pessoa: um computador de cada um, e nada sai dele sem a pessoa aprovar
 
-> **Situação em 27/11/2026:** o mantenedor decidiu que vale (C2 a C7, em
-> 27/11), no desenho do Supernova. Os detalhes de cada decisão (tamanhos,
+> **Situação em 05/12/2026:** o mantenedor decidiu que vale (C2 a C7, em
+> 27/11), no desenho do Supernova, e aprovou a C1 (o navegador sai do
+> daemon) em 05/12. Os detalhes de cada decisão (tamanhos,
 > limites, isolamento) são fechados na linha de base (E25.0) e nas etapas de
 > E26 a E29, que ainda serão escritas a partir dele.
 >
@@ -63,7 +64,7 @@ promessas, garantidas pelo **código**:
 
 | # | Decisão |
 |---|---|
-| C1 | **[proposta]** **O navegador sai do processo do daemon** (como o A1 do Supernova): o Lightpanda passa a rodar num container próprio, sem os segredos da instância, com a saída pela conexão conferida. Vale mesmo que o resto desta PRD não seja feito. |
+| C1 | **Decidida (mantenedor, 05/12).** **O navegador sai do processo do daemon** (como o A1 do Supernova): o Lightpanda passa a rodar num container próprio, sem os segredos da instância, com a saída pela conexão conferida. Vale mesmo que o resto desta PRD não seja feito. |
 | C2 | **Vale (mantenedor, 27/11).** Escopo (por pessoa, como o Supernova, ou por agente ou equipe) fechado na linha de base, medindo a memória da VPS. Um computador persistente por pessoa custa memória (o Supernova reserva 1,5 GB e liga até 4) e operação. Para equipes pequenas numa VPS, talvez **por agente nomeado** ou **por equipe**, não por pessoa. |
 | C3 | **Vale, no desenho do Supernova (mantenedor, 27/11); detalhe na linha de base:** isolamento.** gVisor (como o Supernova), Docker comum com `seccomp` e sem capacidades, ou microVM (Firecracker). |
 | C4 | **Vale, no desenho do Supernova (mantenedor, 27/11); detalhe na linha de base:** o despachante.** Tirar o socket do Docker do daemon (como o Supernova) é a mudança de segurança maior; hoje o `bash` precisa dele. |

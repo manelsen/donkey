@@ -1,9 +1,10 @@
 [PRD]
 # PRD Mídia acessível: nada que a pessoa manda some, e a resposta vem do jeito que ela precisa
 
-> **Situação em 27/11/2026:** rascunho. As decisões marcadas **[proposta]**
-> são padrões sugeridos que o mantenedor confirma antes da execução. **M3**
-> decidida em 27/11: o leitor é um dos providers que o Donkey já tem.
+> **Situação em 05/12/2026:** aprovada. **M3** decidida em 27/11: o leitor é
+> um dos providers que o Donkey já tem. As demais decididas em 05/12; na M5,
+> não depender de ver vale para todos, e o `/cego` sai: a descrição detalhada
+> de imagens fica com o `/longo`.
 >
 > **Depende de:** mídia nos canais (E9) e as ferramentas de áudio
 > (`transcribe_audio`, `text_to_speech`), no master.
@@ -59,13 +60,13 @@ Duas promessas, garantidas pelo código:
 
 | # | Decisão |
 |---|---|
-| M1 | **[proposta]** **Nada some:** todo tipo que um canal entrega (voz, áudio, vídeo, documento, imagem, figurinha, localização, contato, enquete, o que mais vier) vira texto ou nota antes do turno. A nota diz o tipo, o tamanho ou a duração e por que não foi lido. |
-| M2 | **[proposta]** **Voz e áudio são transcritos antes do turno**, pelo STT configurado; a transcrição entra no texto do turno como se a pessoa tivesse escrito e **fica na memória**. O áudio continua no paddock. |
+| M1 | **Decidida (mantenedor, 05/12).** **Nada some:** todo tipo que um canal entrega (voz, áudio, vídeo, documento, imagem, figurinha, localização, contato, enquete, o que mais vier) vira texto ou nota antes do turno. A nota diz o tipo, o tamanho ou a duração e por que não foi lido. |
+| M2 | **Decidida (mantenedor, 05/12).** **Voz e áudio são transcritos antes do turno**, pelo STT configurado; a transcrição entra no texto do turno como se a pessoa tivesse escrito e **fica na memória**. O áudio continua no paddock. |
 | M3 | **Decidida (mantenedor, 27/11): o leitor é um provider que o Donkey já tem.** Imagem, documento escaneado e quadros de vídeo vão a um **modelo com visão escolhido na configuração** entre os providers existentes (por exemplo o DeepSeek V4.1 Flash, que tem capacidade visual), sem provider novo; PDF e texto continuam no extrator local. Áudio de vídeo segue pelo STT (M2). O leitor é usado quando o modelo da conversa não vê, ou para guardar o texto na memória. |
-| M4 | **[proposta]** Documento: o **essencial primeiro** (num boleto, valor, vencimento e a linha digitável completa; num contrato, partes e prazos), depois o texto. O essencial é pedido ao modelo da agente num prompt fixo, não inventado pelo código. |
-| M5 | **[proposta]** Preferências por pessoa, guardadas no `PREFERENCES.md` e apagadas com o resto: `/voz` (respostas em nota de voz onde o canal manda voz), `/transcricao` (devolve a transcrição dos áudios da própria pessoa), `/curto` e `/longo` (tamanho das respostas), `/cego` (descrição detalhada de imagens e respostas sem depender de ver nada). Cada um liga e desliga (`/voz não`). |
-| M6 | **[proposta]** Áudio **encaminhado** volta como transcrição, sem passar pelo modelo, nos canais que dizem que a mensagem foi encaminhada (Telegram; WhatsApp pelo GOWA, [PRD WhatsApp via GOWA](PRD-whatsapp-gowa.md)). |
-| M7 | **[proposta]** Custo e limites: a transcrição de um áudio passa do limite configurado (padrão **20 min**) vira nota; o custo aparece no `/insights` como o de um turno. |
+| M4 | **Decidida (mantenedor, 05/12).** Documento: o **essencial primeiro** (num boleto, valor, vencimento e a linha digitável completa; num contrato, partes e prazos), depois o texto. O essencial é pedido ao modelo da agente num prompt fixo, não inventado pelo código. |
+| M5 | **Decidida (mantenedor, 05/12).** Preferências por pessoa, guardadas no `PREFERENCES.md` e apagadas com o resto: `/voz` (respostas em nota de voz onde o canal manda voz), `/transcricao` (devolve a transcrição dos áudios da própria pessoa), `/curto` e `/longo` (tamanho das respostas; com `/longo`, imagens descritas em detalhe). Cada um liga e desliga (`/voz não`). **Para todos, sem preferência:** a resposta nunca depende de ver (o nome do botão, a ordem dos campos, o atalho, e não "o botão azul à direita"). |
+| M6 | **Decidida (mantenedor, 05/12).** Áudio **encaminhado** volta como transcrição, sem passar pelo modelo, nos canais que dizem que a mensagem foi encaminhada (Telegram; WhatsApp pelo GOWA, [PRD WhatsApp via GOWA](PRD-whatsapp-gowa.md)). |
+| M7 | **Decidida (mantenedor, 05/12).** Custo e limites: a transcrição de um áudio passa do limite configurado (padrão **20 min**) vira nota; o custo aparece no `/insights` como o de um turno. |
 
 ## 4. O que a pessoa vive
 
@@ -209,7 +210,7 @@ providers existente; custo contado como o de um turno.
 
 #### E19.1: As preferências
 
-M5: `/voz`, `/transcricao`, `/curto`, `/longo`, `/cego`, no
+M5: `/voz`, `/transcricao`, `/curto`, `/longo`, no
 `PREFERENCES.md`, lidas a cada turno.
 
 **Aceite:**
@@ -226,10 +227,11 @@ marcação, sem emoji, números por extenso quando ajuda).
 - [ ] Canal sem voz: texto, com aviso uma vez.
 - [ ] Commit: `feat(voz): /voz responde falando`.
 
-#### E19.3: `/curto`, `/longo` e `/cego` no prompt
+#### E19.3: `/curto` e `/longo` no prompt, e a resposta que não depende de ver
 
-Instruções fixas por preferência; `/cego` pede descrição detalhada de
-imagens e respostas que não dependem de ver.
+Instruções fixas por preferência; `/longo` pede também descrição detalhada
+de imagens. Para todos, sempre, uma instrução fixa: a resposta não depende
+de ver (nome do botão, ordem dos campos, atalho de teclado).
 
 **Aceite:**
 - [ ] Commit: `feat(preferencias): tamanho e descrição da resposta`.

@@ -1,9 +1,9 @@
 [PRD]
 # PRD Proatividade: o agente que puxa assunto, sem virar ruído
 
-> **Situação em 27/11/2026:** rascunho. As decisões marcadas **[proposta]**
-> são padrões sugeridos que o mantenedor confirma. **P2** decidida em
-> 27/11: desligada por padrão na instância; cada pessoa entra.
+> **Situação em 05/12/2026:** aprovada. **P2** decidida em 27/11: desligada
+> por padrão na instância; cada pessoa entra. As demais decididas em 05/12,
+> com o teto inicial de **3** fluidas por dia (P3).
 >
 > **Depende de:** agendamentos e lembretes, heartbeat, quadro de tarefas
 > (E4), memória MAGMA, `web_search`, o modelo auxiliar da revisão em segundo
@@ -59,14 +59,14 @@ do código são o teto; o modelo decide dentro dele.**
 
 | # | Decisão |
 |---|---|
-| P1 | **[proposta]** **Dois gatilhos.** *Fixos:* um prazo do quadro ou um lembrete que vence amanhã, uma tarefa de agente que terminou, uma aprovação pendente há horas. *Fluidos:* temas da conversa e o que a pessoa pediu para acompanhar ("me avisa se essa issue andar"). |
+| P1 | **Decidida (mantenedor, 05/12).** **Dois gatilhos.** *Fixos:* um prazo do quadro ou um lembrete que vence amanhã, uma tarefa de agente que terminou, uma aprovação pendente há horas. *Fluidos:* temas da conversa e o que a pessoa pediu para acompanhar ("me avisa se essa issue andar"). |
 | P2 | **Decidida (mantenedor, 27/11): desligada por padrão na instância; cada pessoa entra.** O Supernova liga por padrão (companhia). Num assistente de equipe, **recomendação: desligada por padrão na instância** (`[proactive] enabled = false`), e, quando o operador liga, **cada pessoa entra com `/proativo sim`** ou recebe um convite único para entrar. |
-| P3 | **[proposta]** **Quanto:** até **2 mensagens fluidas por dia** por pessoa no começo; **nunca duas seguidas sem resposta** (a próxima fluida espera a pessoa falar); o teto aprende entre **1 e 4** com as respostas; os fixos não contam no teto. `/proativo mais` e `/proativo menos` ajustam. |
-| P4 | **[proposta]** **Quando:** só no **horário de trabalho da pessoa**, no fuso dela (`USER.md`), padrão **9 h às 18 h, dias úteis**; configurável por pessoa (`/proativo horario 8-17`). Fora dele, nem os fixos (ficam para a abertura da próxima janela). |
-| P5 | **[proposta]** **Quem decide:** o código abre a janela (P3, P4, a última sem resposta, o canal permite); dentro dela, o **modelo auxiliar** responde "vale falar agora? sobre o quê?" e pode dizer que não; o texto sai do modelo da conversa, na voz do Donkey. |
-| P6 | **[proposta]** **Assuntos sensíveis** (saúde, vida pessoal, desempenho, dinheiro): por padrão o Donkey **não volta a eles por conta própria**; a pessoa libera (`/proativo assuntos livres`). |
-| P7 | **[proposta]** **Canal:** a proativa vai ao canal em que a pessoa falou por último, no privado. No WhatsApp pela **Cloud API**, só dentro da janela de 24 h; fora dela, espera a pessoa falar (nada de template nesta PRD). No WhatsApp pelo **GOWA** ([PRD WhatsApp via GOWA](PRD-whatsapp-gowa.md)) não há janela; valem os tetos, que também protegem o número. |
-| P8 | **[proposta]** **Custo:** as proativas de uma pessoa cabem num teto diário (padrão US$ 0,05), contado como os turnos; acima dele, nenhuma fluida no dia. |
+| P3 | **Decidida (mantenedor, 05/12).** **Quanto:** até **3 mensagens fluidas por dia** por pessoa no começo; **nunca duas seguidas sem resposta** (a próxima fluida espera a pessoa falar); o teto aprende entre **1 e 4** com as respostas; os fixos não contam no teto. `/proativo mais` e `/proativo menos` ajustam. |
+| P4 | **Decidida (mantenedor, 05/12).** **Quando:** só no **horário de trabalho da pessoa**, no fuso dela (`USER.md`), padrão **9 h às 18 h, dias úteis**; configurável por pessoa (`/proativo horario 8-17`). Fora dele, nem os fixos (ficam para a abertura da próxima janela). |
+| P5 | **Decidida (mantenedor, 05/12).** **Quem decide:** o código abre a janela (P3, P4, a última sem resposta, o canal permite); dentro dela, o **modelo auxiliar** responde "vale falar agora? sobre o quê?" e pode dizer que não; o texto sai do modelo da conversa, na voz do Donkey. |
+| P6 | **Decidida (mantenedor, 05/12).** **Assuntos sensíveis** (saúde, vida pessoal, desempenho, dinheiro): por padrão o Donkey **não volta a eles por conta própria**; a pessoa libera (`/proativo assuntos livres`). |
+| P7 | **Decidida (mantenedor, 05/12).** **Canal:** a proativa vai ao canal em que a pessoa falou por último, no privado. No WhatsApp pela **Cloud API**, só dentro da janela de 24 h; fora dela, espera a pessoa falar (nada de template nesta PRD). No WhatsApp pelo **GOWA** ([PRD WhatsApp via GOWA](PRD-whatsapp-gowa.md)) não há janela; valem os tetos, que também protegem o número. |
+| P8 | **Decidida (mantenedor, 05/12).** **Custo:** as proativas de uma pessoa cabem num teto diário (padrão US$ 0,05), contado como os turnos; acima dele, nenhuma fluida no dia. |
 
 ## 4. O que a pessoa vive
 

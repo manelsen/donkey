@@ -1,9 +1,8 @@
 [PRD]
 # PRD Rede e interoperabilidade: a conexão vai aonde foi conferida, e o A2A fala com quem existe
 
-> **Situação em 27/11/2026:** rascunho. As decisões marcadas **[proposta]**
-> são padrões sugeridos que o mantenedor confirma antes da execução; o
-> resto é execução.
+> **Situação em 05/12/2026:** aprovada; as decisões R1 a R7 decididas pelo
+> mantenedor em 05/12. O resto é execução.
 >
 > **Depende de:** nada novo; o A2A (E13.4, #273 e #274) e o canal como
 > processo (E12.3, #270 a #272) estão no master.
@@ -61,13 +60,13 @@ Duas promessas que hoje o Donkey faz pela metade:
 
 | # | Decisão |
 |---|---|
-| R1 | **[proposta]** A resolução é feita **uma vez** por requisição, no transporte (`deadline_transport`); todos os endereços são conferidos; a conexão vai ao primeiro endereço aceito, com `Host`, SNI e verificação de certificado pelo **nome**. |
-| R2 | **[proposta]** Vale para **toda** saída que passa pelo `StdHttpAdapter` com a guarda de rede ligada (ferramentas web, MCP por HTTP, A2A, canais), não só para o `web_fetch`. Os destinos internos que a configuração declara (um provider local, um Ollama) continuam aceitos pela lista que já existe. |
-| R3 | **[proposta]** O navegador (Lightpanda, no processo do daemon) **fica fora desta PRD**: a resposta para ele é tirá-lo do daemon ([PRD Computador](PRD-computador-por-pessoa.md), E25). Até lá, a janela continua documentada. |
-| R4 | **[proposta]** As fixtures do A2A são gravadas contra o **SDK oficial em Python**, nas versões 1.0 e 0.3, rodando localmente em ambiente isolado; nada é publicado; a gravação é um script do repositório (`dev/a2a/`), reexecutável. |
-| R5 | **[proposta]** O prazo de uma chamada A2A passa a ser **por agente** (`timeout_sec` em `[[a2a.agents]]`), padrão **120 s**, teto 600 s. |
-| R6 | **[proposta]** `donkey ctl editor confirm <código> <uuid>` confirma um pareamento pendente pelo operador (útil a testes e a quem não tem canal à mão); registrado no log de auditoria. |
-| R7 | **[proposta]** O IRC é provado contra o **Ergo** local com certificado próprio; o Donkey ganha `IRC_TLS_CA` (um arquivo de CA extra), usado só quando definido. |
+| R1 | **Decidida (mantenedor, 05/12).** A resolução é feita **uma vez** por requisição, no transporte (`deadline_transport`); todos os endereços são conferidos; a conexão vai ao primeiro endereço aceito, com `Host`, SNI e verificação de certificado pelo **nome**. |
+| R2 | **Decidida (mantenedor, 05/12).** Vale para **toda** saída que passa pelo `StdHttpAdapter` com a guarda de rede ligada (ferramentas web, MCP por HTTP, A2A, canais), não só para o `web_fetch`. Os destinos internos que a configuração declara (um provider local, um Ollama) continuam aceitos pela lista que já existe. |
+| R3 | **Decidida (mantenedor, 05/12).** O navegador (Lightpanda, no processo do daemon) **fica fora desta PRD**: a resposta para ele é tirá-lo do daemon ([PRD Computador](PRD-computador-por-pessoa.md), E25). Até lá, a janela continua documentada. |
+| R4 | **Decidida (mantenedor, 05/12).** As fixtures do A2A são gravadas contra o **SDK oficial em Python**, nas versões 1.0 e 0.3, rodando localmente em ambiente isolado; nada é publicado; a gravação é um script do repositório (`dev/a2a/`), reexecutável. |
+| R5 | **Decidida (mantenedor, 05/12).** O prazo de uma chamada A2A passa a ser **por agente** (`timeout_sec` em `[[a2a.agents]]`), padrão **120 s**, teto 600 s. |
+| R6 | **Decidida (mantenedor, 05/12).** `donkey ctl editor confirm <código> <uuid>` confirma um pareamento pendente pelo operador (útil a testes e a quem não tem canal à mão); registrado no log de auditoria. |
+| R7 | **Decidida (mantenedor, 05/12).** O IRC é provado contra o **Ergo** local com certificado próprio; o Donkey ganha `IRC_TLS_CA` (um arquivo de CA extra), usado só quando definido. |
 
 ## 4. O que muda para quem usa
 
