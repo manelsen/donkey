@@ -86,6 +86,22 @@ when defined(withSqlite):
       check ctx.memoryMd.contains("memoria 39")
       check not ctx.memoryMd.contains("memoria 0 ")
 
+    test "loadProfile traz perfil e preferências sem a memória":
+      ## O turno que já tem a recall não paga a leitura do dump: o perfil sai
+      ## sem `memoryMd` e sem tocar nos nós de memória.
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-profile")
+      a.saveUserMd(uid, "# Perfil")
+      a.savePreferences(uid, "language = \"nim\"")
+      for i in 0 ..< 5:
+        a.appendMemory(uid, "memoria " & $i)
+      let profile = a.loadProfile(uid)
+      check profile.userMd.contains("Perfil")
+      check profile.preferencesMd.contains("nim")
+      check profile.memoryMd == ""
+      ## e o contexto inteiro continua trazendo a memória
+      check a.loadContext(uid).memoryMd.contains("memoria 4")
+
     test "appendMemory stores the origin in node meta":
       let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
       a.appendMemory(UserId("u1"), "- **User:** oi\n  **Response:** ola\n",

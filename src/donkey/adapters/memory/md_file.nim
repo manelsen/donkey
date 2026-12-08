@@ -67,6 +67,7 @@ const
   SessionTranscriptAlignBytes* = 2 * 1024 * 1024
 
 proc hasProfile*(a: MdFileAdapter; userId: UserId): bool {.gcsafe.}
+proc loadProfile*(a: MdFileAdapter; userId: UserId): UserContext {.gcsafe.}
 proc loadContext*(a: MdFileAdapter; userId: UserId): UserContext {.gcsafe.}
 proc saveUserMd*(a: MdFileAdapter; userId: UserId;
                  content: string): Result[void, string]
@@ -331,6 +332,9 @@ proc toRuntimePort*(a: MdFileAdapter): MemoryRuntimePort =
     hasProfile:       proc(userId: UserId): bool {.gcsafe, raises: [].} =
                         try: a.hasProfile(userId)
                         except Exception: false,  ## effect boundary: callee raises are unannotated
+    loadProfile:      proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+                        try: loadProfile(a, userId)
+                        except Exception: UserContext(userId: userId),  ## effect boundary: callee raises are unannotated
     loadContext:      proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
                         try: a.loadContext(userId)
                         except Exception: UserContext(userId: userId),  ## effect boundary: callee raises are unannotated
@@ -507,6 +511,18 @@ proc loadContext*(a: MdFileAdapter; userId: UserId): UserContext =
       if graphCtx.isOk:
         return graphCtx.get()
   a.loadMarkdownContext(userId)
+
+proc loadProfile*(a: MdFileAdapter; userId: UserId): UserContext =
+  ## Perfil e preferências, sem a seção de memória: o turno que já tem a
+  ## recall não precisa pagar a leitura do dump.
+  a.ensurePaddock(userId)
+  let (access, magma) = a.openGraph(userId)
+  when defined(withPostgres) or defined(withSqlite):
+    if access == gaReady:
+      return magma.loadProfile(userId)
+  let markdown = a.loadMarkdownContext(userId)
+  UserContext(userId: userId, userMd: markdown.userMd,
+              memoryMd: "", preferencesMd: markdown.preferencesMd)
 
 proc exportFile(path, content: string) =
   writeFile(path, content)

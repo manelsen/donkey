@@ -16,6 +16,8 @@ import ../core/pipeops
 import ../core/types
 import ../ports/memory
 import ../domain/memory/backtrail_pure
+import ../domain/memory/context_policy_pure
+import ../core/log
 
 func errorText(error: string): string =
   ## An error is an error even when the backend gave it no text.
@@ -40,21 +42,26 @@ proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
       of tkLoadCtx:
         try:
           let userId = UserId(msg.userId)
-          let ctx    = memory.loadContext(userId)
-          var memSection = ctx.memoryMd
-          ## Semantic search enrichment: if searchFn and a query are available,
-          ## replace the raw memory dump with the hits for this query.
-          ## Dialogue hits arrive with their session neighbours and are
-          ## rendered as ordered excerpts (domain/memory/recall_pure).
-          if searchFn != nil and msg.payload.len > 0:
+          ## A memória entra no prompt pelo recall; o dump de todos os nós é
+          ## a reserva, lida só quando a recall não devolve nada. Antes ele
+          ## era montado em todo turno e descartado no hit.
+          let recallAttempted = searchFn != nil and msg.payload.len > 0
+          var recalled = ""
+          if recallAttempted:
             ## Async: the question's embedding is computed on a worker
             ## thread, so recall does not stall the loop.
             ## Backtrail's route, when the message had one, sets recall's
             ## policy; otherwise recall decides by the words.
-            let recalled = renderRecall(await searchFn(userId, msg.payload, 8,
-                                                       recallPolicyForRoute(msg.route)))
-            if recalled.len > 0:
-              memSection = recalled
+            recalled = renderRecall(await searchFn(userId, msg.payload, 8,
+                                                   recallPolicyForRoute(msg.route)))
+          let ctx = loadProfileOrContext(memory, userId)
+          let memSection =
+            if needsMemoryDump(recallAttempted, recalled.len): ctx.memoryMd
+            else: recalled
+          ## Um rótulo por turno: a taxa de `empty` é o número que diz se o
+          ## orçamento do dump custa alguma coisa.
+          newLogger("memory.agent").info(
+            "recall=" & recallOutcome(recallAttempted, recalled.len))
           let parts = @[ctx.userMd, memSection, ctx.preferencesMd]
           let text = parts.join("\n")
           await outbox.put(newResultMsg(msg.id, text))
