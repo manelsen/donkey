@@ -14,6 +14,7 @@ import donkey/config/skills_registry
 import donkey/adapters/tool/runtime_builder
 import donkey/core/log
 import donkey/infra/thread_handle
+import donkey/infra/allocator
 import donkey/app/route_health
 import donkey/app/command_dispatch
 import donkey/adapters/state/route_health_file
@@ -2420,6 +2421,9 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
     )
   hbReg.registerTask("heartbeat", proc() {.gcsafe.} =
     deliverHeartbeats(newFsAdapter(), cfg.paddocks, heartbeatOutboxFn))
+  ## O glibc não devolve ao kernel as páginas que o alocador liberou: sem o
+  ## trim o processo fica no tamanho do pico. Uma chamada por tick.
+  hbReg.registerAllocatorTrimTask(trimHeap)
   let hbCronExpr = cfg.env.get("DONKEY_HEARTBEAT_CRON").strip()
   if hbCronExpr.len > 0:
     let hbCronStart = startHeartbeatCron(hbReg, hbCronExpr)

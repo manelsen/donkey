@@ -317,5 +317,41 @@ proc runTests*() =
       check written[0].title == "Retry fix reflection"
       check written[0].sourceMemoryIds == @["u1_m0", "u1_m1"]
 
+  suite "heartbeat: trim do alocador":
+    # O heap do daemon infla com as arenas do glibc e não encolhe sozinho: o
+    # pico medido em produção foi ~198 MiB, com ~124 MiB tocados em repouso.
+    # A tarefa periódica devolve ao kernel as páginas já livres.
+
+    test "a tarefa de trim roda a cada tick":
+      type Counter = ref object
+        calls: int
+      var reg = newHeartbeatRegistry()
+      let counter = Counter()
+      reg.registerAllocatorTrimTask(proc(): bool {.gcsafe.} =
+        inc counter.calls
+        true)
+      reg.runAllTasks()
+      reg.runAllTasks()
+      check counter.calls == 2
+      check reg.taskCount == 1
+
+    test "sem trim injetado nada é registrado":
+      var reg = newHeartbeatRegistry()
+      reg.registerAllocatorTrimTask(nil)
+      reg.runAllTasks()
+      check reg.taskCount == 0
+
+    test "um trim que falha não impede as outras tarefas":
+      type Counter = ref object
+        calls: int
+      var reg = newHeartbeatRegistry()
+      let counter = Counter()
+      reg.registerAllocatorTrimTask(proc(): bool {.gcsafe.} =
+        raise newException(CatchableError, "boom"))
+      reg.registerTask("outra", proc() {.gcsafe.} =
+        inc counter.calls)
+      reg.runAllTasks()
+      check counter.calls == 1
+
 when isMainModule:
   runTests()

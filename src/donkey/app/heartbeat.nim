@@ -41,6 +41,11 @@ type
   CommitmentReviewSink* = proc(review: CommitmentReview) {.gcsafe.}
   NowSecFn* = proc(): int64 {.gcsafe.}
 
+  ## Devolve ao kernel as páginas que o alocador já liberou; `true` quando
+  ## alguma voltou. Fora do glibc não há o que chamar, e o registrador aceita
+  ## `nil` para desligar a tarefa.
+  HeapTrimFn* = proc(): bool {.gcsafe.}
+
   HeartbeatEntry = object
     name: string
     task: HeartbeatTask
@@ -66,6 +71,16 @@ proc runAllTasks*(reg: HeartbeatRegistry;
     except CatchableError:
       let errMsg = getCurrentExceptionMsg()
       log.error("task failed name=" & e.name & " reason=" & errMsg)
+
+proc registerAllocatorTrimTask*(reg: var HeartbeatRegistry; trim: HeapTrimFn) =
+  ## Trim periódico do alocador. O glibc mantém um heap por thread (um por
+  ## worker HTTP, cada um com o seu laço Chronos) e não devolve ao kernel as
+  ## páginas que ficaram livres: o processo permanece no tamanho do pico
+  ## (~198 MiB medidos) mesmo em repouso (~124 MiB tocados).
+  if trim == nil:
+    return
+  reg.registerTask("allocator", proc() {.gcsafe.} =
+    discard trim())
 
 proc reviewCommitments*(snapshots: seq[CommitmentSnapshot];
                         nowSec: int64): seq[CommitmentReview] =
