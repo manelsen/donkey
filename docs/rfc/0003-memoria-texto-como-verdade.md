@@ -1,0 +1,181 @@
+# RFC 0003 — Memória: texto como verdade, índice como derivado
+
+- **Status:** proposta; aguarda decisão do mantenedor
+- **Data:** 08/12/2026
+- **Contexto:** a pergunta "vale virar a chave p'ra memória de texto puro? o
+  arXiv parece convergir p'ra isso", feita depois das medições de heap e de
+  contexto do mesmo dia
+- **Arquivos de planejamento relacionados:**
+  [`docs/prd/PRD-contexto-economico.md`](../prd/PRD-contexto-economico.md)
+  (E33–E36), [`docs/rfc/0002-contexto-economico.md`](0002-contexto-economico.md)
+
+---
+
+## 1. Pergunta
+
+Hoje o Donkey tem o **grafo como fonte de verdade** e os `.md` do paddock como
+exportação: editar `MEMORY.md` não muda o que o agente sabe; é preciso
+`donkey ctl memory import`. O inverso — arquivos como verdade, índice como
+derivado — é o que a literatura de 2026 tem chamado de *filesystem-based
+memory*. Vale trocar?
+
+## 2. O que a literatura diz (abstracts lidos, não os PDFs)
+
+**2.1 O substrato já é texto — e o argumento é auditabilidade, não recall.**
+
+> "The case for using git as the memory store is not that it retrieves
+> better. It is that it gives auditability, history, and the ability to merge
+> two agents' memories, at no cost to accuracy."
+> — *GitOfThoughts* ([2606.14470](https://arxiv.org/abs/2606.14470), 12/06/2026)
+
+O mesmo trabalho comparou cinco memórias (nenhuma, markdown, vetor, grafo,
+git) em dois benchmarks, dois tamanhos de modelo e repetições
+pré-registradas: memória só ajuda quando o problema novo é quase idêntico ao
+guardado (cosseno ≈ 0,8+); abaixo disso, não faz nada. Um modelo 4,5× maior
+não extrai método de exemplo — fica melhor em achar quase-cópias. O que
+ajudou de fato em problemas novos foi *self-consistency* (várias respostas,
+a mais comum).
+
+**2.2 O default de produção já é arquivo, e organização compra economia de busca.**
+
+> "Deployed LLM agents increasingly keep their long-term memory as a
+> filesystem... What organization reliably buys is search economy: organized
+> stores roughly halve retrieval cost where material is large."
+> — *Filesystem-Based Memory for LLM Agents*
+> ([2607.26637](https://arxiv.org/abs/2607.26637), 29/07/2026)
+
+Contraponto do mesmo paper: a organização **degrada** conforme o store
+cresce, exceto com o agente de gestão mais forte, e **nenhum** agente
+converte organização em respostas melhores. Trocar o conjunto de ferramentas
+molda o store tanto quanto trocar o modelo.
+
+**2.3 O grafo não bate o vetor plano em recall pareado.**
+
+> F1 0,417 (grafo) × **0,468** (vetor plano), LongMemEval, mesmo orçamento de
+> candidatos (cinco raízes de recuperação).
+> — *Selective Forgetting* ([2608.28978](https://arxiv.org/abs/2608.28978), 29/08/2026)
+
+Isso incide direto sobre a decisão atual do Donkey: o valor do MAGMA são as
+arestas temporais e causais (o que a busca plana não tem), **não** uma
+superioridade de recall que a medição não sustenta.
+
+**2.4 Os problemas que a área realmente moveu.**
+
+- **Escrita recursiva recicla erro.** *Self-consistency bias*: a afirmação
+  errada que já está na memória persiste na próxima reescrita —
+  [KEEPER, 2610.41482](https://arxiv.org/abs/2610.41482) (30/10/2026).
+- **Não há termômetro.** 805 snapshots, 13 métodos: nenhuma estatística do
+  store (similaridade média, geometria, grafo) avisa antes da acurácia cair —
+  [2611.33184](https://arxiv.org/abs/2611.33184) (28/10/2026).
+- **Arquivo de memória é superfície de ataque.** `CLAUDE.md`-como entram como
+  orientação confiável toda sessão; 12 classes de CWE com arquivos maliciosos
+  que fazem o agente gerar código que passa no teste e é vulnerável —
+  [2610.38521](https://arxiv.org/abs/2610.38521) (28/10/2026).
+- **Abstenção importa.** Similaridade com limiar decide recuperar **ou
+  abster-se**, em vez de devolver o menos distante —
+  [2612.08363](https://arxiv.org/abs/2612.08363) (04/12/2026).
+- **A síntese determinística.** *Zero-LLM-write*, store append-only em texto
+  cortado em 32 KiB UTF-8, SHA-256 por registro, **e um índice de grafo leve
+  embutido** — [LongMemOS, 2612.04831](https://arxiv.org/abs/2612.04831)
+  (03/12/2026).
+
+**2.5 O campo não convergiu p'ra "texto puro".** Um *joint statement* de
+2026 trata ontologias, grafos de conhecimento e gestão de memória como
+infraestrutura de confiança
+([2611.41223](https://arxiv.org/abs/2611.41223), 30/11/2026), e os surveys
+recentes organizam a área em estágios — armazenamento, reflexão, experiência
+([2605.06716](https://arxiv.org/abs/2605.06716)) — e em compressão
+centrada em memória ([2610.21165](https://arxiv.org/abs/2610.21165)). O
+consenso é sobre **texto como substrato**; o índice segue em aberto.
+
+## 3. Medições desta instalação (08/12/2026)
+
+| Grandeza | Valor |
+|---|---|
+| Nós no grafo | 2.306 (102 memórias, 2.202 entidades) |
+| Conteúdo no grafo | 247 KB (220 KB só de memórias) |
+| `.md` exportado | `MEMORY.md` 176 KB — dump, não índice |
+| Dump por turno (antes de #291) | 220 KB (~55 mil tokens) |
+| Dump por turno (depois de #291) | ≤16 KB |
+| Sessões guardadas | 8,3 MB, sem retenção |
+| Pico do daemon (antes/depois de #288) | 198 → 71 MiB; swap 129 → 2 MiB |
+
+O `MEMORY.md` de hoje **não é um índice**: são 238 bullets com pares
+User/Response inteiros, incluindo respostas do assistente. Como exportação,
+ele já é grande demais p'ra ser lido; como fonte, seria pior ainda.
+
+## 4. Opções
+
+**A. Manter o grafo como fonte de verdade (status quo).**
+Prós: nada muda; recall híbrido já medido; `.md` é só exportação.
+Contras: editar arquivo não ensina nada ao agente; auditoria e recuperação
+passam pelo grafo; e o argumento de recall superior não se sustenta (§2.3).
+
+**B. Texto como verdade, índice como derivado.**
+Store append-only em texto (chunks com sequência monotônica e SHA-256), com
+embeddings e arestas temporais como índice **reconstruível** (`ctl memory
+reindex` idempotente). Prós: auditável, diffável, `git`-ável, recuperável;
+o índice pode ser trocado sem tocar no conhecimento; é a forma do LongMemOS
+(§2.4). Contras: exige escritor determinístico e um caminho de reindexação
+testado; a dedupe/conflito passa a ser responsabilidade da escrita.
+
+**C. Texto puro, sem índice.**
+Prós: simplicidade máxima; nada de embedding nem grafo.
+Contras: joga fora o único ganho que se reproduz na literatura — economia de
+busca (§2.2) — e devolve o recall ao dump dentro do orçamento, que é
+exatamente o problema que o #291 acabou de cortar.
+
+## 5. Proposta
+
+**B**, em quatro etapas, cada uma com gate próprio. Nada aqui é "reescrever o
+MAGMA": o grafo continua como índice, e é justamente isso que a §2.3
+recomenda — parar de tratá-lo como fonte.
+
+**Etapa 1 — escrita determinística no paddock.** Um registro por memória, em
+`MEMORY.md`/chunks append-only, com sequência monotônica, SHA-256 e origem
+(o `provenance_pure` já existe). Sem LLM no caminho de escrita.
+
+**Etapa 2 — índice derivado e reconstruível.** `ctl memory reindex` que
+reconstrói embeddings e arestas a partir do texto, idempotente e verificável
+por hash; `ctl memory import` deixa de ser o caminho normal e passa a ser
+recuperação.
+
+**Etapa 3 — recall com abstenção.** Limiar de similaridade que decide entre
+recuperar e abster-se (§2.4), usando o `recall=hit|empty|skip` do #292 como
+instrumentação. Abstenção cai no dump orçado, que já existe.
+
+**Etapa 4 — política de escrita.** Consolidação que não reescreve o mesmo
+trecho em loop (KEEPER) e critério de esquecimento (Selective Forgetting);
+`MEMORY.md` deixa de ser dump e passa a ser índice legível gerado do store.
+
+## 6. Invariantes (cada uma com teste)
+
+- **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo
+  conjunto de memórias, com os mesmos recalls (comparável por hash do
+  resultado).
+- **I2.** Escrever a mesma memória duas vezes não duplica registro (chave
+  determinística).
+- **I3.** `MEMORY.md` regenerado é idêntico byte-a-byte p'ra o mesmo store.
+- **I4.** Recall com abstenção nunca devolve item abaixo do limiar.
+- **I5.** Nenhuma leitura de índice acontece no caminho de escrita.
+
+## 7. Riscos
+
+- **Regressão de recall** ao trocar a fonte: mitigado por I1 (reindexar não
+  muda resultado) e pela Etapa 2 antes da 3.
+- **Custo de reindexação** nesta VPS: 102 memórias hoje; medir antes de
+  prometer, e o reindex é offline (não roda no turno).
+- **Conflito e dedupe** passam a ser da escrita: é o preço da auditabilidade,
+  e o `provenance_pure` já dá a base.
+- **Segurança**: `MEMORY.md` como fonte torna o vetor do §2.4 mais direto.
+  Mitigação: origem e trust por canal (o threat model do projeto já distingue
+  operador, usuário e terceiro), e o texto entra no prompt marcado como
+  conteúdo, não instrução.
+
+## 8. Alternativas descartadas
+
+- **Texto puro (C)**: descartada pela §2.2 e §2.3.
+- **Trocar MAGMA por vetor plano**: resolveria recall, mas perderia as arestas
+  temporais e causais, que são a razão de existir do grafo no projeto.
+- **Ler `MEMORY.md` no prompt sem índice**: é o desenho que o #291 acabou de
+  substituir por orçamento; voltaria a pagar 220 KB por turno.
