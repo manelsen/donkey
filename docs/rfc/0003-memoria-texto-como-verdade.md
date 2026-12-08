@@ -148,6 +148,24 @@ instrumentação. Abstenção cai no dump orçado, que já existe.
 trecho em loop (KEEPER) e critério de esquecimento (Selective Forgetting);
 `MEMORY.md` deixa de ser dump e passa a ser índice legível gerado do store.
 
+## 5.1 Nota de implementação (Etapa 1, 08/12/2026)
+
+Três decisões que a execução fixou, e que divergem do texto da §5:
+
+- **O store é um ledger irmão**, `{paddock}/memory/records.jsonl`, e não o
+  próprio `MEMORY.md`. Motivo: o `MEMORY.md` de hoje é um dump de 176 KB com
+  pares User/Response; usá-lo como formato de store obrigaria a reescrevê-lo
+  em toda gravação (é exatamente o que a Etapa 4 vai corrigir). O ledger é
+  append-only desde o primeiro byte, e o `MEMORY.md` segue como exportação
+  legível até a Etapa 4.
+- **A escrita entra antes do grafo**, mas uma falha dela **não** falha o
+  append (transitório): enquanto o grafo ainda for fonte, recusar a memória
+  por causa do ledger trocaria uma perda silenciosa por outra. Quando a
+  Etapa 2 tornar o grafo derivável, a ordem se fecha: sem registro, sem
+  memória.
+- **A leitura do último registro usa a cauda** (`readTail`, do #290): o store
+  cresce com o uso e só o fim interessa p'ra escrever o próximo.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo
