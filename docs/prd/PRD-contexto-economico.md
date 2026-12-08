@@ -41,9 +41,19 @@ Medições nesta instalação, não estimativas:
 | `readContext` por turno | **2×** (orchestrator + `tkLoadCtx`) | — |
 | Transcript da sessão mais recente | **5,8 MB** (316 linhas, ~18 KB/linha) | nenhum |
 | `loadRecentContext` (5 mensagens) | **24 ms** lendo tudo / **<1 ms** lendo 64 KB da cauda | — |
+| Alocação transitória da mesma chamada | **17,9 MB** lendo tudo / **1,1 MB** lendo a cauda | — |
 | Sessões guardadas | 8,3 MB, sem `prune` | nenhum |
 | Pico de heap do daemon (antes do #288) | 198 MiB / 129 MiB de swap | — |
 | Pico de heap do daemon (depois do #288) | **71 MiB / 2 MiB de swap** | — |
+
+**Onde o texto senta.** O contexto do turno (recall, mensagens recentes,
+compromissos, skills) viaja na mensagem da pessoa, não no system prompt: o
+`assembleTurnContext` existe justamente p'ra manter o prefixo estável (tools
++ system, os mesmos bytes) cacheável pelo provider (E8.1). Consequência
+prática: o dump de memória **não quebra o cache do prefixo** — ele custa
+tokens de entrada, ocupa a janela e apressa a compactação. E, como o
+contexto recente é byte-a-byte o mesmo antes e depois de E33 (verificado por
+hash), essa etapa não mexe em cache algum.
 
 O que **não** é o problema, verificado: o alocador do Nim não devolve
 páginas ao kernel (A/B medido: 48 MB liberados continuam 48 MB com o

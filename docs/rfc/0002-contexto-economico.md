@@ -49,6 +49,8 @@ Todas reproduzíveis nesta VPS, com os comandos ao lado.
 | `memoryMd` por turno | `readContext` + nós `memory` no grafo | 220 KB (101 nós, mediana 1,9 KB) |
 | Transcript maior | `ls -laS ~/.donkey/paddocks/*/sessions/` | 5.933.142 bytes, 316 linhas |
 | Leitura completa × cauda | programa de apoio, 20 iterações | **24 ms** × **<1 ms** |
+| Alocação da mesma chamada | `VmRSS` antes/depois, processos separados | **17,9 MB** × **1,1 MB** |
+| Saída das duas rotas | hash do texto, transcript real | **idêntica** (18.843 bytes) |
 | Alocador do Nim × glibc | A/B com 200k strings | 48 MB → 48 MB × 47 MB → **4 MB** |
 | `docker` × `podman` | `MemoryCurrent` por cgroup | 60 MB + 27 MB × 0 ocioso |
 
@@ -87,6 +89,22 @@ Detalhado como E33–E36 no PRD. Em ordem:
    não for substituí-lo.
 4. **Retenção de sessões** (E36): 8,3 MB hoje, sem `prune`, alimentando o
    item 1 e a busca em conversas.
+
+## 5.1 Efeito no cache de prompt
+
+O cache do provider depende de prefixo estável. O E8.1 já separa isso:
+`assembleTurnContext` ("everything that changes from one turn to the next, in
+one block that goes with the person's message") põe recall, mensagens
+recentes, compromissos e skills **na mensagem da pessoa**, deixando tools +
+system com os mesmos bytes. Então:
+
+- **E33 (cauda)**: saída byte-a-byte igual à anterior (hash `5623474764211039552`,
+  18.843 bytes no transcript real). Não toca o caminho do cache; não há o que
+  invalidar.
+- **E35 (orçamento)**: também não mexe no prefixo estável. Ele reduz o bloco
+  que muda a cada turno (220 KB → 16 KB), o que **diminui tokens de entrada**
+  e **atrasa a compactação** — o dump antigo, além de ser pago no turno,
+  ficava na história e apressava o corte.
 
 ## 6. Alternativas descartadas
 
