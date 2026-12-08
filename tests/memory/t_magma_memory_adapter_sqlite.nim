@@ -72,6 +72,20 @@ when defined(withSqlite):
       check a.loadContext(UserId("u1")).memoryMd.contains(
         "memoria que precisa sobreviver")
 
+    test "readContext respeita o orçamento em bytes do memoryMd":
+      ## 101 memórias somavam 220 KB nesta instalação (~55 mil tokens por
+      ## turno). O teto agora é em bytes, não em número de nós.
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-budget")
+      for i in 0 ..< 40:
+        a.appendMemory(uid, "memoria " & $i & " " & repeat('m', 900))
+      let ctx = a.loadContext(uid)
+      check ctx.memoryMd.len <= MemoryContextBytesLimit
+      check ctx.memoryMd.len > 0
+      ## a mais nova entra; a mais antiga fica de fora
+      check ctx.memoryMd.contains("memoria 39")
+      check not ctx.memoryMd.contains("memoria 0 ")
+
     test "appendMemory stores the origin in node meta":
       let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
       a.appendMemory(UserId("u1"), "- **User:** oi\n  **Response:** ola\n",
