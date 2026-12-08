@@ -101,6 +101,32 @@ proc readCappedResult(path: string; maxBytes: int): Result[string, string]
   except CatchableError as e:
     err("cannot read file: " & e.msg)
 
+proc readTailResult(path: string; maxBytes: int): Result[string, string]
+                    {.gcsafe, raises: [].} =
+  ## Seeks to the last `maxBytes` and reads from there: the cost follows the
+  ## tail, not the file.
+  if maxBytes <= 0:
+    return ok("")
+  try:
+    var f: File
+    if not open(f, path, fmRead):
+      return err("cannot read file: " & path)
+    defer: close(f)
+    let size = getFileSize(f)
+    if size <= 0:
+      return ok("")
+    let start = max(0'i64, size - int64(maxBytes))
+    setFilePos(f, start)
+    var data = newStringOfCap(int(size - start))
+    var chunk = newString(64 * 1024)
+    while true:
+      let got = readBuffer(f, addr chunk[0], chunk.len)
+      if got <= 0: break
+      data.add chunk[0 ..< got]
+    ok(data)
+  except CatchableError as e:
+    err("cannot read file: " & e.msg)
+
 proc entryKindOf(path: string): FsEntryKind {.gcsafe, raises: [].} =
   try:
     if dirExists(path): fekDir
@@ -201,6 +227,7 @@ proc newFsAdapter*(): FsRuntimePort =
     readFile: readFileResult,
     fileSize: fileSizeResult,
     readCapped: readCappedResult,
+    readTail: readTailResult,
     entryKind: entryKindOf,
     isSymlink: isSymlinkAt,
     listDir: listDirResult,

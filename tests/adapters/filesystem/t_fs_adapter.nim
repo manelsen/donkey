@@ -41,6 +41,21 @@ proc runTests*() =
         if fs.readFile(dir / "a").isErr:  ## not root: the mode applies
           check fs.listDir(dir).isErr
 
+    test "readTail devolve a cauda; arquivo menor vem inteiro":
+      let path = root / "tail.jsonl"
+      var lines: seq[string] = @[]
+      for i in 0 ..< 100:
+        lines.add("linha " & $i)
+      check fs.writeFile(path, lines.join("\n")).isOk
+      let tail = fs.readTail(path, 64)
+      check tail.isOk
+      check tail.get().len <= 64
+      check tail.get().endsWith("linha 99")
+      check fs.readTail(path, 1_000_000).get() == lines.join("\n")
+      let empty = root / "vazio.jsonl"
+      check fs.writeFile(empty, "").isOk
+      check fs.readTail(empty, 64).get() == ""
+
     test "append creates the file and then appends":
       let path = root / "log.txt"
       check fs.appendFile(path, "a").isOk
