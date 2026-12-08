@@ -17,6 +17,7 @@ import ../../domain/memory/episode_pure
 import ../../domain/memory/provenance_pure
 import ../../domain/memory/query_policy_pure
 import ../../domain/memory/relative_window_pure
+import ../../domain/memory/context_budget_pure
 
 export query_policy_pure  ## the policy lives in the domain; kept visible here
 
@@ -37,10 +38,21 @@ when defined(withPostgres) or defined(withSqlite):
     NtCommitment  = "commitment"
     NtEpisode     = "episode"
 
-    ContextMemoryNodeLimit = 200
-      ## Memory nodes returned by loadContext, newest first.
-    MemoryContentReadLimit = 16 * 1024 * 1024
-      ## Per-node content cap for those reads; above any stored memory.
+    ContextMemoryNodeLimit* = 64
+      ## Memory nodes returned by loadContext, newest first. Não é o teto do
+      ## prompt: é quanto se lê p'ra escolher o que cabe (ver abaixo).
+    MemoryContextBytesLimit* = 16 * 1024
+      ## Orçamento em bytes do `memoryMd`, que é o que entra no prompt. Sem
+      ## ele o texto cresce com o uso: 101 memórias davam 220 KB (~55 mil
+      ## tokens) num turno. O teto por número de nós não resolve — um nó
+      ## sozinho pode ser maior que o orçamento inteiro.
+    MemoryContentReadLimit* = MemoryContextBytesLimit
+      ## Per-node content cap for those reads: o SQL não traz memória que
+      ## não caberia no prompt de qualquer jeito.
+    ProfileContentReadLimit* = 64 * 1024
+      ## Perfil (`USER.md`) e preferências de uma pessoa. Não passam pelo
+      ## orçamento do contexto de memória: são um só nó, e truncá-los em
+      ## 16 KB perderia informação que não é memória acumulada.
     LexicalCandidateLimit  = 2000
       ## Most recent memory nodes scanned for literal query terms.
     LexicalCandidateContentBytes = 4096
@@ -230,7 +242,7 @@ when defined(withPostgres) or defined(withSqlite):
     ## none. Read through the listing that reports a failed read: getNode
     ## turns a failure into "not found".
     let nodes = ? a.graph.listNodesLimited($userId, nodeType, 1,
-                                           MemoryContentReadLimit)
+                                           ProfileContentReadLimit)
     if nodes.len > 0: ok(nodes[0].content) else: ok("")
 
   proc readUserMd*(a: MagmaMemoryAdapter;
@@ -247,19 +259,20 @@ when defined(withPostgres) or defined(withSqlite):
                     userId: UserId): Result[UserContext, string] =
     ## The user's context as the graph holds it. An error means the graph
     ## could not be read, which is not the same as a graph with nothing in it.
-    var memLines: seq[string]
     let userMd = ? a.readUserMd(userId)
     let prefMd = ? a.readPreferences(userId)
     ## Filter by type in the query: entity and episode nodes share the
     ## same table and would otherwise push memories out of the window.
     let memNodes = ? a.graph.listNodesLimited(
       $userId, NtMemory, ContextMemoryNodeLimit, MemoryContentReadLimit)
+    var contents: seq[string] = @[]
     for m in memNodes:
-      memLines.add(m.content)
+      contents.add(m.content)
+    ## Ordem preservada; a que não cabe é truncada e encerra o contexto.
     ok(UserContext(
       userId:        userId,
       userMd:        userMd,
-      memoryMd:      memLines.join("\n\n"),
+      memoryMd:      fitMemoryContext(contents, MemoryContextBytesLimit),
       preferencesMd: prefMd,
     ))
 
