@@ -276,6 +276,16 @@ when defined(withPostgres) or defined(withSqlite):
       preferencesMd: prefMd,
     ))
 
+  proc loadProfile*(a: MagmaMemoryAdapter; userId: UserId): UserContext =
+    ## Perfil e preferências, com `memoryMd` vazio: o turno que já tem a
+    ## recall não paga a leitura dos nós de memória.
+    UserContext(
+      userId:        userId,
+      userMd:        a.readUserMd(userId).valueOr(""),
+      memoryMd:      "",
+      preferencesMd: a.readPreferences(userId).valueOr(""),
+    )
+
   proc loadContext*(a: MagmaMemoryAdapter; userId: UserId): UserContext =
     ## readContext for callers that treat an unreadable graph as empty.
     a.readContext(userId).valueOr(UserContext(userId: userId))
@@ -768,6 +778,8 @@ else:
                                     searchConfig = defaultSearchConfig()): MagmaMemoryAdapter =
     MagmaMemoryAdapter()
   proc hasProfile*(a: MagmaMemoryAdapter; userId: UserId): bool = false
+  proc loadProfile*(a: MagmaMemoryAdapter; userId: UserId): UserContext =
+    UserContext(userId: userId)
   proc loadContext*(a: MagmaMemoryAdapter; userId: UserId): UserContext =
     UserContext(userId: userId)
   proc stats*(a: MagmaMemoryAdapter; userId: UserId): MagmaStats = MagmaStats()

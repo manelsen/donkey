@@ -92,6 +92,10 @@ type
       ## False when the profile cannot be read.
     loadContext*:     proc(userId: UserId): UserContext {.gcsafe, raises: [].}
       ## An empty context for the user when nothing can be read.
+    loadProfile*:    proc(userId: UserId): UserContext {.gcsafe, raises: [].}
+      ## Perfil e preferências, com `memoryMd` vazio: o que o turno precisa
+      ## quando a recall já trouxe a memória. Nil = backend que não separa;
+      ## quem chama usa `loadProfileOrContext` e paga o dump.
     ## Writes report whether they were stored: with a graph configured but
     ## unavailable nothing is written, and the caller must be able to tell.
     saveUserMd*:      proc(userId: UserId; content: string): Result[void, string]
@@ -126,6 +130,13 @@ type
     saveEpisode*:           proc(userId: UserId; episode: EpisodeJournal): Result[void, string]
                               {.gcsafe, raises: [].}
 
+
+proc loadProfileOrContext*(p: MemoryRuntimePort; userId: UserId): UserContext
+                           {.gcsafe, raises: [].} =
+  ## Perfil e preferências sem o dump de memória quando o backend sabe
+  ## separá-los; senão, o contexto inteiro (o comportamento antigo).
+  if p.loadProfile != nil: p.loadProfile(userId)
+  else: p.loadContext(userId)
 
 func hasMemoryConsolidation*(p: MemoryRuntimePort): bool =
   p.appendExtractedMemory != nil and p.saveEpisode != nil
