@@ -132,6 +132,13 @@ proc buildServiceFileContent*(binPath: string): string =
   "Wants=network.target\n" &
   "\n[Service]\n" &
   "Type=simple\n" &
+  # glibc cria uma arena por thread (8 workers HTTP, cada um com o seu laço
+  # Chronos). O heap residente infla e as páginas livres não voltam ao
+  # kernel: medido em produção, ~124 MiB de heap tocado num daemon ocioso e
+  # pico de ~198 MiB. Limitar as arenas e baixar o limiar de trim devolve a
+  # memória. Ignorado fora do glibc (a imagem Docker é musl).
+  "Environment=MALLOC_ARENA_MAX=2\n" &
+  "Environment=MALLOC_TRIM_THRESHOLD_=131072\n" &
   "EnvironmentFile=" & svcCfgDir() / EnvFileName & "\n" &
   "ExecStart=" & binPath & " start --config " & svcCfgDir() / ConfigFileName & "\n" &
   "Restart=on-failure\n" &
