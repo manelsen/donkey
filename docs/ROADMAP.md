@@ -191,6 +191,7 @@ GOWA segue aprovada em princípio, com W2 a W8 propostas.
 | 4 | [Proatividade](prd/PRD-proatividade.md) | E22–E24 | O Donkey puxa assunto: prazos, tarefas, o que a pessoa pediu para acompanhar; tetos, horário de trabalho, nunca duas sem resposta | P2: desligada por padrão, cada pessoa entra; até 3 fluidas por dia (05/12) |
 | 5 | [Computador por pessoa](prd/PRD-computador-por-pessoa.md) | E25–E29 | O navegador fora do daemon (E25, proposto já); depois, se decidido, computador persistente, despachante sem o socket do Docker no daemon, portão de rede, cofre de senhas, tela | C1 aprovada (05/12); C2 a C7: vale, no desenho do Supernova; detalhes na linha de base |
 | 6 | [WhatsApp via GOWA](prd/PRD-whatsapp-gowa.md) | E30–E32 | O GOWA como segundo modo do WhatsApp (a Cloud API continua): número comum, voz nativa, encaminhadas, sem janela de 24 h; a queda avisada por outro canal com o código de pareamento | Aprovada em princípio (27/11); W2 a W8 propostas |
+| 7 | [Contexto econômico](prd/PRD-contexto-economico.md) | E33–E36 | O turno custa o que a pergunta pede, não o tamanho do histórico: contexto recente lido da cauda do transcript, um `readContext` por turno, orçamento de memória em bytes no prompt, retenção de sessões | D1 aplicada (PR #288); P1 a P4 propostas (08/12) |
 
 O WhatsApp via GOWA independe das outras e pode ser executado a qualquer
 momento; ele destrava a proatividade no WhatsApp (sem a janela de 24 h) e o
