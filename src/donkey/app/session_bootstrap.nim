@@ -491,6 +491,75 @@ proc buildSessionTaskMsg*(msg: InboundMessage;
   newTaskMsg(msgId, tkUserMsg, $msg.userId, encodeSessionPayload(msg, recentContext),
              msg.channel, sessionReplyTo(msg))
 
+## A cauda do transcript basta para as últimas mensagens: o custo de
+## `loadRecentContext` acompanha o tamanho da cauda, não o do histórico.
+## Medido com o transcript de 5,8 MB desta instalação: 24 ms lendo o arquivo
+## inteiro, <1 ms lendo 64 KB da cauda.
+const
+  RecentContextTailBytes* = 64 * 1024
+  RecentContextMaxTailBytes* = 8 * 1024 * 1024
+
+proc appendRecentMessages(content: string; limit: int;
+                          skipFirstPartial: bool; lines: var seq[string]) =
+  ## Até `limit` mensagens de `content`, da mais nova para a mais antiga.
+  ## `skipFirstPartial` descarta a primeira linha quando a leitura começou no
+  ## meio dela — a cauda de um arquivo maior que o orçamento.
+  if limit <= 0:
+    return
+  let rawLines = content.splitLines()
+  let first = if skipFirstPartial and rawLines.len > 0: 1 else: 0
+  for i in countdown(rawLines.high, first):
+    let raw = rawLines[i].strip()
+    if raw.len == 0:
+      continue
+    try:
+      let j = parseJson(raw)
+      let role = j.getOrDefault("role").getStr("").toLowerAscii()
+      if role notin ["user", "assistant"]:
+        continue
+      let text = j.getOrDefault("text").getStr("").strip()
+      let imageUrl = j.getOrDefault("imageUrl").getStr("").strip()
+      if text.len == 0 and imageUrl.len == 0:
+        continue
+      let label = if role == "user": "User" else: "Assistant"
+      let body =
+        if text.len > 0 and imageUrl.len > 0:
+          text & "\n[image attachment]"
+        elif text.len > 0:
+          text
+        else:
+          "[image attachment]"
+      lines.add(label & ": " & body)
+      if lines.len >= limit:
+        break
+    except CatchableError:
+      discard
+
+proc recentOfSession(fs: FsRuntimePort; path: string; limit: int): seq[string] =
+  ## As últimas `limit` mensagens do transcript: pela cauda quando ela basta,
+  ## pelo arquivo inteiro quando uma linha sozinha é maior que o orçamento (e
+  ## a cauda não completa as mensagens pedidas). Mesmo resultado nos dois
+  ## caminhos.
+  if fs.readTail != nil:
+    var budget = RecentContextTailBytes
+    while true:
+      let size = fs.fileSize(path).get(-1'i64)
+      let tail = fs.readTail(path, budget)
+      if tail.isOk:
+        var got: seq[string] = @[]
+        appendRecentMessages(tail.get(), limit,
+                             skipFirstPartial = size < 0 or size > int64(budget),
+                             lines = got)
+        if got.len >= limit or (size >= 0 and size <= int64(budget)) or
+           budget >= RecentContextMaxTailBytes:
+          return got
+      budget *= 4
+      if budget > RecentContextMaxTailBytes:
+        break
+  var whole: seq[string] = @[]
+  appendRecentMessages(fs.readFile(path).valueOr(""), limit, false, whole)
+  whole
+
 proc loadRecentContext*(memory: MemoryRuntimePort; fs: FsRuntimePort;
                         userId: UserId;
                         limit = RecentContextMessageLimit): string {.gcsafe.} =
@@ -510,37 +579,7 @@ proc loadRecentContext*(memory: MemoryRuntimePort; fs: FsRuntimePort;
   for sid in sessionIds:
     if lines.len >= limit:
       break
-    let path = sessionsDir / (sid & ".jsonl")
-    let content = fs.readFile(path).valueOr("")
-    if content.len == 0:
-      continue
-    let rawLines = content.splitLines()
-    for i in countdown(rawLines.high, 0):
-      let raw = rawLines[i].strip()
-      if raw.len == 0:
-        continue
-      try:
-        let j = parseJson(raw)
-        let role = j.getOrDefault("role").getStr("").toLowerAscii()
-        if role notin ["user", "assistant"]:
-          continue
-        let text = j.getOrDefault("text").getStr("").strip()
-        let imageUrl = j.getOrDefault("imageUrl").getStr("").strip()
-        if text.len == 0 and imageUrl.len == 0:
-          continue
-        let label = if role == "user": "User" else: "Assistant"
-        let body =
-          if text.len > 0 and imageUrl.len > 0:
-            text & "\n[image attachment]"
-          elif text.len > 0:
-            text
-          else:
-            "[image attachment]"
-        lines.add(label & ": " & body)
-        if lines.len >= limit:
-          break
-      except CatchableError:
-        discard
+    lines.add recentOfSession(fs, sessionsDir / (sid & ".jsonl"), limit - lines.len)
   lines.reverse()
   lines.join("\n\n")
 

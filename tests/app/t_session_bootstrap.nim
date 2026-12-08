@@ -6,6 +6,7 @@ import donkey/core/pipeops
 import donkey/app/session_bootstrap
 from donkey/app/prompt_building import decodeUserPayload, mergeUserPayloads
 import donkey/adapters/filesystem/fs_adapter
+import donkey/ports/fs
 import donkey/app/credential_runtime
 import donkey/core/providers/smart_routing
 import donkey/domain/more_tools
@@ -184,6 +185,93 @@ thinking = "medium"
       check recent.contains("Assistant: resposta 3")
       check recent.contains("User: segunda")
       check recent.contains("Assistant: resposta 2")
+
+    test "loadRecentContext lê a cauda do transcript, não o arquivo inteiro":
+      type Counter = ref object
+        wholeReads: int
+      let tmpDir = getTempDir() / "donkey_recent_tail"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      let userId = UserId("u-tail")
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      var history = newHistory()
+      for i in 0 ..< 400:
+        history.addUser("pergunta " & $i & " " & repeat('x', 200))
+        history.addAssistant("resposta " & $i & " " & repeat('y', 200))
+      memory.saveSession(userId, "300", history)
+      let real = newFsAdapter()
+      let counter = Counter()
+      let fs = FsRuntimePort(
+        listDir: real.listDir,
+        fileSize: real.fileSize,
+        readTail: real.readTail,
+        readFile: proc(path: string): Result[string, string] {.gcsafe, raises: [].} =
+          inc counter.wholeReads
+          real.readFile(path))
+      let recent = loadRecentContext(memory.toRuntimePort(), fs, userId)
+      check counter.wholeReads == 0
+      check recent.contains("User: pergunta 399")
+      check recent.contains("Assistant: resposta 399")
+
+    test "loadRecentContext cresce o orçamento da cauda quando a linha é gigante":
+      ## A última mensagem sozinha passa de 64 KB: a cauda dobra de tamanho
+      ## até caber, sem nunca ler o arquivo inteiro.
+      type Counter = ref object
+        wholeReads: int
+      let tmpDir = getTempDir() / "donkey_recent_grow"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      let userId = UserId("u-grow")
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      var history = newHistory()
+      history.addUser("primeira")
+      history.addAssistant("resposta 1")
+      history.addToolResult("t1", "bash", "pwd")
+      history.addUser("segunda")
+      history.addAssistant("resposta 2")
+      history.addUser("uma linha gigante " & repeat('z', 200_000))
+      history.addAssistant("resposta 3")
+      memory.saveSession(userId, "400", history)
+      let real = newFsAdapter()
+      let counter = Counter()
+      let fs = FsRuntimePort(
+        listDir: real.listDir,
+        fileSize: real.fileSize,
+        readTail: real.readTail,
+        readFile: proc(path: string): Result[string, string] {.gcsafe, raises: [].} =
+          inc counter.wholeReads
+          real.readFile(path))
+      let recent = loadRecentContext(memory.toRuntimePort(), fs, userId)
+      check counter.wholeReads == 0
+      check recent.contains("Assistant: resposta 3")
+      check recent.contains("User: segunda")
+
+    test "loadRecentContext sem readTail no port lê o arquivo inteiro":
+      type Counter = ref object
+        wholeReads: int
+      let tmpDir = getTempDir() / "donkey_recent_fallback"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      let userId = UserId("u-fallback")
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      var history = newHistory()
+      history.addUser("primeira")
+      history.addAssistant("resposta 1")
+      memory.saveSession(userId, "400", history)
+      let real = newFsAdapter()
+      let counter = Counter()
+      let fs = FsRuntimePort(
+        listDir: real.listDir,
+        fileSize: real.fileSize,
+        readFile: proc(path: string): Result[string, string] {.gcsafe, raises: [].} =
+          inc counter.wholeReads
+          real.readFile(path))
+      let recent = loadRecentContext(memory.toRuntimePort(), fs, userId)
+      check counter.wholeReads == 1
+      check recent.contains("Assistant: resposta 1")
 
     test "loadSessionContext reads prefs and paddock":
       let tmpDir = getTempDir() / "donkey_session_bootstrap_ctx"

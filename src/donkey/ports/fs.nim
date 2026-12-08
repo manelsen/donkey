@@ -29,6 +29,11 @@ type
     readCapped*:               proc(path: string; maxBytes: int): Result[string, string] {.gcsafe, raises: [].}
       ## The file, or an error when it holds more than `maxBytes`: never more
       ## than that is read, even if it grew since its size was checked.
+    readTail*:                 proc(path: string; maxBytes: int): Result[string, string] {.gcsafe, raises: [].}
+      ## The last `maxBytes` bytes of the file; a shorter file comes whole.
+      ## The first line may be partial: a caller that parses lines must drop
+      ## it — which is what makes reading only the tail of an append-only
+      ## transcript safe, instead of the whole file.
     entryKind*:                proc(path: string): FsEntryKind {.gcsafe, raises: [].}
       ## File or directory, following symlinks; missing when it cannot be told.
     isSymlink*:                proc(path: string): bool {.gcsafe, raises: [].}
@@ -69,6 +74,8 @@ func unavailableFs*(): FsRuntimePort =
       err(Unavailable),
     readCapped: proc(path: string; maxBytes: int): Result[string, string] {.gcsafe, raises: [].} =
       err(Unavailable),
+    readTail: proc(path: string; maxBytes: int): Result[string, string] {.gcsafe, raises: [].} =
+      err(Unavailable),
     entryKind: proc(path: string): FsEntryKind {.gcsafe, raises: [].} =
       fekMissing,
     isSymlink: proc(path: string): bool {.gcsafe, raises: [].} =
@@ -107,6 +114,7 @@ func orUnavailable*(fs: FsRuntimePort): FsRuntimePort =
   if result.readFile == nil: result.readFile = fallback.readFile
   if result.fileSize == nil: result.fileSize = fallback.fileSize
   if result.readCapped == nil: result.readCapped = fallback.readCapped
+  if result.readTail == nil: result.readTail = fallback.readTail
   if result.entryKind == nil: result.entryKind = fallback.entryKind
   if result.isSymlink == nil: result.isSymlink = fallback.isSymlink
   if result.listDir == nil: result.listDir = fallback.listDir
