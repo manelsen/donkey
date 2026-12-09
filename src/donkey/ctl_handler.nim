@@ -1119,8 +1119,22 @@ proc dispatchCtl*(cfg: DonkeyConfig;
         return 1
       echo "Ledger OK: " & $verified.get() & " record(s) in " & ledger
       return 0
+    if args[1] == "memory" and args[2] == "reindex" and args.len >= 4:
+      let uid = UserId(args[3])
+      let dryRun = "--dry-run" in args
+      let reindexed = makeMagmaMemory().reindexFromLedger(uid, newFsAdapter(), dryRun)
+      if reindexed.isErr:
+        echo "reindex error: " & reindexed.error
+        return 1
+      let r = reindexed.get()
+      if dryRun:
+        echo "Would reindex " & $r.records & " record(s) (dry run; nothing touched)"
+      else:
+        echo "Reindexed " & $r.records & " record(s): " & $r.deleted &
+             " node(s) deleted, " & $r.written & " written"
+      return 0
   else:
-    if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export", "export-ledger", "verify"]:
+    if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export", "export-ledger", "verify", "reindex"]:
       echo "This build disabled MAGMA support; rebuild with -d:withPostgres or -d:withSqlite"
       return 1
 

@@ -6,7 +6,7 @@
 ## under stable keys; nodes written before this module read as `msUnknown`.
 ## No I/O.
 
-import std/json
+import std/[json, strutils]
 
 const
   OriginSourceKey*  = "source"
@@ -66,3 +66,17 @@ func sameDialogue*(a, b: MemoryOrigin): bool =
   ## True when both memories are turns of the same, identified session.
   a.source == msTurn and b.source == msTurn and
     a.sessionId.len > 0 and a.sessionId == b.sessionId
+
+func parseOriginLabel*(label: string): MemoryOrigin =
+  ## A volta de `originLabel`: `turn:<sessão>` volta a ser `MemoryOrigin`.
+  ## Rótulo desconhecido ou vazio é `msUnknown` — nunca inventa procedência.
+  let text = label.strip()
+  if text.len == 0:
+    return MemoryOrigin()
+  let colon = text.find(':')
+  let source = if colon >= 0: parseMemorySource(text[0 ..< colon])
+               else: parseMemorySource(text)
+  if source == msUnknown:
+    return MemoryOrigin()
+  MemoryOrigin(source: source,
+               sessionId: if colon >= 0: text[colon + 1 .. ^1] else: "")
