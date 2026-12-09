@@ -189,6 +189,26 @@ tempo pela sequência, com a invariante I1 (apagar o índice e reindexar
 devolve o mesmo recall). Fica como a próxima fatia, porque exige decidir o
 que fazer com os ids antigos (migração) antes de inverter a autoridade.
 
+## 5.3 Nota de implementação (Etapa 2 completa, 09/12/2026)
+
+**`ctl memory reindex <uuid> [--dry-run]`** fecha a Etapa 2. A decisão que
+faltava — o que fazer com os ids aleatórios dos 103 nós existentes — foi
+resolvida em favor do desenho: reindexar **apaga os nós de memória e
+reconstrói** com id determinístico `mem:<uuid>:<seq>`, na ordem do registro,
+com aresta temporal entre consecutivos. Não há migração de id porque o id
+deixa de ser dado e passa a ser derivado.
+
+Três garantias no código:
+
+- o ledger é lido **inteiro** antes de tocar no grafo: um registro ilegível
+  falha a reindexação com o índice intacto, em vez de deixar metade dele;
+- `--dry-run` conta sem tocar em nada;
+- rodar de novo devolve o mesmo estado — o teste da invariante **I1**
+  (apagar o índice e reindexar) e o de "rodar de novo não duplica" passam.
+
+O custo é conhecido: cada memória é re-embeddada. Com 103 memórias, é uma
+chamada de embedding por registro, e é por isso que existe o `--dry-run`.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo

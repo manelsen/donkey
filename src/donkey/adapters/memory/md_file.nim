@@ -14,6 +14,7 @@ import ../../ports/memory
 import ../filesystem/paths
 import ../filesystem/fs_adapter
 import ./memory_ledger
+import ./memory_reindex
 import ../../domain/memory/episode_pure
 import ../../domain/memory/session_search_pure
 import ../../domain/memory/provenance_pure
@@ -635,6 +636,22 @@ proc exportMemoriesToLedger*(a: MdFileAdapter; userId: UserId;
   of gaReady:
     when defined(withPostgres) or defined(withSqlite):
       exportMemoriesToLedger(magma.graph, $userId, ledgerPath(a.paddockDir(userId)), fs)
+    else:
+      err("no memory graph backend in this build")
+
+proc reindexFromLedger*(a: MdFileAdapter; userId: UserId; fs: FsRuntimePort;
+                        dryRun = false): Result[ReindexReport, string] =
+  ## Reconstrói o índice a partir do ledger (RFC 0003, Etapa 2).
+  let (access, magma) = a.openGraph(userId)
+  case access
+  of gaUnavailable:
+    return err(GraphUnavailableError)
+  of gaNone:
+    return err("no memory graph in this build; the paddock is already text")
+  of gaReady:
+    when defined(withPostgres) or defined(withSqlite):
+      reindexFromLedger(magma.graph, magma.embedFn, $userId,
+                        ledgerPath(a.paddockDir(userId)), fs, dryRun)
     else:
       err("no memory graph backend in this build")
 

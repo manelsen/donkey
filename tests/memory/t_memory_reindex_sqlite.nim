@@ -1,0 +1,90 @@
+## Reindexação: o grafo é reconstruído do texto (RFC 0003, Etapa 2).
+##
+## A invariante I1: apagar e reindexar devolve o mesmo recall. E rodar de novo
+## não duplica — o id é determinístico (`mem:<uuid>:<seq>`).
+
+when defined(withSqlite):
+  import std/[os, strutils, unittest]
+  import donkey/core/pipeops
+  import donkey/core/types
+  import donkey/adapters/filesystem/fs_adapter
+  import donkey/adapters/memory/magma_memory_adapter
+  import donkey/adapters/memory/memory_ledger
+  import donkey/adapters/memory/memory_reindex
+
+  proc fakeEmbedFn(text: string): seq[float32] {.gcsafe.} =
+    result = @[1.0'f32, 0.0'f32, 0.0'f32, 0.0'f32]
+
+  suite "reindexação do ledger para o grafo":
+    let dbPath = getTempDir() / "donkey_reindex.db"
+    let ledger = getTempDir() / "donkey_reindex.jsonl"
+    let fs = newFsAdapter()
+
+    setup:
+      for p in [dbPath, ledger]:
+        if fileExists(p): removeFile(p)
+
+    teardown:
+      for p in [dbPath, ledger]:
+        if fileExists(p): removeFile(p)
+
+    proc seedLedger(): void =
+      discard appendMemoryRecord(fs, ledger, 1_000, "turn:s1", "primeira")
+      discard appendMemoryRecord(fs, ledger, 2_000, "turn:s1", "segunda")
+      discard appendMemoryRecord(fs, ledger, 3_000, "review", "terceira")
+
+    test "reindexa do zero: três memórias, ids determinísticos":
+      seedLedger()
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-reindex")
+      let r = reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs)
+      check r.isOk
+      check r.get().deleted == 0
+      check r.get().written == 3
+      let nodes = a.graph.listNodesLimited($uid, "memory", 10, 1024).get()
+      check nodes.len == 3
+      for n in nodes:
+        check n.id.startsWith("mem:u-reindex:")
+      let ctx = a.loadContext(uid)
+      check ctx.memoryMd.contains("primeira")
+      check ctx.memoryMd.contains("terceira")
+
+    test "rodar de novo não duplica e devolve o mesmo contexto":
+      seedLedger()
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-idem")
+      discard reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs)
+      let before = a.loadContext(uid).memoryMd
+      let again = reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs)
+      check again.get().deleted == 3
+      check again.get().written == 3
+      check a.graph.listNodesLimited($uid, "memory", 10, 1024).get().len == 3
+      check a.loadContext(uid).memoryMd == before
+
+    test "I1: apagar o índice e reindexar devolve o mesmo recall":
+      seedLedger()
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-i1")
+      discard reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs)
+      let antes = a.loadContext(uid).memoryMd
+      ## apaga o índice inteiro
+      for n in a.graph.listNodesLimited($uid, "memory", 100, 1).get():
+        check a.graph.deleteNode(n.id)
+      check a.loadContext(uid).memoryMd == ""
+      discard reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs)
+      check a.loadContext(uid).memoryMd == antes
+
+    test "dry-run não toca no grafo e conta o que faria":
+      seedLedger()
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-dry")
+      let dry = reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs, dryRun = true)
+      check dry.get().records == 3
+      check dry.get().written == 0
+      check a.graph.listNodesLimited($uid, "memory", 10, 1024).get().len == 0
+
+    test "ledger ilegível não toca no grafo":
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      writeFile(ledger, "{quebrado\n")
+      let r = reindexFromLedger(a.graph, fakeEmbedFn, "u-bad", ledger, fs)
+      check r.isErr

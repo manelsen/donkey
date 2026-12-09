@@ -38,5 +38,14 @@ proc runTests*() =
       check not sameDialogue(a, MemoryOrigin(source: msIngest, sessionId: "s1"))
       check not sameDialogue(turnOrigin(""), turnOrigin(""))
 
+    test "rótulo da origem: ida e volta":
+      check originLabel(turnOrigin("s1")) == "turn:s1"
+      check parseOriginLabel("turn:s1") == turnOrigin("s1")
+      check parseOriginLabel("review").source == msReview
+      check parseOriginLabel("review").sessionId == ""
+      check parseOriginLabel("").source == msUnknown
+      check parseOriginLabel("bobagem").source == msUnknown
+      check parseOriginLabel("turn:").sessionId == ""
+
 when isMainModule:
   runTests()
