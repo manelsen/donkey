@@ -622,6 +622,22 @@ proc tryAppendExport(a: MdFileAdapter; userId: UserId; text: string) {.raises: [
   except CatchableError:
     discard
 
+proc exportMemoriesToLedger*(a: MdFileAdapter; userId: UserId;
+                            fs: FsRuntimePort): Result[int, string] =
+  ## Backfill do índice para o texto (RFC 0003, E1→E2). Sem grafo não há o
+  ## que exportar: os `.md` já são o texto.
+  let (access, magma) = a.openGraph(userId)
+  case access
+  of gaUnavailable:
+    return err(GraphUnavailableError)
+  of gaNone:
+    return err("no memory graph in this build; the paddock is already text")
+  of gaReady:
+    when defined(withPostgres) or defined(withSqlite):
+      exportMemoriesToLedger(magma.graph, $userId, ledgerPath(a.paddockDir(userId)), fs)
+    else:
+      err("no memory graph backend in this build")
+
 proc appendMemory*(a: MdFileAdapter; userId: UserId; text: string;
                    origin = MemoryOrigin()): Result[void, string] =
   ## Appends one memory.

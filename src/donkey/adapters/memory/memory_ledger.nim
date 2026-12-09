@@ -7,10 +7,12 @@
 ## A leitura do último registro usa a **cauda** do arquivo — o store cresce
 ## com o uso e só o fim interessa p'ra escrever o próximo.
 
-import std/[os, strutils]
+import std/[algorithm, os, sets, strutils]
 import ../../core/pipeops
 import ../../ports/fs
+import ../../ports/multigraph_store
 import ../../domain/memory/memory_record_pure
+import ../../domain/memory/provenance_pure
 import ../../infra/hashing
 
 const
@@ -93,3 +95,33 @@ proc verifyMemoryChain*(fs: FsRuntimePort; path: string): Result[int, string] =
     inc expected
     inc count
   ok(count)
+
+proc exportMemoriesToLedger*(graph: MultigraphStorePort; userId: string;
+                             path: string; fs: FsRuntimePort;
+                             limit = 100_000): Result[int, string] =
+  ## Backfill (RFC 0003, E1→E2): o que já está no índice vira registro de
+  ## texto, preservando origem e ordem. Idempotente: uma memória cujo texto já
+  ## está no ledger não é escrita de novo, então rodar outra vez não duplica
+  ## e uma memória nova entra na execução seguinte.
+  var seen: HashSet[string]
+  if fs.entryKind(path) == fekFile:
+    let existing = ? fs.readFile(path)
+    for line in existing.splitLines():
+      if line.strip().len == 0:
+        continue
+      let rec = ? decodeMemoryRecord(line)
+      seen.incl sha256Hex(rec.text)
+  var nodes = ? graph.listNodesLimited(userId, "memory", limit, 16 * 1024 * 1024)
+  ## A listagem vem do mais novo p'ra o mais antigo; o ledger é cronológico,
+  ## porque a ordem é o que a reindexação usa p'ra religar no tempo.
+  nodes.reverse()
+  var written = 0
+  for node in nodes:
+    let digest = sha256Hex(node.content)
+    if digest in seen:
+      continue
+    let origin = originLabel(originFromMeta(node.meta))
+    discard ? appendMemoryRecord(fs, path, node.timestamp * 1000, origin, node.content)
+    seen.incl digest
+    inc written
+  ok(written)

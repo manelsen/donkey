@@ -166,6 +166,29 @@ Três decisões que a execução fixou, e que divergem do texto da §5:
 - **A leitura do último registro usa a cauda** (`readTail`, do #290): o store
   cresce com o uso e só o fim interessa p'ra escrever o próximo.
 
+## 5.2 Nota de implementação (Etapa 2, parcial, 08/12/2026)
+
+O que já existe:
+
+- **`ctl memory export-ledger <uuid>`** — backfill do índice p'ra o texto, com
+  origem e cronologia preservadas, idempotente (uma memória cujo texto já
+  está no ledger não é escrita de novo; uma nova entra na execução seguinte).
+  É o que impede a Etapa 2 de nascer mentindo: sem ele o ledger começaria
+  vazio e as memórias antigas ficariam só no grafo.
+- **`ctl memory verify <uuid>`** — `verifyMemoryChain` na linha de comando:
+  aponta o primeiro registro com hash que não confere, elo quebrado ou
+  sequência fora de ordem.
+
+Para isso a listagem de nós passou a devolver o `meta` real (antes vinha
+`'{}'` fixo no SQL, o que apagava a origem): a origem é o que o registro
+carrega.
+
+O que falta na Etapa 2: **`ctl memory reindex`** — reconstruir o grafo a
+partir do ledger com id determinístico (`mem:<uuid>:<seq>`) e religar no
+tempo pela sequência, com a invariante I1 (apagar o índice e reindexar
+devolve o mesmo recall). Fica como a próxima fatia, porque exige decidir o
+que fazer com os ids antigos (migração) antes de inverter a autoridade.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo

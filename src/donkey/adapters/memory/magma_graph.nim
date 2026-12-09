@@ -247,13 +247,13 @@ when defined(withPostgres):
       let rows =
         if nodeType.len > 0:
           db.getAllRows(sql(
-            "SELECT id, user_id, node_type, substr(content, 1, ?), ts, '{}' FROM " &
+            "SELECT id, user_id, node_type, substr(content, 1, ?), ts, meta FROM " &
             MagmaNodesTable & " WHERE user_id = ? AND node_type = ? " &
             "ORDER BY ts DESC, id DESC LIMIT ?"
           ), maxContentBytes, userId, nodeType, limit)
         else:
           db.getAllRows(sql(
-            "SELECT id, user_id, node_type, substr(content, 1, ?), ts, '{}' FROM " &
+            "SELECT id, user_id, node_type, substr(content, 1, ?), ts, meta FROM " &
             MagmaNodesTable & " WHERE user_id = ? " &
             "ORDER BY ts DESC, id DESC LIMIT ?"
           ), maxContentBytes, userId, limit)
@@ -265,7 +265,7 @@ when defined(withPostgres):
           nodeType: row[2],
           content: row[3],
           timestamp: parseBiggestInt(row[4]),
-          meta: newJObject(),
+          meta: parseMeta(row[5]),
         ))
       ok(nodes)
     except CatchableError as e:

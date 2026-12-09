@@ -38,6 +38,7 @@ import ports/ipc
 import ports/provider
 import adapters/ipc/client as ipcClient
 import adapters/filesystem/fs_adapter
+import adapters/memory/memory_ledger
 import domain/message
 import domain/automation/schedule_pure
 import domain/automation/schedule_view
@@ -1099,7 +1100,27 @@ proc dispatchCtl*(cfg: DonkeyConfig;
       let outDir = if args.len >= 5: args[4] else: ""
       ctlMemoryExport(makeMagmaMemory(), args[3], outDir); return 0
   else:
-    if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export"]:
+    if args[1] == "memory" and args[2] == "export-ledger" and args.len >= 4:
+      let uid = UserId(args[3])
+      let mem = makeMagmaMemory()
+      let exported = mem.exportMemoriesToLedger(uid, newFsAdapter())
+      if exported.isErr:
+        echo "export-ledger error: " & exported.error
+        return 1
+      echo "Exported " & $exported.get() & " new record(s) to " &
+           ledgerPath(mem.paddockDir(uid))
+      return 0
+    if args[1] == "memory" and args[2] == "verify" and args.len >= 4:
+      let uid = UserId(args[3])
+      let mem = makeMagmaMemory()
+      let ledger = ledgerPath(mem.paddockDir(uid))
+      let verified = verifyMemoryChain(newFsAdapter(), ledger)
+      if verified.isErr:
+        echo "ledger INVALID: " & verified.error
+        return 1
+      echo "Ledger OK: " & $verified.get() & " record(s) in " & ledger
+      return 0
+    if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export", "export-ledger", "verify"]:
       echo "This build disabled MAGMA support; rebuild with -d:withPostgres or -d:withSqlite"
       return 1
 
