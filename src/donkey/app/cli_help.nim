@@ -63,6 +63,12 @@ Commands:
   ctl memory search <uuid> <q>   Semantic search in user memory via MAGMA
   ctl memory import <uuid>       Import .md paddock into MAGMA
   ctl memory export <uuid> [dir] Export MAGMA memory view as .md
+  ctl memory export-ledger <uuid> Backfill the text ledger from the graph
+  ctl memory verify <uuid>       Check the ledger's hash chain
+  ctl memory reindex <uuid> [--dry-run]
+                                 Rebuild the graph from the text ledger
+  ctl memory prune-entities <uuid> [--dry-run]
+                                 Delete orphan entity nodes
   ctl status                     Show daemon status (daemon must be running)
   ctl breaker reset <host>       Close the circuit breaker for one host now
   tui                            Open live TUI dashboard (daemon must be running)

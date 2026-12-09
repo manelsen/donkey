@@ -17,6 +17,10 @@ proc runTests*() =
       check ConfigFileName in help
       for command in ["setup", "start", "ctl status", "ctl breaker reset <host>",
                       "ctl user list", "ctl memory import <uuid>",
+                      "ctl memory export-ledger <uuid>",
+                      "ctl memory verify <uuid>",
+                      "ctl memory reindex <uuid> [--dry-run]",
+                      "ctl memory prune-entities <uuid> [--dry-run]",
                       "service install", "doctor"]:
         check command in help
 
