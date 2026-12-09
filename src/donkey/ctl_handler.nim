@@ -1099,7 +1099,6 @@ proc dispatchCtl*(cfg: DonkeyConfig;
     if args[1] == "memory" and args[2] == "export" and args.len >= 4:
       let outDir = if args.len >= 5: args[4] else: ""
       ctlMemoryExport(makeMagmaMemory(), args[3], outDir); return 0
-  else:
     if args[1] == "memory" and args[2] == "export-ledger" and args.len >= 4:
       let uid = UserId(args[3])
       let mem = makeMagmaMemory()
@@ -1120,6 +1119,7 @@ proc dispatchCtl*(cfg: DonkeyConfig;
         return 1
       echo "Ledger OK: " & $verified.get() & " record(s) in " & ledger
       return 0
+  else:
     if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export", "export-ledger", "verify"]:
       echo "This build disabled MAGMA support; rebuild with -d:withPostgres or -d:withSqlite"
       return 1
