@@ -1119,6 +1119,18 @@ proc dispatchCtl*(cfg: DonkeyConfig;
         return 1
       echo "Ledger OK: " & $verified.get() & " record(s) in " & ledger
       return 0
+    if args[1] == "memory" and args[2] == "prune-entities" and args.len >= 4:
+      let uid = UserId(args[3])
+      let dryRun = "--dry-run" in args
+      let pruned = makeMagmaMemory().pruneEntities(uid, dryRun)
+      if pruned.isErr:
+        echo "prune error: " & pruned.error
+        return 1
+      if dryRun:
+        echo "Would delete " & $pruned.get() & " entity node(s) (dry run)"
+      else:
+        echo "Deleted " & $pruned.get() & " entity node(s)"
+      return 0
     if args[1] == "memory" and args[2] == "reindex" and args.len >= 4:
       let uid = UserId(args[3])
       let dryRun = "--dry-run" in args
@@ -1134,7 +1146,7 @@ proc dispatchCtl*(cfg: DonkeyConfig;
              " node(s) deleted, " & $r.written & " written"
       return 0
   else:
-    if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export", "export-ledger", "verify", "reindex"]:
+    if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export", "export-ledger", "verify", "reindex", "prune-entities"]:
       echo "This build disabled MAGMA support; rebuild with -d:withPostgres or -d:withSqlite"
       return 1
 

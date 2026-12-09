@@ -70,3 +70,19 @@ proc reindexFromLedger*(graph: MultigraphStorePort; embedFn: EmbedFn;
     prevId = nodeId
     inc report.written
   ok(report)
+
+
+proc pruneEntities*(graph: MultigraphStorePort; userId: string;
+                    dryRun = false): Result[int, string] =
+  ## Apaga os nós de entidade do usuário. Nada no código atual os cria (a
+  ## extração por padrões de frase saiu) nem os lê: o recall e o contexto
+  ## filtram `memory`. São fósseis do índice antigo, e ficam órfãos depois de
+  ## um reindex, porque as arestas que os ligavam morreram com os ids velhos.
+  let nodes = ? graph.listNodesLimited(userId, "entity", 100_000, 1)
+  if dryRun:
+    return ok(nodes.len)
+  var deleted = 0
+  for node in nodes:
+    if graph.deleteNode(node.id):
+      inc deleted
+  ok(deleted)
