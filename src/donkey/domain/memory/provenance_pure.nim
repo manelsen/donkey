@@ -28,6 +28,15 @@ type
 func turnOrigin*(sessionId: string): MemoryOrigin =
   MemoryOrigin(source: msTurn, sessionId: sessionId)
 
+func originLabel*(origin: MemoryOrigin): string =
+  ## A origem numa palavra, como ela vai ao registro de texto:
+  ## `turn:<sessão>`, `ingest`, `unknown`… Vazia p'ra origem desconhecida.
+  if origin.source == msUnknown:
+    return ""
+  result = $origin.source
+  if origin.sessionId.len > 0:
+    result.add ":" & origin.sessionId
+
 func parseMemorySource*(raw: string): MemorySource =
   for candidate in MemorySource:
     if candidate != msUnknown and $candidate == raw:

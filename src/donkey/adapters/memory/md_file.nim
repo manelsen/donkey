@@ -12,6 +12,8 @@ import ../../core/pipeops
 import ../../config/environment
 import ../../ports/memory
 import ../filesystem/paths
+import ../filesystem/fs_adapter
+import ./memory_ledger
 import ../../domain/memory/episode_pure
 import ../../domain/memory/session_search_pure
 import ../../domain/memory/provenance_pure
@@ -635,6 +637,15 @@ proc appendMemory*(a: MdFileAdapter; userId: UserId; text: string;
   ## Without MAGMA, MEMORY.md is the store and has no place for the origin.
   try:
     a.ensurePaddock(userId)
+    ## O texto é a fonte (RFC 0003, Etapa 1): o registro entra no store
+    ## append-only ANTES do grafo. Se o grafo falhar, o registro fica e a
+    ## reindexação o encontra; o contrário perderia a memória. Enquanto o
+    ## grafo ainda for fonte (Etapa 1 transitória), a falha do registro não
+    ## falha o append: trocar uma perda por outra não ajuda. A Etapa 2 fecha
+    ## a ordem — sem registro no texto, sem memória.
+    discard appendMemoryRecord(newFsAdapter(),
+                               ledgerPath(a.paddockDir(userId)),
+                               epochMs(), origin.originLabel(), text)
     let (access, magma) = a.openGraph(userId)
     case access
     of gaUnavailable:
