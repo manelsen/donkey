@@ -655,6 +655,20 @@ proc reindexFromLedger*(a: MdFileAdapter; userId: UserId; fs: FsRuntimePort;
     else:
       err("no memory graph backend in this build")
 
+proc pruneEntities*(a: MdFileAdapter; userId: UserId; dryRun = false): Result[int, string] =
+  ## Limpeza dos nós de entidade órfãos (ver `memory_reindex.pruneEntities`).
+  let (access, magma) = a.openGraph(userId)
+  case access
+  of gaUnavailable:
+    return err(GraphUnavailableError)
+  of gaNone:
+    return ok(0)
+  of gaReady:
+    when defined(withPostgres) or defined(withSqlite):
+      pruneEntities(magma.graph, $userId, dryRun)
+    else:
+      ok(0)
+
 proc appendMemory*(a: MdFileAdapter; userId: UserId; text: string;
                    origin = MemoryOrigin()): Result[void, string] =
   ## Appends one memory.

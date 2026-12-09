@@ -11,6 +11,7 @@ when defined(withSqlite):
   import donkey/adapters/memory/magma_memory_adapter
   import donkey/adapters/memory/memory_ledger
   import donkey/adapters/memory/memory_reindex
+  import donkey/ports/multigraph_store
 
   proc fakeEmbedFn(text: string): seq[float32] {.gcsafe.} =
     result = @[1.0'f32, 0.0'f32, 0.0'f32, 0.0'f32]
@@ -82,6 +83,21 @@ when defined(withSqlite):
       check dry.get().records == 3
       check dry.get().written == 0
       check a.graph.listNodesLimited($uid, "memory", 10, 1024).get().len == 0
+
+    test "poda os nós de entidade sem tocar nas memórias":
+      seedLedger()
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-prune")
+      discard reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs)
+      for i in 0 ..< 2:
+        check a.graph.insertNode(MagmaNode(id: "ent:" & $i, userId: $uid,
+                                           nodeType: "entity", content: "x"))
+      check a.graph.listNodesLimited($uid, "entity", 10, 1).get().len == 2
+      check pruneEntities(a.graph, $uid, dryRun = true).get() == 2
+      check a.graph.listNodesLimited($uid, "entity", 10, 1).get().len == 2
+      check pruneEntities(a.graph, $uid).get() == 2
+      check a.graph.listNodesLimited($uid, "entity", 10, 1).get().len == 0
+      check a.graph.listNodesLimited($uid, "memory", 10, 1).get().len == 3
 
     test "ledger ilegível não toca no grafo":
       let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)

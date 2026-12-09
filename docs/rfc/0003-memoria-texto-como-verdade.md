@@ -209,6 +209,29 @@ Três garantias no código:
 O custo é conhecido: cada memória é re-embeddada. Com 103 memórias, é uma
 chamada de embedding por registro, e é por isso que existe o `--dry-run`.
 
+## 5.4 O que o reindex não reproduz (09/12/2026)
+
+O reindex em produção (103 memórias) deixou um limite visível: as arestas
+caíram de **5362 para 102**, e as 102 são todas `TEMPORAL` entre memórias
+consecutivas. O motivo não é bug — é escopo:
+
+- os 5362 elos antigos eram `MENTIONS`/`ABOUT`/`CAUSAL` para **2202 nós de
+  entidade**, produzidos por extração de padrões de frase em inglês, que o
+  código **não escreve mais** (há teste com esse nome na suíte do MAGMA);
+- o ledger guarda texto, origem e sequência. Entidade e relação **não são
+  deriváveis** dele por regra determinística — e a RFC pede que o índice seja
+  reconstruível do texto, não que ele reproduza heurística que já saiu.
+
+Consequência assumida: o recall que sobra é **semântico + temporal**, que é
+o que a escrita atual produz. Se a extração de entidades voltar, ela entra
+como **etapa explícita** do índice (com o resultado persistido no registro ou
+recomputável de forma determinística), nunca como efeito colateral da
+escrita — senão o reindex volta a apagar trabalho a cada execução.
+
+Os 2202 nós de entidade ficaram órfãos (nada os lê; recall e contexto filtram
+`memory`). `ctl memory prune-entities <uuid> [--dry-run]` os remove; o teste
+garante que as memórias ficam intactas.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo
