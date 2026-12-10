@@ -232,6 +232,21 @@ Os 2202 nós de entidade ficaram órfãos (nada os lê; recall e contexto filtra
 `memory`). `ctl memory prune-entities <uuid> [--dry-run]` os remove; o teste
 garante que as memórias ficam intactas.
 
+## 5.5 Autoridade invertida (09/12/2026) — Etapa 2 fechada
+
+Com o reindex rodando em produção, a última peça da Etapa 2 caiu: a ordem no
+`appendMemory` deixou de ser transitória.
+
+| Falha | Antes | Agora |
+|---|---|---|
+| registro no texto | não falhava o append | **falha a memória** (sem registro, sem memória) |
+| escrita no grafo | falhava o append | **não perde nada**: o texto tem o registro, e `reindex` reconstrói |
+
+Consequência assumida: com o grafo indisponível a memória fica no texto e
+**não aparece no contexto até um `ctl memory reindex`**. É o preço de ter uma
+fonte só — e é o que o par `verify`/`reindex` existe p'ra cobrir. O caminho
+sem grafo configurado (`gaNone`) continua com o `MEMORY.md` como store.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo

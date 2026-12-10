@@ -77,5 +77,28 @@ proc runTests*() =
       let content = readFile(ledger)
       check content.contains("turn:s9")
 
+  suite "autoridade do texto (RFC 0003, E2 fechada)":
+    test "grafo indisponível não perde a memória: ela fica no texto":
+      removeDir(root)
+      ## O caminho do SQLite aponta p'ra um diretório: abrir falha e o grafo
+      ## fica indisponível, como numa VPS sem o arquivo ou com ele corrompido.
+      let memory = MdFileAdapter(paddocksDir: root / "paddock", magmaSqlitePath: root)
+      let uid = UserId("u-autoridade")
+      check memory.appendMemory(uid, "memoria sem grafo", turnOrigin("s7")).isOk
+      let ledger = ledgerPath(memory.paddockDir(uid))
+      check verifyMemoryChain(newFsAdapter(), ledger).get() == 1
+      check readFile(ledger).contains("turn:s7")
+      ## o índice não a tem — reindexar traz
+      check memory.loadContext(uid).memoryMd == ""
+
+    test "texto indisponível falha o append: sem registro, sem memória":
+      removeDir(root)
+      let memory = MdFileAdapter(paddocksDir: root / "paddock2")
+      let uid = UserId("u-sem-texto")
+      ## um arquivo onde o store espera um diretório: o registro não cabe
+      createDir(memory.paddockDir(uid))
+      writeFile(memory.paddockDir(uid) / "memory", "nao sou diretorio")
+      check memory.appendMemory(uid, "nao deve entrar").isErr
+
 when isMainModule:
   runTests()
