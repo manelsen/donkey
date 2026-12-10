@@ -8,6 +8,8 @@ when defined(withSqlite):
   import donkey/adapters/channel/common_runtime
   import donkey/app/preference_commands
   import donkey/adapters/memory/md_file
+  import donkey/adapters/memory/memory_ledger
+  import donkey/adapters/filesystem/fs_adapter
   import donkey/adapters/memory/magma_memory_adapter
   import donkey/adapters/memory/multigraph_runtime
   import donkey/domain/memory/episode_pure
@@ -190,8 +192,10 @@ when defined(withSqlite):
       check a.memoryNodes(uid).mapIt(it.content.strip) == @["nota antiga", "nota nova"]
       check readFile(a.memoryMdPath(uid)) == "nota antiga\n\nnota nova\n"
 
-    test "a configured graph that cannot be opened fails the write and exports nothing":
-      ## The database path sits under a regular file, so it cannot be created.
+    test "a configured graph that cannot be opened keeps the memory in the text":
+      ## RFC 0003: o texto é a fonte. Grafo que não abre não perde a memória —
+      ## o registro fica e o reindex reconstrói o índice depois. O que não
+      ## acontece é exportação: não há grafo de onde exportar.
       writeFile(root / "blocker", "x")
       let a = MdFileAdapter(
         paddocksDir: root / "paddocks",
@@ -199,12 +203,17 @@ when defined(withSqlite):
       )
       check a.newMagmaAdapter() == nil
       let res = a.appendMemory(uid, "- gosta de Nim\n")
-      check res.isErr
+      check res.isOk
       check not fileExists(a.memoryMdPath(uid)) or
             readFile(a.memoryMdPath(uid)) == ""
       let port = a.toRuntimePort()
-      check port.appendMemory(uid, "outra").isErr
-      check port.appendMemoryFrom(uid, "outra", turnOrigin("s1")).isErr
+      check port.appendMemory(uid, "outra").isOk
+      check port.appendMemoryFrom(uid, "outra", turnOrigin("s1")).isOk
+      ## e o texto tem os três registros, encadeados
+      let ledger = ledgerPath(a.paddockDir(uid))
+      check verifyMemoryChain(newFsAdapter(), ledger).get() == 3
+      ## o índice não os tem: o contexto vem vazio
+      check a.loadContext(uid).memoryMd == ""
 
     test "a graph that cannot be opened is not replaced by the files on read":
       let good = newAdapter()
