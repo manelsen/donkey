@@ -673,33 +673,24 @@ proc appendMemory*(a: MdFileAdapter; userId: UserId; text: string;
                    origin = MemoryOrigin()): Result[void, string] =
   ## Appends one memory.
   ##
-  ## With MAGMA it goes to the graph, with its origin. The result is the
-  ## graph's: once the graph has the entry the append succeeded, and adding
-  ## it to MEMORY.md is a refresh of the export that cannot fail the append.
-  ## Reporting an error there would invite a retry, and a retry would store
-  ## the same memory twice. A graph that is configured but unavailable fails
-  ## the append and writes no file: a memory confirmed only in the export
-  ## would be lost, since the export is not read back.
+  ## O texto é a fonte (RFC 0003, Etapa 2 fechada): o registro entra no ledger
+  ## append-only **primeiro**, e se ele não couber a memória não existe. O
+  ## grafo é índice: a falha dele não perde a memória — o registro fica, e
+  ## `donkey ctl memory reindex` reconstrói o índice a partir dele.
   ##
-  ## Without MAGMA, MEMORY.md is the store and has no place for the origin.
+  ## Sem grafo configurado, o MEMORY.md continua sendo o store, como antes.
   try:
     a.ensurePaddock(userId)
-    ## O texto é a fonte (RFC 0003, Etapa 1): o registro entra no store
-    ## append-only ANTES do grafo. Se o grafo falhar, o registro fica e a
-    ## reindexação o encontra; o contrário perderia a memória. Enquanto o
-    ## grafo ainda for fonte (Etapa 1 transitória), a falha do registro não
-    ## falha o append: trocar uma perda por outra não ajuda. A Etapa 2 fecha
-    ## a ordem — sem registro no texto, sem memória.
-    discard appendMemoryRecord(newFsAdapter(),
-                               ledgerPath(a.paddockDir(userId)),
-                               epochMs(), origin.originLabel(), text)
+    discard ? appendMemoryRecord(newFsAdapter(),
+                                 ledgerPath(a.paddockDir(userId)),
+                                 epochMs(), origin.originLabel(), text)
     let (access, magma) = a.openGraph(userId)
     case access
     of gaUnavailable:
-      return err(GraphUnavailableError)
+      return ok()
     of gaReady:
       when defined(withPostgres) or defined(withSqlite):
-        ? magma.appendMemory(userId, text, origin)
+        discard magma.appendMemory(userId, text, origin)
       a.tryAppendExport(userId, text)
     of gaNone:
       a.appendToMemoryFile(userId, text)
