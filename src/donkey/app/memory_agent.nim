@@ -63,6 +63,11 @@ proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
             keptHits = kept.len
             span = scoreRange(hits)
             recalled = renderRecall(kept)
+            if memory.noteRecall != nil and kept.len > 0:
+              var ids: seq[string] = @[]
+              for h in kept:
+                ids.add h.id
+              memory.noteRecall(userId, ids)
           let ctx = loadProfileOrContext(memory, userId)
           let memSection =
             if needsMemoryDump(recallAttempted, keptHits): ctx.memoryMd

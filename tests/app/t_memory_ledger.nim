@@ -4,13 +4,14 @@
 ## texto passa a ser uma fonte auditável, e o grafo pode ser reconstruído
 ## a partir dele (Etapa 2).
 
-import std/[os, sequtils, strutils, unittest]
+import std/[os, sequtils, strutils, tables, unittest]
 import donkey/core/pipeops
 import donkey/core/types
 import donkey/adapters/filesystem/fs_adapter
 import donkey/adapters/memory/md_file
 import donkey/adapters/memory/memory_ledger
 import donkey/domain/memory/provenance_pure
+import donkey/domain/memory/recall_access_pure
 
 proc runTests*() =
   let fs = newFsAdapter()
@@ -99,6 +100,51 @@ proc runTests*() =
       createDir(memory.paddockDir(uid))
       writeFile(memory.paddockDir(uid) / "memory", "nao sou diretorio")
       check memory.appendMemory(uid, "nao deve entrar").isErr
+
+  suite "dedupe (RFC 0003, E4.1)":
+    test "texto idêntico não entra duas vezes":
+      removeDir(root)
+      let first = appendMemoryRecordOnce(fs, path, 1000, "turn:s1", "gosta de Nim")
+      check first.get() == true
+      let again = appendMemoryRecordOnce(fs, path, 2000, "turn:s2", "gosta de Nim")
+      check again.get() == false
+      check verifyMemoryChain(fs, path).get() == 1
+
+    test "texto diferente entra, mesmo parecido":
+      removeDir(root)
+      discard appendMemoryRecordOnce(fs, path, 1000, "turn:s1", "gosta de Nim")
+      check appendMemoryRecordOnce(fs, path, 2000, "turn:s1", "gosta de Nim ").get() == false
+      check appendMemoryRecordOnce(fs, path, 3000, "turn:s1", "gosta de NIM").get() == true
+      check verifyMemoryChain(fs, path).get() == 2
+
+    test "appendMemory pelo adaptador também deduplica":
+      removeDir(root)
+      let memory = MdFileAdapter(paddocksDir: root)
+      let uid = UserId("u-dedupe")
+      check memory.appendMemory(uid, "mora em BH").isOk
+      check memory.appendMemory(uid, "mora em BH").isOk   ## ok, mas não grava
+      check verifyMemoryChain(fs, ledgerPath(memory.paddockDir(uid))).get() == 1
+
+  suite "contadores de recall (RFC 0003, E4.2)":
+    test "noteRecall soma hits e guarda o último, uma escrita por turno":
+      removeDir(root)
+      let memory = MdFileAdapter(paddocksDir: root)
+      let uid = UserId("u-access")
+      memory.noteRecall(uid, @["mem:u:1", "mem:u:2"])
+      memory.noteRecall(uid, @["mem:u:1"])
+      let access = memory.loadAccess(uid)
+      check access["mem:u:1"].hits == 2
+      check access["mem:u:2"].hits == 1
+      check access["mem:u:1"].lastHitMs > 0
+      check neverAccessed(access, "mem:u:9")
+      ## é dado do paddock, no mesmo diretório do ledger
+      check fileExists(root / "u-access" / MemoryLedgerDirName / "access.json")
+
+    test "lista vazia não cria arquivo":
+      removeDir(root)
+      let memory = MdFileAdapter(paddocksDir: root)
+      memory.noteRecall(UserId("u-vazio"), @[])
+      check not fileExists(root / "u-vazio" / MemoryLedgerDirName / "access.json")
 
 when isMainModule:
   runTests()

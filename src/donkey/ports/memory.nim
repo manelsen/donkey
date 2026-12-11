@@ -92,6 +92,9 @@ type
       ## False when the profile cannot be read.
     loadContext*:     proc(userId: UserId): UserContext {.gcsafe, raises: [].}
       ## An empty context for the user when nothing can be read.
+    noteRecall*:     proc(userId: UserId; ids: seq[string]) {.gcsafe, raises: [].}
+      ## Conta as memórias que entraram no prompt por recall (RFC 0003,
+      ## E4.2). Dado derivado: perder é aceitável. Nil = backend não conta.
     loadProfile*:    proc(userId: UserId): UserContext {.gcsafe, raises: [].}
       ## Perfil e preferências, com `memoryMd` vazio: o que o turno precisa
       ## quando a recall já trouxe a memória. Nil = backend que não separa;

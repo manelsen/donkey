@@ -6,7 +6,7 @@
 ## All I/O is synchronous (proc). The domain layer (func) uses the pure
 ## UserContext value; this adapter is the side-effectful shell.
 
-import std/[algorithm, json, os, strutils, times]
+import std/[algorithm, json, os, strutils, tables, times]
 import ../../core/types
 import ../../core/pipeops
 import ../../config/environment
@@ -18,6 +18,7 @@ import ./memory_reindex
 import ../../domain/memory/episode_pure
 import ../../domain/memory/session_search_pure
 import ../../domain/memory/provenance_pure
+import ../../domain/memory/recall_access_pure
 import ../../domain/memory/transcript_pure
 import ../../domain/message
 import ../../domain/personality
@@ -70,6 +71,7 @@ const
   SessionTranscriptAlignBytes* = 2 * 1024 * 1024
 
 proc hasProfile*(a: MdFileAdapter; userId: UserId): bool {.gcsafe.}
+proc noteRecall*(a: MdFileAdapter; userId: UserId; ids: seq[string]) {.gcsafe.}
 proc loadProfile*(a: MdFileAdapter; userId: UserId): UserContext {.gcsafe.}
 proc loadContext*(a: MdFileAdapter; userId: UserId): UserContext {.gcsafe.}
 proc saveUserMd*(a: MdFileAdapter; userId: UserId;
@@ -335,6 +337,10 @@ proc toRuntimePort*(a: MdFileAdapter): MemoryRuntimePort =
     hasProfile:       proc(userId: UserId): bool {.gcsafe, raises: [].} =
                         try: a.hasProfile(userId)
                         except Exception: false,  ## effect boundary: callee raises are unannotated
+    noteRecall:       proc(userId: UserId; ids: seq[string])
+                        {.gcsafe, raises: [].} =
+                        try: a.noteRecall(userId, ids)
+                        except Exception: discard,  ## effect boundary: callee raises are unannotated
     loadProfile:      proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
                         try: loadProfile(a, userId)
                         except Exception: UserContext(userId: userId),  ## effect boundary: callee raises are unannotated
@@ -623,6 +629,41 @@ proc tryAppendExport(a: MdFileAdapter; userId: UserId; text: string) {.raises: [
   except CatchableError:
     discard
 
+func accessPath*(a: MdFileAdapter; userId: UserId): string =
+  a.paddockDir(userId) / MemoryLedgerDirName / "access.json"
+
+proc loadAccess*(a: MdFileAdapter; userId: UserId): Table[string, AccessEntry] =
+  ## Os contadores de recall do usuário; vazio quando o arquivo não existe ou
+  ## está ilegível — é dado derivado, não fonte.
+  let path = a.accessPath(userId)
+  if not fileExists(path):
+    return
+  try:
+    let j = parseJson(readFile(path))
+    for id, v in j.getOrDefault("entries"):
+      result[id] = AccessEntry(hits: v{"hits"}.getInt,
+                               lastHitMs: v{"last_ms"}.getBiggestInt)
+  except CatchableError:
+    discard
+
+proc noteRecall*(a: MdFileAdapter; userId: UserId; ids: seq[string]) =
+  ## Reescreve `memory/access.json` com os hits deste turno somados. Uma
+  ## escrita por turno, não uma por hit.
+  if ids.len == 0:
+    return
+  var entries = a.loadAccess(userId)
+  bumpAccess(entries, ids, epochMs())
+  var e = newJObject()
+  for id, entry in entries:
+    e[id] = %* {"hits": entry.hits, "last_ms": entry.lastHitMs}
+  let doc = %*{"v": 1, "entries": e}
+  try:
+    let dir = a.paddockDir(userId) / MemoryLedgerDirName
+    createDir(dir)
+    writeFile(a.accessPath(userId), $doc)
+  except CatchableError:
+    discard
+
 proc exportMemoriesToLedger*(a: MdFileAdapter; userId: UserId;
                             fs: FsRuntimePort): Result[int, string] =
   ## Backfill do índice para o texto (RFC 0003, E1→E2). Sem grafo não há o
@@ -681,9 +722,11 @@ proc appendMemory*(a: MdFileAdapter; userId: UserId; text: string;
   ## Sem grafo configurado, o MEMORY.md continua sendo o store, como antes.
   try:
     a.ensurePaddock(userId)
-    discard ? appendMemoryRecord(newFsAdapter(),
-                                 ledgerPath(a.paddockDir(userId)),
-                                 epochMs(), origin.originLabel(), text)
+    ## Dedupe: o mesmo texto não vira dois registros (RFC 0003, E4.1). O
+    ## retorno diz se gravou; os dois casos são sucesso.
+    discard ? appendMemoryRecordOnce(newFsAdapter(),
+                                     ledgerPath(a.paddockDir(userId)),
+                                     epochMs(), origin.originLabel(), text)
     let (access, magma) = a.openGraph(userId)
     case access
     of gaUnavailable:
