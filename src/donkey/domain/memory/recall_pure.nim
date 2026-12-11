@@ -240,3 +240,37 @@ func passesAdaptiveCutoff*(score, topScore, minScoreRatio: float32;
   if minScoreRatio <= 0.0'f32 or topScore <= 0.0'f32:
     return true
   score >= topScore * minScoreRatio
+
+# ── Abstenção (RFC 0003, E3) ──────────────────────────────────────────────────
+
+type ScoreRange* = object
+  low*:  float32
+  high*: float32
+
+func filterByScore*(hits: seq[MemoryHit]; minScore: float32): seq[MemoryHit] =
+  ## Os hits que passam do limiar, na ordem recebida. `minScore <= 0` não
+  ## filtra nada: o limiar é opt-in, e escolhê-lo é decisão de dado.
+  if minScore <= 0.0'f32:
+    return hits
+  for h in hits:
+    if h.score >= minScore:
+      result.add h
+
+func scoreRange*(hits: seq[MemoryHit]): ScoreRange =
+  ## A faixa de scores do turno, p'ra o log: é dela que sai o limiar, sem
+  ## chute.
+  if hits.len == 0:
+    return ScoreRange()
+  result = ScoreRange(low: 1.0'f32, high: 0.0'f32)
+  for h in hits:
+    if h.score < result.low: result.low = h.score
+    if h.score > result.high: result.high = h.score
+
+func outcomesWithAbstention*(attempted: bool; rawHits, keptHits: int): string =
+  ## `abstain` quando a busca trouxe hits e **nenhum** passou do limiar: o
+  ## modelo fica sem memória em vez de receber o vizinho mais próximo de uma
+  ## pergunta que não tem resposta guardada.
+  if not attempted: "skip"
+  elif rawHits == 0: "empty"
+  elif keptHits == 0: "abstain"
+  else: "hit"
