@@ -119,6 +119,39 @@ when defined(withSqlite):
       check legacy == 1
       check tagged == 2
 
+    test "embeddings em lote: uma chamada por bloco, ordem preservada":
+      ## 104 memórias custavam 104 chamadas (11m27s em produção). Em lote de
+      ## 64 são duas — o custo passa a ser proporcional ao número de blocos.
+      seedLedger()
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-batch")
+      type Counter = ref object
+        calls: int
+        sizes: seq[int]
+      let c = Counter()
+      let batch = proc(texts: seq[string]): seq[seq[float32]] {.gcsafe.} =
+        {.cast(gcsafe).}:
+          inc c.calls
+          c.sizes.add texts.len
+        for t in texts:
+          result.add @[float32(t.len), 0.0'f32, 0.0'f32, 0.0'f32]
+      discard reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs,
+                                embedBatch = batch, batchSize = 2)
+      check c.calls == 2                 ## 3 registros em blocos de 2
+      check c.sizes == @[2, 1]
+
+    test "lote que falha cai p'ra uma chamada por texto":
+      seedLedger()
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-batch-fail")
+      ## devolve menos vetores que textos: o reindex não pode gravar lixo
+      let broken = proc(texts: seq[string]): seq[seq[float32]] {.gcsafe.} = @[]
+      let r = reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs,
+                                embedBatch = broken, batchSize = 8)
+      check r.isOk
+      check r.get().written == 3
+      check a.graph.listNodesLimited($uid, "memory", 10, 1024).get().len == 3
+
     test "ledger ilegível não toca no grafo":
       let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
       writeFile(ledger, "{quebrado\n")

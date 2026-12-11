@@ -306,6 +306,21 @@ O que **não** entra, e continua fora: reescrita recursiva de memória por LLM
 (KEEPER, 2610.41482), apagar do ledger, e julgar relevância no caminho de
 escrita.
 
+## 5.9 Embeddings em bloco no reindex (11/12/2026)
+
+O reindex de 104 memórias levou **11m27s** (era 2m27s dois dias antes, mesmo
+volume): uma chamada de embedding por memória, e a latência do provider manda.
+Agora vai em blocos de 64 — duas chamadas p'ra 104 registros.
+
+- `EmbedBatchFn` opcional no port de embedding; `embedBatch` no adaptador
+  OpenRouter (`input` como array, resposta lida pelo `index`).
+- `reindexFromLedger(..., embedBatch, batchSize = 64)`: um bloco que volte com
+  menos vetores que textos **cai p'ra uma chamada por texto** — nunca se grava
+  vetor trocado. Ordem preservada; I1 continua valendo.
+
+Um detalhe que custou tempo: `pairs` de `JsonNode` só itera objeto (asserta
+`JObject`) — o array de `data` tem que ser lido por índice.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo

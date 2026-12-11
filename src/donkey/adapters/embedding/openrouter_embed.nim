@@ -58,6 +58,45 @@ proc embed*(a: OpenRouterEmbeddingAdapter; text: string): seq[float32] {.gcsafe.
     a.log.warn("embedding.parse: failed to parse embedding response reason=" & errMsg)
     return @[]
 
+proc embedBatch*(a: OpenRouterEmbeddingAdapter; texts: seq[string]): seq[seq[float32]] {.gcsafe.} =
+  ## Um vetor por texto, na ordem da entrada. Lista vazia quando o lote falha:
+  ## o chamador cai p'ra `embed` texto a texto.
+  if texts.len == 0:
+    return
+  var input = newJArray()
+  for t in texts:
+    input.add(%t)
+  let body = $ %*{"model": a.model, "input": input}
+  let headers = @[
+    ("Authorization",  "Bearer " & a.apiKey),
+    ("Content-Type",   "application/json"),
+    ("HTTP-Referer",   OpenRouterRefererUrl),
+    ("X-Title",        AppName),
+  ]
+  let resp = a.http.post(OpenRouterEmbedUrl, body, headers)
+  if resp.isErr: return @[]
+  try:
+    let j = parseJson(resp.value.body)
+    let data = j["data"]
+    if data.kind != JArray or data.len != texts.len: return @[]
+    result = newSeq[seq[float32]](texts.len)
+    ## `pairs` de JsonNode só itera objeto; o array vai por índice.
+    for i in 0 ..< data.len:
+      let entry = data[i]
+      let at = entry["index"].getInt(i)     ## a API devolve o índice
+      if at < 0 or at >= texts.len: return @[]
+      let vec = entry["embedding"]
+      if vec.kind != JArray: return @[]
+      var buf = newSeq[float32](vec.len)
+      for k in 0 ..< vec.len:
+        buf[k] = vec[k].getFloat(0.0).float32
+      result[at] = buf
+    return result
+  except CatchableError:
+    a.log.warn("embedding.batch: failed to parse response reason=" &
+               getCurrentExceptionMsg())
+    return @[]
+
 # ── On a worker thread ───────────────────────────────────────────────────────
 #
 # The embedding call blocks its caller until the HTTP deadline. The daemon

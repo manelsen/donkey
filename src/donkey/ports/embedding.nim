@@ -7,6 +7,9 @@ import ../core/pipeops
 
 type
   EmbedFn* = proc(text: string): seq[float32] {.gcsafe.}
+  ## Um vetor por texto, na mesma ordem. Lista menor que a entrada (ou vazia)
+  ## significa falha do lote: quem chama cai p'ra uma chamada por texto.
+  EmbedBatchFn* = proc(texts: seq[string]): seq[seq[float32]] {.gcsafe.}
   ## Closure form — same pattern as CompleteFn. Embeddings never fail
   ## in the interface (caller receives empty slice on error).
 

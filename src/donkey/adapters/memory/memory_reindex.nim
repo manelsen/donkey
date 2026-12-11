@@ -41,7 +41,8 @@ proc readLedger(fs: FsRuntimePort; path: string): Result[seq[MemoryRecord], stri
 
 proc reindexFromLedger*(graph: MultigraphStorePort; embedFn: EmbedFn;
                         userId: string; path: string; fs: FsRuntimePort;
-                        dryRun = false): Result[ReindexReport, string] =
+                        dryRun = false; embedBatch: EmbedBatchFn = nil;
+                        batchSize = 64): Result[ReindexReport, string] =
   ## Lê o ledger **inteiro** antes de tocar no grafo: um registro ilegível
   ## falha a reindexação com o índice intacto, em vez de deixar metade dele.
   let records = ? readLedger(fs, path)
@@ -52,15 +53,36 @@ proc reindexFromLedger*(graph: MultigraphStorePort; embedFn: EmbedFn;
   for node in existing:
     if graph.deleteNode(node.id):
       inc report.deleted
+  ## Embeddings em bloco: 104 memórias custavam 104 chamadas (11m27s em
+  ## produção). O lote é por tamanho fixo, e cada bloco que volte com menos
+  ## vetores que textos cai p'ra uma chamada por texto — nunca se grava vetor
+  ## trocado.
+  var vectors: seq[seq[float32]] = @[]
+  if embedBatch != nil and batchSize > 0:
+    var i = 0
+    while i < records.len:
+      let chunk = records[i ..< min(i + batchSize, records.len)]
+      var texts: seq[string] = @[]
+      for rec in chunk:
+        texts.add rec.text
+      let got = embedBatch(texts)
+      if got.len == texts.len:
+        for v in got: vectors.add v
+      else:
+        for t in texts: vectors.add embedFn(t)
+      i += chunk.len
+  else:
+    for rec in records:
+      vectors.add embedFn(rec.text)
   var prevId = ""
-  for rec in records:
+  for idx, rec in records:
     let nodeId = memoryNodeId(userId, rec.seq)
     let node = MagmaNode(
       id: nodeId,
       userId: userId,
       nodeType: MemoryNodeType,
       content: rec.text,
-      embedding: embedFn(rec.text),
+      embedding: vectors[idx],
       timestamp: rec.tsMs div 1000,
       meta: originToMeta(
         if rec.origin.strip().len == 0: MemoryOrigin(source: msLegacy)
