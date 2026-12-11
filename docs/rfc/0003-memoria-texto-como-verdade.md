@@ -262,6 +262,28 @@ versão: o cutoff estava em milissegundos e `FsEntry.mtime` é em segundos, o
 que dava cutoff negativo e nenhum candidato. O teste pegou porque comparava
 arquivos que deveriam sair.
 
+## 5.7 Abstenção no recall (E3, 11/12/2026)
+
+`DONKEY_RECALL_MIN_SCORE` — limiar abaixo do qual um hit não é memória, é o
+vizinho mais próximo de uma pergunta que não tem resposta guardada. **Zero
+desliga**, e é o default: nenhum comportamento muda até alguém escolher o
+valor.
+
+O log de cada turno passou a trazer o que escolhe o limiar:
+
+```
+recall=hit     scores=0.41..0.93 kept=3 min=0.00
+recall=abstain scores=0.22..0.38 kept=0 min=0.50
+```
+
+`abstain` (hits existiam, nenhum passou) e `empty` (não havia hit) são
+distintos de propósito — o primeiro é o limiar trabalhando, o segundo é a
+memória não tendo o que responder. Nos dois casos cai o **dump orçado**, como
+a RFC previa.
+
+O custo é conhecido: um limiar alto troca ruído por silêncio. A faixa no log
+existe p'ra que a escolha seja feita com a distribuição na mão.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo

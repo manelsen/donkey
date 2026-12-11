@@ -26,7 +26,8 @@ func errorText(error: string): string =
 proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
                      outbox:    AsyncQueue[AgentMessage];
                      memory:    MemoryRuntimePort;
-                     searchFn:  SearchFn = nil): Future[void] {.async.} =
+                     searchFn:  SearchFn = nil;
+                     minScore:  float32 = 0.0'f32): Future[void] {.async.} =
   ## searchFn: when non-nil, uses semantic search over the user query (payload)
   ## to retrieve relevant memories instead of returning raw MEMORY.md.
   while true:
@@ -43,25 +44,38 @@ proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
         try:
           let userId = UserId(msg.userId)
           ## A memória entra no prompt pelo recall; o dump de todos os nós é
-          ## a reserva, lida só quando a recall não devolve nada. Antes ele
-          ## era montado em todo turno e descartado no hit.
+          ## a reserva — lida quando a recall volta vazia **ou** quando tudo
+          ## ficou abaixo do limiar de abstenção.
           let recallAttempted = searchFn != nil and msg.payload.len > 0
           var recalled = ""
+          var rawHits = 0
+          var keptHits = 0
+          var span = ScoreRange()
           if recallAttempted:
             ## Async: the question's embedding is computed on a worker
             ## thread, so recall does not stall the loop.
             ## Backtrail's route, when the message had one, sets recall's
             ## policy; otherwise recall decides by the words.
-            recalled = renderRecall(await searchFn(userId, msg.payload, 8,
-                                                   recallPolicyForRoute(msg.route)))
+            let hits = await searchFn(userId, msg.payload, 8,
+                                      recallPolicyForRoute(msg.route))
+            rawHits = hits.len
+            let kept = filterByScore(hits, minScore)
+            keptHits = kept.len
+            span = scoreRange(hits)
+            recalled = renderRecall(kept)
           let ctx = loadProfileOrContext(memory, userId)
           let memSection =
-            if needsMemoryDump(recallAttempted, recalled.len): ctx.memoryMd
+            if needsMemoryDump(recallAttempted, keptHits): ctx.memoryMd
             else: recalled
-          ## Um rótulo por turno: a taxa de `empty` é o número que diz se o
-          ## orçamento do dump custa alguma coisa.
-          newLogger("memory.agent").info(
-            "recall=" & recallOutcome(recallAttempted, recalled.len))
+          ## Um rótulo por turno. `empty` diz se o orçamento do dump custa
+          ## alguma coisa; `abstain` diz se o limiar cortou; a faixa de scores
+          ## é de onde o limiar sai, sem chute.
+          var line = "recall=" &
+            outcomesWithAbstention(recallAttempted, rawHits, keptHits)
+          if recallAttempted and rawHits > 0:
+            line.add " scores=" & $span.low & ".." & $span.high &
+                     " kept=" & $keptHits & " min=" & $minScore
+          newLogger("memory.agent").info(line)
           let parts = @[ctx.userMd, memSection, ctx.preferencesMd]
           let text = parts.join("\n")
           await outbox.put(newResultMsg(msg.id, text))

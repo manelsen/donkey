@@ -1094,7 +1094,16 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
   let memOut    = newAsyncQueue[AgentMessage]()
   let toolOut   = newAsyncQueue[AgentMessage]()
 
-  let memAgentFut = runMemoryAgent(memInbox, memOut, memory, searchFn)
+  ## Limiar de abstenção do recall (RFC 0003, E3). Zero desliga: o default
+  ## não muda comportamento nenhum, e o valor sai da faixa de scores do log.
+  let recallMinScore =
+    block:
+      var v = 0.0'f32
+      try: v = parseFloat(env.get("DONKEY_RECALL_MIN_SCORE"))
+      except ValueError: v = 0.0'f32
+      v
+  let memAgentFut = runMemoryAgent(memInbox, memOut, memory, searchFn,
+                                   minScore = recallMinScore)
   let toolAgentFut = runToolAgent(toolInbox, toolOut, clients)
   sandboxLogLevel(fs, sandboxMode, sandboxImage, sandboxRuntimeCmd, log)
   if paddockDir.len > 0:
