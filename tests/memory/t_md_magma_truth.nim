@@ -208,7 +208,8 @@ when defined(withSqlite):
             readFile(a.memoryMdPath(uid)) == ""
       let port = a.toRuntimePort()
       check port.appendMemory(uid, "outra").isOk
-      check port.appendMemoryFrom(uid, "outra", turnOrigin("s1")).isOk
+      ## texto distinto: o mesmo seria deduplicado (E4.1)
+      check port.appendMemoryFrom(uid, "outra com origem", turnOrigin("s1")).isOk
       ## e o texto tem os três registros, encadeados
       let ledger = ledgerPath(a.paddockDir(uid))
       check verifyMemoryChain(newFsAdapter(), ledger).get() == 3

@@ -70,6 +70,29 @@ proc appendMemoryRecord*(fs: FsRuntimePort; path: string; tsMs: int64;
   ? fs.appendFile(path, encodeMemoryRecord(rec) & "\n")
   ok(rec)
 
+proc appendMemoryRecordOnce*(fs: FsRuntimePort; path: string; tsMs: int64;
+                             origin, text: string): Result[bool, string] =
+  ## Anexa o registro, a menos que o **texto exato** já esteja no store.
+  ##
+  ## Dedupe determinístico, sem LLM e sem julgar relevância: o mesmo fato dito
+  ## duas vezes não paga dois registros. A comparação é pelo SHA-256 do texto
+  ## **aparado**: espaço nas pontas é ruído de formatação, não intenção —
+  ## `"gosta de Nim"` e `"gosta de Nim "` são a mesma memória. O que difere no
+  ## meio (`"Nim"` × `"NIM"`) continua sendo outra coisa, e entra.
+  ##
+  ## `true` = gravou; `false` = já estava (sucesso, sem registro novo).
+  if fs.entryKind(path) == fekFile:
+    let digest = sha256Hex(text.strip())
+    let existing = ? fs.readFile(path)
+    for line in existing.splitLines():
+      if line.strip().len == 0:
+        continue
+      let rec = ? decodeMemoryRecord(line)
+      if sha256Hex(rec.text.strip()) == digest:
+        return ok(false)
+  discard ? appendMemoryRecord(fs, path, tsMs, origin, text)
+  ok(true)
+
 proc verifyMemoryChain*(fs: FsRuntimePort; path: string): Result[int, string] =
   ## Conta os registros e falha no primeiro desvio: sequência fora de ordem,
   ## elo quebrado ou hash que não confere com o conteúdo.

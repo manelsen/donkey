@@ -284,6 +284,28 @@ a RFC previa.
 O custo é conhecido: um limiar alto troca ruído por silêncio. A faixa no log
 existe p'ra que a escolha seja feita com a distribuição na mão.
 
+## 5.8 Política de escrita: dedupe e acesso (E4.1 e E4.2, 11/12/2026)
+
+**Dedupe determinístico.** `appendMemoryRecordOnce` compara o SHA-256 do
+texto **aparado**: o mesmo fato dito duas vezes não paga dois registros.
+Espaço nas pontas é ruído de formatação; diferença no meio (`Nim` × `NIM`)
+continua sendo outra coisa e entra. Sem LLM no caminho de escrita, como a
+RFC decidiu.
+
+**Acesso.** `memory/access.json` conta, por memória, quantas vezes ela entrou
+num prompt por recall e quando foi a última. Uma escrita por turno, não uma
+por hit; dado derivado (perder é aceitável, nunca é fonte). O hook é opcional
+no port e inerte quando o backend não conta.
+
+Por que o contador importa: das ~100 memórias, ~6 cabem no fallback de 16 KB
+e no máximo 8 vêm por recall — a maior parte nunca chega ao modelo, e antes
+não havia como saber **qual** parte. É o dado que faltava p'ra esquecer por
+frequência (E4.3), não só por idade.
+
+O que **não** entra, e continua fora: reescrita recursiva de memória por LLM
+(KEEPER, 2610.41482), apagar do ledger, e julgar relevância no caminho de
+escrita.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo
