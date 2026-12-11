@@ -247,6 +247,21 @@ Consequência assumida: com o grafo indisponível a memória fica no texto e
 fonte só — e é o que o par `verify`/`reindex` existe p'ra cobrir. O caminho
 sem grafo configurado (`gaNone`) continua com o `MEMORY.md` como store.
 
+## 5.6 Poda de sessões (E36.1, 10/12/2026)
+
+`ctl session prune <uuid> --older-than <dias> [--dry-run]` — o comando manual
+do E36, **sem política automática**: o que desaparece é histórico de
+conversa, e quem decide é o operador olhando a lista.
+
+Duas guardas: `--older-than` é obrigatório e maior que zero (um zero
+esquecido não pode apagar tudo), e a **sessão mais nova nunca entra** na
+lista, qualquer que seja a idade — é a que o `loadRecentContext` lê.
+
+O `-1` no relatório do `--dry-run` mostrou um bug de unidade na primeira
+versão: o cutoff estava em milissegundos e `FsEntry.mtime` é em segundos, o
+que dava cutoff negativo e nenhum candidato. O teste pegou porque comparava
+arquivos que deveriam sair.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo
