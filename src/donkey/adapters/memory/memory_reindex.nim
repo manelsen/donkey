@@ -62,7 +62,9 @@ proc reindexFromLedger*(graph: MultigraphStorePort; embedFn: EmbedFn;
       content: rec.text,
       embedding: embedFn(rec.text),
       timestamp: rec.tsMs div 1000,
-      meta: originToMeta(parseOriginLabel(rec.origin)),
+      meta: originToMeta(
+        if rec.origin.strip().len == 0: MemoryOrigin(source: msLegacy)
+        else: parseOriginLabel(rec.origin)),
     )
     ? graph.upsertNode(node)
     if prevId.len > 0:

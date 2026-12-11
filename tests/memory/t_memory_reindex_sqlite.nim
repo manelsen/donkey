@@ -12,6 +12,7 @@ when defined(withSqlite):
   import donkey/adapters/memory/memory_ledger
   import donkey/adapters/memory/memory_reindex
   import donkey/ports/multigraph_store
+  import donkey/domain/memory/provenance_pure
 
   proc fakeEmbedFn(text: string): seq[float32] {.gcsafe.} =
     result = @[1.0'f32, 0.0'f32, 0.0'f32, 0.0'f32]
@@ -98,6 +99,25 @@ when defined(withSqlite):
       check pruneEntities(a.graph, $uid).get() == 2
       check a.graph.listNodesLimited($uid, "entity", 10, 1).get().len == 0
       check a.graph.listNodesLimited($uid, "memory", 10, 1).get().len == 3
+
+    test "registro sem origem vira legacy no índice, não vazio":
+      ## As 28 memórias de antes do provenance têm `origin: ""`. No índice
+      ## elas ficam marcadas: "sem origem" e "não sei de onde veio" deixam de
+      ## ser a mesma coisa que um meta {}.
+      seedLedger()
+      discard appendMemoryRecord(fs, ledger, 4_000, "", "sem origem")
+      let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
+      let uid = UserId("u-legacy")
+      discard reindexFromLedger(a.graph, fakeEmbedFn, $uid, ledger, fs)
+      let nodes = a.graph.listNodesLimited($uid, "memory", 10, 1024).get()
+      var legacy = 0
+      var tagged = 0
+      for n in nodes:
+        let origin = originFromMeta(n.meta)
+        if origin.source == msLegacy: inc legacy
+        elif origin.source == msTurn: inc tagged
+      check legacy == 1
+      check tagged == 2
 
     test "ledger ilegível não toca no grafo":
       let a = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
