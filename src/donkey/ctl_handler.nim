@@ -40,6 +40,7 @@ import adapters/ipc/client as ipcClient
 import adapters/filesystem/fs_adapter
 import adapters/memory/memory_ledger
 import app/sessions_prune
+import app/memory_access_report
 import domain/message
 import domain/automation/schedule_pure
 import domain/automation/schedule_view
@@ -1160,6 +1161,12 @@ proc dispatchCtl*(cfg: DonkeyConfig;
       else:
         echo "Deleted " & $pruned.get() & " entity node(s)"
       return 0
+    if args[1] == "memory" and args[2] == "access" and args.len >= 4:
+      let uid = UserId(args[3])
+      let mem = makeMagmaMemory()
+      for line in accessReportLines(mem.memoryIds(uid), mem.loadAccess(uid)):
+        echo line
+      return 0
     if args[1] == "memory" and args[2] == "reindex" and args.len >= 4:
       let uid = UserId(args[3])
       let dryRun = "--dry-run" in args
@@ -1175,7 +1182,7 @@ proc dispatchCtl*(cfg: DonkeyConfig;
              " node(s) deleted, " & $r.written & " written"
       return 0
   else:
-    if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export", "export-ledger", "verify", "reindex", "prune-entities"]:
+    if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export", "export-ledger", "verify", "reindex", "prune-entities", "access"]:
       echo "This build disabled MAGMA support; rebuild with -d:withPostgres or -d:withSqlite"
       return 1
 

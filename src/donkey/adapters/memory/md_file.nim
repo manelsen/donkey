@@ -664,6 +664,18 @@ proc noteRecall*(a: MdFileAdapter; userId: UserId; ids: seq[string]) =
   except CatchableError:
     discard
 
+proc memoryIds*(a: MdFileAdapter; userId: UserId): seq[string] =
+  ## Os ids de memória do índice, p'ra cruzar com os contadores de acesso.
+  let (access, magma) = a.openGraph(userId)
+  when defined(withPostgres) or defined(withSqlite):
+    if access == gaReady:
+      let nodes = magma.graph.listNodesLimited($userId, "memory", 100_000, 1).valueOr(@[])
+      for n in nodes:
+        result.add n.id
+  else:
+    discard access
+    discard magma
+
 proc exportMemoriesToLedger*(a: MdFileAdapter; userId: UserId;
                             fs: FsRuntimePort): Result[int, string] =
   ## Backfill do índice para o texto (RFC 0003, E1→E2). Sem grafo não há o

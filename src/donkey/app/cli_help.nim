@@ -69,6 +69,7 @@ Commands:
   ctl memory verify <uuid>       Check the ledger's hash chain
   ctl memory reindex <uuid> [--dry-run]
                                  Rebuild the graph from the text ledger
+  ctl memory access <uuid>       Which memories entered a prompt, and how often
   ctl memory prune-entities <uuid> [--dry-run]
                                  Delete orphan entity nodes
   ctl status                     Show daemon status (daemon must be running)
