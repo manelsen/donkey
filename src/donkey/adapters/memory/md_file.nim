@@ -102,6 +102,15 @@ proc sessionSearchRecords(a: MdFileAdapter; userId: UserId;
                           {.gcsafe, raises: [].}
 
 when defined(withPostgres) or defined(withSqlite):
+  proc buildMagmaEmbedBatchFn(env: Environment): EmbedBatchFn =
+    ## O mesmo adaptador do `buildMagmaEmbedFn`, em lote.
+    let embedKey = env.get("OPENROUTER_API_KEY")
+    if embedKey.len == 0:
+      return nil
+    let embedAdapter = newOpenRouterEmbeddingAdapter(embedKey)
+    result = proc(texts: seq[string]): seq[seq[float32]] {.gcsafe.} =
+      embedAdapter.embedBatch(texts)
+
   proc buildMagmaEmbedFn(env: Environment): EmbedFn =
     let embedKey = env.get("OPENROUTER_API_KEY")
     if embedKey.len == 0:
@@ -703,8 +712,11 @@ proc reindexFromLedger*(a: MdFileAdapter; userId: UserId; fs: FsRuntimePort;
     return err("no memory graph in this build; the paddock is already text")
   of gaReady:
     when defined(withPostgres) or defined(withSqlite):
+      ## O lote vive no ambiente do adaptador: `reindexFromLedger` do
+      ## MdFileAdapter usa o mesmo embed derivado dele, em blocos.
       reindexFromLedger(magma.graph, magma.embedFn, $userId,
-                        ledgerPath(a.paddockDir(userId)), fs, dryRun)
+                        ledgerPath(a.paddockDir(userId)), fs, dryRun,
+                        embedBatch = buildMagmaEmbedBatchFn(a.magmaEnv), batchSize = 64)
     else:
       err("no memory graph backend in this build")
 
