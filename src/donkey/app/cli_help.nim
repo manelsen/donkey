@@ -42,6 +42,8 @@ Commands:
   ctl secret remove <name>      Remove a stored secret
   ctl secret import-env [path]  Encrypt KEY=VALUE pairs from donkey.env
   ctl session list <uuid>        List active sessions for a user
+  ctl session prune <uuid> --older-than <dias> [--dry-run]
+                                 Delete old session transcripts (newest kept)
   ctl tool install <command>            Register an MCP server (stdio)
   ctl tool add-http <url> [--token-env NAME | --oauth]
                                         Register an MCP server over HTTP

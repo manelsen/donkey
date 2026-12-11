@@ -39,6 +39,7 @@ import ports/provider
 import adapters/ipc/client as ipcClient
 import adapters/filesystem/fs_adapter
 import adapters/memory/memory_ledger
+import app/sessions_prune
 import domain/message
 import domain/automation/schedule_pure
 import domain/automation/schedule_view
@@ -963,6 +964,34 @@ proc dispatchCtl*(cfg: DonkeyConfig;
     return 0
 
   # ── session ──
+  if args[1] == "session" and args[2] == "prune" and args.len >= 4:
+    ## Poda manual: sem política automática, com `--dry-run` e idade
+    ## obrigatória. A sessão mais nova nunca sai.
+    let uid = UserId(args[3])
+    let dryRun = "--dry-run" in commandLineParams()
+    var olderThan = 0
+    let raw = commandLineParams()
+    for i, a in raw:
+      if a == "--older-than" and i + 1 < raw.len:
+        try: olderThan = parseInt(raw[i + 1])
+        except ValueError: olderThan = 0
+    let dir = cfg.paddocks / $uid / SessionsDirName
+    let pruned = pruneSessions(newFsAdapter(), dir, epochMs() div 1000,
+                               olderThan, dryRun)
+    if pruned.isErr:
+      echo "prune error: " & pruned.error
+      return 1
+    let r = pruned.get()
+    if r.candidates.len == 0:
+      echo "Nothing older than " & $olderThan & " days."
+      return 0
+    for id in r.candidates:
+      echo "  " & id & ".jsonl"
+    if dryRun:
+      echo "Would delete " & $r.candidates.len & " session(s) (dry run)"
+    else:
+      echo "Deleted " & $r.deleted & " session(s)"
+    return 0
   if args[1] == "session" and args.len >= 4 and args[2] == "list":
     var sm: SessionManager
     sm.init()
