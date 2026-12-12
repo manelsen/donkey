@@ -15,6 +15,7 @@
 import std/[json, strutils]
 import ../../core/pipeops
 import ../../domain/message
+import ../media/inbound_pure
 
 # ── Domain types ──────────────────────────────────────────────────────────────
 
@@ -32,6 +33,7 @@ type
     messageId*:     string  ## wamid — unique message id for dedup
     phoneNumberId*: string  ## receiving business phone number id
     mediaId*:       string  ## non-empty for wmkMedia (use to fetch via Media API)
+    mediaKind*:     InboundMediaKind  ## tipo classificado da mídia (E17.3)
     replyToId*:     string  ## the wamid this replies to (`context.id`); Meta
                             ## sends no text for it
 
@@ -93,19 +95,85 @@ func parseInteractiveMsg(phoneNumberId: string; msg: JsonNode): WaParseResult =
     phoneNumberId: phoneNumberId,
   )
 
+func waMediaInboundKind(msgType: string): InboundMediaKind =
+  case msgType
+  of "image": imkImage
+  of "audio": imkAudio
+  of "video": imkVideo
+  of "document": imkDocument
+  of "sticker": imkSticker
+  else: imkUnknown
+
 func parseMediaMsg(phoneNumberId: string; msg: JsonNode): WaParseResult =
   ## Parses a media message (image, audio, video, document, sticker).
   ## Designed for  msg |>-> parseMediaMsg(phoneNumberId).
+  ## A legenda (`caption`, quando o tipo a traz) é o texto: sem ela, o
+  ## arquivo chegava sem o que a pessoa escreveu junto (E17.3).
   let msgType = msg |>-> extractStr("type")
   let mid = mediaIdFor(msgType, msg)
   if mid.len == 0: return WaParseResult(kind: wmkUnknown)
   WaParseResult(
     kind:          wmkMedia,
     rawId:         msg |>-> extractStr("from"),
-    text:          "",
+    text:          msg.getOrDefault(msgType).getOrDefault("caption").getStr(""),
     messageId:     msg |>-> extractStr("id"),
     phoneNumberId: phoneNumberId,
     mediaId:       mid,
+    mediaKind:     waMediaInboundKind(msgType),
+  )
+
+func parseNoteMsg(phoneNumberId: string; msg: JsonNode): WaParseResult =
+  ## Tipos sem arquivo (location/contacts/poll/reaction): a nota do E17.1
+  ## com o próprio dado, como texto do turno — nunca descarte silencioso.
+  let msgType = msg |>-> extractStr("type")
+  var note = ""
+  case msgType
+  of "location":
+    let loc = msg.getOrDefault("location")
+    var detail = $loc.getOrDefault("latitude").getFloat &
+                 ", " & $loc.getOrDefault("longitude").getFloat
+    let name = loc.getOrDefault("name").getStr("")
+    let address = loc.getOrDefault("address").getStr("")
+    if name.len > 0 or address.len > 0:
+      detail.add " (" & name &
+        (if address.len > 0: (if name.len > 0: ", " else: "") & address else: "") & ")"
+    note = mediaNote(InboundMedia(kind: imkLocation, detail: detail))
+  of "contacts":
+    var names: seq[string]
+    for c in msg.getOrDefault("contacts"):
+      let name = c.getOrDefault("profile").getOrDefault("name").getStr("")
+      let waId = c.getOrDefault("wa_id").getStr("")
+      if name.len > 0 and waId.len > 0: names.add name & ", " & waId
+      elif name.len > 0: names.add name
+      elif waId.len > 0: names.add waId
+    if names.len > 0:
+      note = mediaNote(InboundMedia(kind: imkContact, detail: names.join("; ")))
+  of "poll":
+    let p = msg.getOrDefault("poll")
+    var options: seq[string]
+    for o in p.getOrDefault("options"):
+      options.add o.getOrDefault("option_text").getStr("")
+    let question = p.getOrDefault("question").getStr("")
+    if question.len > 0:
+      note = mediaNote(InboundMedia(kind: imkPoll,
+        detail: question & " (" & options.join(", ") & ")"))
+  of "reaction":
+    let r = msg.getOrDefault("reaction")
+    let emoji = r.getOrDefault("emoji").getStr("")
+    let target = r.getOrDefault("message_id").getStr("")
+    if emoji.len > 0:
+      note = mediaNote(InboundMedia(kind: imkReaction,
+        detail: emoji & (if target.len > 0: " à mensagem " & target else: "")))
+  else:
+    discard
+  if note.len == 0:
+    return WaParseResult(kind: wmkUnknown)
+  WaParseResult(
+    kind:          wmkText,
+    rawId:         msg |>-> extractStr("from"),
+    text:          note,
+    messageId:     msg |>-> extractStr("id"),
+    phoneNumberId: phoneNumberId,
   )
 
 func parseMessage(phoneNumberId: string; msg: JsonNode): WaParseResult =
@@ -120,6 +188,8 @@ func parseMessage(phoneNumberId: string; msg: JsonNode): WaParseResult =
     msg |>-> parseInteractiveMsg(phoneNumberId)
   of "image", "audio", "video", "document", "sticker":
     msg |>-> parseMediaMsg(phoneNumberId)
+  of "location", "contacts", "poll", "reaction":
+    msg |>-> parseNoteMsg(phoneNumberId)
   else:
     WaParseResult(kind: wmkUnknown)
   let context = msg.getOrDefault("context")
@@ -163,6 +233,7 @@ func toInbound*(r: WaParseResult; userId: UserId): InboundMessage =
     channelId: r.messageId,
     text:      r.text,
     mediaUrl:  r.mediaId,   ## adapter resolves mediaId → URL via Media API
+    mediaKind: r.mediaKind,
   )
 
 func hasMedia*(r: WaParseResult): bool =

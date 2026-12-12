@@ -1,8 +1,9 @@
 ## Tests for domain/channels/whatsapp_pure.nim — pure WhatsApp Cloud API parser.
 ## No I/O or HTTP; all input is constructed directly as JsonNode.
 
-import std/[json, unittest]
+import std/[json, strutils, unittest]
 import donkey/domain/channels/whatsapp_pure
+import donkey/domain/media/inbound_pure
 import donkey/core/pipeops
 import donkey/core/types
 
@@ -237,14 +238,13 @@ proc runTests*() =
       }
       check parseWebhook(makeWebhook(@[msg])).len == 0
 
-    test "contentless envelopes start no turn: system, reaction, unsupported (WA-003)":
-      ## Meta sends number and BSUID changes as type=system, emoji taps as
-      ## reaction, and what it cannot render as unsupported/unknown.
+    test "contentless envelopes start no turn: system, unsupported (WA-003)":
+      ## Meta sends number and BSUID changes as type=system, and what it
+      ## cannot render as unsupported/unknown. (Reaction virou nota no
+      ## E17.3 — suíte media notes abaixo.)
       let msgs = @[
         %* {"from": "5511", "id": "wamid.s", "type": "system",
             "system": {"body": "User changed number", "type": "user_changed_number"}},
-        %* {"from": "5511", "id": "wamid.r", "type": "reaction",
-            "reaction": {"message_id": "wamid.1", "emoji": "👍"}},
         %* {"from": "5511", "id": "wamid.u", "type": "unsupported",
             "errors": [{"code": 131051}]},
         %* {"from": "5511", "id": "wamid.k", "type": "unknown"},
@@ -367,6 +367,48 @@ proc runUploadTests*() =
       let audio = mediaMessageBody("5511999990000", "audio", "9", "nota.ogg", "ignored")
       check audio["audio"] == %* {"id": "9"}   ## audio takes no caption
 
+proc runMediaNoteTests*() =
+  suite "whatsapp_pure — media notes (E17.3)":
+    proc oneMsg(msg: JsonNode): WaParseResult =
+      let results = parseWebhook(makeWebhook(@[msg]))
+      check results.len == 1
+      results[0]
+
+    test "media carries its kind and its caption":
+      var img = makeMediaMsg("5511", "wamid.10", "audio", "mid1")
+      img["audio"] = %* {"id": "mid1", "mime_type": "audio/ogg"}
+      let r = oneMsg(img)
+      check r.kind == wmkMedia and r.mediaKind == imkAudio
+      var doc = makeMediaMsg("5511", "wamid.11", "document", "mid2")
+      doc["document"] = %* {"id": "mid2", "mime_type": "application/pdf",
+                            "filename": "boleto.pdf", "caption": "boleto de luz"}
+      let d = oneMsg(doc)
+      check d.kind == wmkMedia and d.mediaKind == imkDocument
+      check d.text == "boleto de luz"
+      let st = oneMsg(makeMediaMsg("5511", "wamid.12", "sticker", "mid3"))
+      check st.mediaKind == imkSticker
+
+    test "location, contact, poll and reaction become notes, not unknowns":
+      let loc = oneMsg(%* {"from": "5511", "id": "wamid.20", "type": "location",
+        "location": {"latitude": -23.5505, "longitude": -46.6333,
+                     "name": "Parque", "address": "Av. Paulista"}})
+      check loc.kind == wmkText
+      check "Localização" in loc.text and "Av. Paulista" in loc.text
+      let con = oneMsg(%* {"from": "5511", "id": "wamid.21", "type": "contacts",
+        "contacts": [{"wa_id": "5511999990000", "profile": {"name": "Maria Silva"}}]})
+      check con.kind == wmkText
+      check "Contato" in con.text and "Maria Silva" in con.text and "99999" in con.text
+      let pol = oneMsg(%* {"from": "5511", "id": "wamid.22", "type": "poll",
+        "poll": {"question": "Almoço amanhã?",
+                 "options": [{"option_text": "pizza"}, {"option_text": "sushi"}]}})
+      check pol.kind == wmkText
+      check "Enquete" in pol.text and "pizza" in pol.text
+      let rea = oneMsg(%* {"from": "5511", "id": "wamid.23", "type": "reaction",
+        "reaction": {"message_id": "wamid.9", "emoji": "👍"}})
+      check rea.kind == wmkText
+      check "Reação" in rea.text and "wamid.9" in rea.text
+
 when isMainModule:
   runTests()
   runUploadTests()
+  runMediaNoteTests()
