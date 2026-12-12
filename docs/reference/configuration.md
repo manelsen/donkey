@@ -143,6 +143,7 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `DONKEY_TTS_MODEL` | Speech model (default: `tts-1`) |
 | `DONKEY_TTS_VOICE` | Default voice (default: `alloy`) |
 | `DONKEY_ATTACHMENT_RETENTION_DAYS` | Remove files in each paddock's `attachments/` older than this many days, checked hourly. Unset or `0` keeps everything |
+| `IRC_TLS_CA` | Extra CA file for the IRC connection, in addition to the system CAs (e.g. a self-hosted server's own CA). Unset keeps the current behaviour exactly |
 | `TELEGRAM_BOT_TOKEN` | Telegram channel token |
 | `DISCORD_BOT_TOKEN` | Discord channel token |
 | `DONKEY_DISCORD_ALLOWED_CHANNELS` | Comma-separated Discord server or channel ids the bot serves (`*` = all). Other servers are ignored before any identity is created. DMs follow the DM policy. Empty serves every server |

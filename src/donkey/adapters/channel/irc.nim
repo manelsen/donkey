@@ -9,6 +9,7 @@
 ## last nick is kept on disk, for sends without a target.
 
 import std/[atomics, json, monotimes, net, options, os, random, strutils, tables, times]
+import wrappers/openssl
 import ../../core/log
 import ../../core/pipeops
 import ../../core/types
@@ -61,6 +62,7 @@ type
     password*: string   ## SASL PLAIN; empty = no login
     channels*: seq[string]
     tls*:      bool     ## always true from the daemon; tests talk plain TCP to a fake server
+    tlsCaFile*: string  ## IRC_TLS_CA: CA extra além das do sistema; vazia = só sistema
 
   IrcControl = object
     stop:   Atomic[bool]
@@ -90,6 +92,16 @@ func parseIrcServer*(value: string): Result[(string, int), string] =
   except ValueError:
     err("bad port in IRC_SERVER: " & v)
 
+proc ircTlsContext*(caFile: string): SslContext =
+  ## Contexto TLS do IRC: CAs do sistema mais, se `IRC_TLS_CA` estiver
+  ## definido, o arquivo extra (E16.1/R7) — carregado além das do sistema,
+  ## nunca no lugar delas. Arquivo ilegível falha aqui, antes do handshake.
+  let ctx = newContext(verifyMode = CVerifyPeer)
+  if caFile.len > 0:
+    if SSL_CTX_load_verify_locations(ctx.context, caFile.cstring, nil) != 1:
+      raise newException(IOError, "IRC_TLS_CA: cannot load " & caFile)
+  ctx
+
 proc monoMs(): int64 = getMonoTime().ticks div 1_000_000
 
 proc sleepOrStop(control: ptr IrcControl; ms: int): bool =
@@ -112,8 +124,7 @@ proc runSession(args: IrcArgs; log: Logger; registered: var bool) =
     try: sock.close() except CatchableError: discard
   sock.connect(cfg.host, Port(cfg.port), IrcConnectTimeoutMs)
   if cfg.tls:
-    let ctx = newContext(verifyMode = CVerifyPeer)
-    ctx.wrapConnectedSocket(sock, handshakeAsClient, cfg.host)
+    ircTlsContext(cfg.tlsCaFile).wrapConnectedSocket(sock, handshakeAsClient, cfg.host)
   var session = newIrcSession(cfg.nick, cfg.password, cfg.channels)
   for line in registration(cfg.nick, cfg.realName):
     sock.sendLine(line)

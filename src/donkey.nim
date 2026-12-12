@@ -808,6 +808,7 @@ proc loadDaemonEnv(cfg: DonkeyConfig; log: Logger): DaemonEnv =
         realName: (let r = cfg.env.get("IRC_REALNAME").strip(); if r.len > 0: r else: "Donkey"),
         password: cfg.env.get("IRC_PASSWORD"),
         channels: parseChatIdList(cfg.env.get("IRC_CHANNELS")),
+        tlsCaFile: cfg.env.get("IRC_TLS_CA").strip(),
         tls: true)   ## always: the SASL password and every message cross it
   let asProcess = processChannels(cfg.env.get("DONKEY_CHANNEL_PROCESSES"))
   if asProcess.isErr: result.processProblem = asProcess.error
