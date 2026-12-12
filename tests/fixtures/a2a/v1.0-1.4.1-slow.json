@@ -1,0 +1,349 @@
+{
+  "recorded_at": "2026-12-12T20:50:44.794107+00:00",
+  "sdk": "a2a-sdk==1.4.1",
+  "protocol_version": "1.0",
+  "case": "slow",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "body": {
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "9a4b4270-a9af-4f18-9767-bdad5dc327ab",
+              "contextId": "fixture-context",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "slow please"
+                }
+              ]
+            },
+            "configuration": {}
+          },
+          "id": "f6cf3f28-b467-4a7f-afa2-369dee1b2f97",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "result": {
+            "task": {
+              "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+              "contextId": "fixture-context",
+              "status": {
+                "state": "TASK_STATE_WORKING",
+                "message": {
+                  "messageId": "0ceab351-feff-4c69-a339-002100c38392",
+                  "contextId": "fixture-context",
+                  "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                  "role": "ROLE_AGENT",
+                  "parts": [
+                    {
+                      "text": "working on it"
+                    }
+                  ]
+                },
+                "timestamp": "2026-12-12T20:50:42.756462Z"
+              },
+              "history": [
+                {
+                  "messageId": "9a4b4270-a9af-4f18-9767-bdad5dc327ab",
+                  "contextId": "fixture-context",
+                  "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                  "role": "ROLE_USER",
+                  "parts": [
+                    {
+                      "text": "slow please"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "id": "f6cf3f28-b467-4a7f-afa2-369dee1b2f97",
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "body": {
+          "method": "GetTask",
+          "params": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1"
+          },
+          "id": "dd9125e7-a3d7-447b-849c-25cceb5eabc8",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "result": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+            "contextId": "fixture-context",
+            "status": {
+              "state": "TASK_STATE_WORKING",
+              "message": {
+                "messageId": "0ceab351-feff-4c69-a339-002100c38392",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_AGENT",
+                "parts": [
+                  {
+                    "text": "working on it"
+                  }
+                ]
+              },
+              "timestamp": "2026-12-12T20:50:42.756462Z"
+            },
+            "history": [
+              {
+                "messageId": "9a4b4270-a9af-4f18-9767-bdad5dc327ab",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_USER",
+                "parts": [
+                  {
+                    "text": "slow please"
+                  }
+                ]
+              }
+            ]
+          },
+          "id": "dd9125e7-a3d7-447b-849c-25cceb5eabc8",
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "body": {
+          "method": "GetTask",
+          "params": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1"
+          },
+          "id": "765b405c-7ec1-4ac8-8537-f8cbd692e3bd",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "result": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+            "contextId": "fixture-context",
+            "status": {
+              "state": "TASK_STATE_WORKING",
+              "message": {
+                "messageId": "0ceab351-feff-4c69-a339-002100c38392",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_AGENT",
+                "parts": [
+                  {
+                    "text": "working on it"
+                  }
+                ]
+              },
+              "timestamp": "2026-12-12T20:50:42.756462Z"
+            },
+            "history": [
+              {
+                "messageId": "9a4b4270-a9af-4f18-9767-bdad5dc327ab",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_USER",
+                "parts": [
+                  {
+                    "text": "slow please"
+                  }
+                ]
+              }
+            ]
+          },
+          "id": "765b405c-7ec1-4ac8-8537-f8cbd692e3bd",
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "body": {
+          "method": "GetTask",
+          "params": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1"
+          },
+          "id": "c8e16f50-9d63-4589-ae74-1606f59ecbf5",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "result": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+            "contextId": "fixture-context",
+            "status": {
+              "state": "TASK_STATE_WORKING",
+              "message": {
+                "messageId": "0ceab351-feff-4c69-a339-002100c38392",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_AGENT",
+                "parts": [
+                  {
+                    "text": "working on it"
+                  }
+                ]
+              },
+              "timestamp": "2026-12-12T20:50:42.756462Z"
+            },
+            "history": [
+              {
+                "messageId": "9a4b4270-a9af-4f18-9767-bdad5dc327ab",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_USER",
+                "parts": [
+                  {
+                    "text": "slow please"
+                  }
+                ]
+              }
+            ]
+          },
+          "id": "c8e16f50-9d63-4589-ae74-1606f59ecbf5",
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "body": {
+          "method": "GetTask",
+          "params": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1"
+          },
+          "id": "a3255294-032f-4036-b16e-29c82f52b4aa",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "result": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+            "contextId": "fixture-context",
+            "status": {
+              "state": "TASK_STATE_WORKING",
+              "message": {
+                "messageId": "0ceab351-feff-4c69-a339-002100c38392",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_AGENT",
+                "parts": [
+                  {
+                    "text": "working on it"
+                  }
+                ]
+              },
+              "timestamp": "2026-12-12T20:50:42.756462Z"
+            },
+            "history": [
+              {
+                "messageId": "9a4b4270-a9af-4f18-9767-bdad5dc327ab",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_USER",
+                "parts": [
+                  {
+                    "text": "slow please"
+                  }
+                ]
+              }
+            ]
+          },
+          "id": "a3255294-032f-4036-b16e-29c82f52b4aa",
+          "jsonrpc": "2.0"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "body": {
+          "method": "GetTask",
+          "params": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1"
+          },
+          "id": "5d502361-b325-482e-b844-7355a9b81f7b",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "result": {
+            "id": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+            "contextId": "fixture-context",
+            "status": {
+              "state": "TASK_STATE_COMPLETED",
+              "timestamp": "2026-12-12T20:50:44.757390Z"
+            },
+            "artifacts": [
+              {
+                "artifactId": "1aa10c2e-a45a-47f4-b135-a7cb1a9e5d5a",
+                "name": "response",
+                "parts": [
+                  {
+                    "text": "slow reply: slow please"
+                  }
+                ]
+              }
+            ],
+            "history": [
+              {
+                "messageId": "9a4b4270-a9af-4f18-9767-bdad5dc327ab",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_USER",
+                "parts": [
+                  {
+                    "text": "slow please"
+                  }
+                ]
+              },
+              {
+                "messageId": "0ceab351-feff-4c69-a339-002100c38392",
+                "contextId": "fixture-context",
+                "taskId": "c1ab2519-2da8-4723-8204-5dad3d3429f1",
+                "role": "ROLE_AGENT",
+                "parts": [
+                  {
+                    "text": "working on it"
+                  }
+                ]
+              }
+            ]
+          },
+          "id": "5d502361-b325-482e-b844-7355a9b81f7b",
+          "jsonrpc": "2.0"
+        }
+      }
+    }
+  ]
+}

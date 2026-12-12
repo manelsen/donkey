@@ -1,0 +1,84 @@
+{
+  "recorded_at": "2026-12-12T20:50:42.752853+00:00",
+  "sdk": "a2a-sdk==1.4.1",
+  "protocol_version": "1.0",
+  "case": "hello",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "body": {
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "6e8eaec5-3996-400b-9302-a67b4f5a991c",
+              "contextId": "fixture-context",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "hello"
+                }
+              ]
+            },
+            "configuration": {}
+          },
+          "id": "69be1d7c-c2ad-4e14-84a5-8c59347d5d6e",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "result": {
+            "task": {
+              "id": "ea0a5177-7d1d-4042-9579-6b0f08631682",
+              "contextId": "fixture-context",
+              "status": {
+                "state": "TASK_STATE_COMPLETED",
+                "timestamp": "2026-12-12T20:50:42.744731Z"
+              },
+              "artifacts": [
+                {
+                  "artifactId": "f6884b57-028e-4e17-b803-58c804b98821",
+                  "name": "response",
+                  "parts": [
+                    {
+                      "text": "echo: hello"
+                    }
+                  ]
+                }
+              ],
+              "history": [
+                {
+                  "messageId": "6e8eaec5-3996-400b-9302-a67b4f5a991c",
+                  "contextId": "fixture-context",
+                  "taskId": "ea0a5177-7d1d-4042-9579-6b0f08631682",
+                  "role": "ROLE_USER",
+                  "parts": [
+                    {
+                      "text": "hello"
+                    }
+                  ]
+                },
+                {
+                  "messageId": "a8ba4ec1-e160-4d90-a6cf-57fbdbb6172d",
+                  "contextId": "fixture-context",
+                  "taskId": "ea0a5177-7d1d-4042-9579-6b0f08631682",
+                  "role": "ROLE_AGENT",
+                  "parts": [
+                    {
+                      "text": "working on it"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "id": "69be1d7c-c2ad-4e14-84a5-8c59347d5d6e",
+          "jsonrpc": "2.0"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "recorded_at": "2026-12-12T20:50:45.081840+00:00",
+  "sdk": "a2a-sdk==1.4.1",
+  "protocol_version": "0.3",
+  "case": "hello",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "body": {
+          "method": "message/send",
+          "params": {
+            "configuration": {
+              "blocking": true
+            },
+            "message": {
+              "contextId": "fixture-context",
+              "kind": "message",
+              "messageId": "25f16db5-d213-4f81-9d99-4f119c0e766b",
+              "parts": [
+                {
+                  "kind": "text",
+                  "text": "hello"
+                }
+              ],
+              "role": "user"
+            }
+          },
+          "id": "d6a17704-021b-4796-b274-1c7b56e6725b",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "d6a17704-021b-4796-b274-1c7b56e6725b",
+          "jsonrpc": "2.0",
+          "result": {
+            "artifacts": [
+              {
+                "artifactId": "ac46eda7-8524-4043-8f80-b37c3c614508",
+                "name": "response",
+                "parts": [
+                  {
+                    "kind": "text",
+                    "text": "echo: hello"
+                  }
+                ]
+              }
+            ],
+            "contextId": "fixture-context",
+            "history": [
+              {
+                "contextId": "fixture-context",
+                "kind": "message",
+                "messageId": "25f16db5-d213-4f81-9d99-4f119c0e766b",
+                "parts": [
+                  {
+                    "kind": "text",
+                    "text": "hello"
+                  }
+                ],
+                "role": "user",
+                "taskId": "7c0abb71-ffff-49a3-a919-e2c7285d9e3d"
+              },
+              {
+                "contextId": "fixture-context",
+                "kind": "message",
+                "messageId": "c4aed28e-6d91-4241-8045-621b8ab4c2e7",
+                "parts": [
+                  {
+                    "kind": "text",
+                    "text": "working on it"
+                  }
+                ],
+                "role": "agent",
+                "taskId": "7c0abb71-ffff-49a3-a919-e2c7285d9e3d"
+              }
+            ],
+            "id": "7c0abb71-ffff-49a3-a919-e2c7285d9e3d",
+            "kind": "task",
+            "status": {
+              "state": "completed",
+              "timestamp": "2026-12-12T20:50:45.077574Z"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

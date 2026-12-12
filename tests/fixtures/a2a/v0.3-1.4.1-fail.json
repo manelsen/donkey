@@ -1,0 +1,93 @@
+{
+  "recorded_at": "2026-12-12T20:50:47.120203+00:00",
+  "sdk": "a2a-sdk==1.4.1",
+  "protocol_version": "0.3",
+  "case": "fail",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "body": {
+          "method": "message/send",
+          "params": {
+            "configuration": {
+              "blocking": true
+            },
+            "message": {
+              "contextId": "fixture-context",
+              "kind": "message",
+              "messageId": "293fd65c-2ce4-4cfe-972a-81ea4f117fc3",
+              "parts": [
+                {
+                  "kind": "text",
+                  "text": "fail please"
+                }
+              ],
+              "role": "user"
+            }
+          },
+          "id": "3cff5a9c-fba3-4e24-8d16-98969db54b46",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "3cff5a9c-fba3-4e24-8d16-98969db54b46",
+          "jsonrpc": "2.0",
+          "result": {
+            "contextId": "fixture-context",
+            "history": [
+              {
+                "contextId": "fixture-context",
+                "kind": "message",
+                "messageId": "293fd65c-2ce4-4cfe-972a-81ea4f117fc3",
+                "parts": [
+                  {
+                    "kind": "text",
+                    "text": "fail please"
+                  }
+                ],
+                "role": "user",
+                "taskId": "103793f1-69f5-4b10-9bea-f00b42e4c2eb"
+              },
+              {
+                "contextId": "fixture-context",
+                "kind": "message",
+                "messageId": "338fdc10-18eb-4b7b-a94b-07092b042236",
+                "parts": [
+                  {
+                    "kind": "text",
+                    "text": "working on it"
+                  }
+                ],
+                "role": "agent",
+                "taskId": "103793f1-69f5-4b10-9bea-f00b42e4c2eb"
+              }
+            ],
+            "id": "103793f1-69f5-4b10-9bea-f00b42e4c2eb",
+            "kind": "task",
+            "status": {
+              "message": {
+                "contextId": "fixture-context",
+                "kind": "message",
+                "messageId": "10529c25-2e5f-482f-8627-991d4194f419",
+                "parts": [
+                  {
+                    "kind": "text",
+                    "text": "simulated failure"
+                  }
+                ],
+                "role": "agent",
+                "taskId": "103793f1-69f5-4b10-9bea-f00b42e4c2eb"
+              },
+              "state": "failed",
+              "timestamp": "2026-12-12T20:50:47.116637Z"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

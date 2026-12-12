@@ -1,0 +1,65 @@
+# Gravador de fixtures A2A (E15.0)
+
+Grava conversas reais entre o **cliente oficial** do protocolo A2A
+(`a2a-sdk` em Python) e um servidor de exemplo também do SDK, nas duas
+versões do protocolo que o Donkey fala (1.0 e 0.3). Os arquivos gerados
+em `tests/fixtures/a2a/` são a fonte dos testes do cliente do Donkey
+(E15.1): nenhum teste depende de rede, e nenhuma fixture é editada à
+mão — para corrigir uma suposição, regra-se a fixture.
+
+Decisão R4 da PRD Rede: SDK oficial em ambiente isolado, nada publicado;
+a gravação é este script do repositório, reexecutável.
+
+## O que é gravado
+
+Um arquivo por caso e por versão do protocolo —
+`tests/fixtures/a2a/v<protocolo>-<versão-do-sdk>-<caso>.json` — com
+cabeçalho (`recorded_at`, `sdk`, `protocol_version`, `case`) e a lista
+de trocas HTTP `{request, response}` na ordem em que aconteceram.
+
+| Caso | Comportamento do servidor de exemplo |
+|---|---|
+| `hello` | tarefa completa na hora, com o texto ecoado num artifact |
+| `slow` | `SendMessage` volta a tarefa em `TASK_STATE_WORKING`; o gravador faz polling com `GetTask`/`tasks/get` até completar |
+| `fail` | a tarefa termina em `TASK_STATE_FAILED` |
+| `direct` | a resposta é uma Message direta, sem tarefa |
+
+O prefixo do texto (`slow`, `fail`, `direct`) escolhe o comportamento —
+ver `agent_server.py`.
+
+## Como regravar
+
+Pré-requisito: Python 3.11+ (testado em 3.14) com `venv`/`pip` — ou
+[uv](https://docs.astral.sh/uv/) (`~/.local/bin` no PATH desta máquina).
+
+```sh
+# venv isolado (nada sai do diretório dev/a2a/.venv)
+python3 -m venv dev/a2a/.venv
+dev/a2a/.venv/bin/pip install -r dev/a2a/requirements.txt
+
+# ou, com uv:
+uv venv dev/a2a/.venv
+uv pip install --python dev/a2a/.venv/bin/python -r dev/a2a/requirements.txt
+
+# gravar (sobe o servidor em 127.0.0.1:41241, conversa, derruba o servidor)
+dev/a2a/.venv/bin/python dev/a2a/record.py --port 41241
+```
+
+O script imprime um `gravado ...` por arquivo. Fixtures antigas de uma
+versão anterior do SDK ficam no diretório até você decidir apagá-las —
+o nome do arquivo diz a versão, e os testes apontam para um arquivo
+específico.
+
+## Notas de gravação (pegadinhas encontradas)
+
+- O cliente oficial é orientado a streaming (`send_message` devolve um
+  iterator de eventos); com `ClientConfig(streaming=False)` ele usa o
+  transporte JSON-RPC não-streaming — o mesmo fio que o Donkey fala.
+  Forçar a versão do protocolo é filtrar `supported_interfaces` do card
+  antes de `create_client` (o campo é um repeated field de protobuf:
+  limpa e recoloca).
+- A troca HTTP é registrada por um `httpx` transport que delega ao real
+  e guarda pedido/resposta — é esse fio, e não o objeto já parseado pelo
+  cliente, que entra na fixture.
+- O servidor `slow` completa ~2s depois da resposta inicial: é o estado
+  `TASK_STATE_WORKING` visto pelo polling que a fixture guarda.
