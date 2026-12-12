@@ -310,6 +310,63 @@ proc runTests*() =
       check prefsPos > memoryPos
       check "Relevant lessons" notin reply.text
 
+    test "loadCtx falls back to the budgeted dump when recall comes back empty":
+      ## O dump é a reserva: com `loadProfile` presente (os adaptadores
+      ## reais), ele devolve `memoryMd` vazio de propósito — quem precisa do
+      ## dump tem que ler o contexto inteiro, não o perfil.
+      proc doTest(): Future[AgentMessage] {.async.} =
+        let port = MemoryRuntimePort(
+          loadProfile: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+            UserContext(userId: userId, userMd: "# Alice",
+                        memoryMd: "", preferencesMd: "pt-BR"),
+          loadContext: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+            UserContext(userId: userId, userMd: "# Alice",
+                        memoryMd: "dump orcamentado de 16 KB",
+                        preferencesMd: "pt-BR"))
+        let inbox = newAsyncQueue[AgentMessage]()
+        let outbox = newAsyncQueue[AgentMessage]()
+        let searchFn: SearchFn =
+          proc(userId: UserId; query: string; limit: int;
+               policy: Option[QueryPolicy]): Future[seq[MemoryHit]] {.async.} =
+            return @[]
+        asyncSpawn runMemoryAgent(inbox, outbox, port, searchFn)
+        await inbox.put(newTaskMsg("req-dump", tkLoadCtx, "u1", "pergunta nova"))
+        let reply = await outbox.get()
+        await inbox.put(newCancelMsg())
+        return reply
+      let reply = waitFor doTest()
+      check reply.kind == amkResult
+      check reply.text.contains("dump orcamentado de 16 KB")
+      check reply.text.contains("# Alice")
+
+    test "loadCtx with a recall hit does not read the full context":
+      proc doTest(): Future[(AgentMessage, int)] {.async.} =
+        let fullReads = new(int)
+        let port = MemoryRuntimePort(
+          loadProfile: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+            UserContext(userId: userId, userMd: "# Alice",
+                        memoryMd: "", preferencesMd: "pt-BR"),
+          loadContext: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+            fullReads[] += 1
+            UserContext(userId: userId, memoryMd: "dump que nao devia vir"))
+        let inbox = newAsyncQueue[AgentMessage]()
+        let outbox = newAsyncQueue[AgentMessage]()
+        let searchFn: SearchFn =
+          proc(userId: UserId; query: string; limit: int;
+               policy: Option[QueryPolicy]): Future[seq[MemoryHit]] {.async.} =
+            return @[MemoryHit(content: "hit da recall", score: 0.9'f32,
+                                kind: "memory")]
+        asyncSpawn runMemoryAgent(inbox, outbox, port, searchFn)
+        await inbox.put(newTaskMsg("req-hit", tkLoadCtx, "u1", "pergunta"))
+        let reply = await outbox.get()
+        await inbox.put(newCancelMsg())
+        return (reply, fullReads[])
+      let (reply, reads) = waitFor doTest()
+      check reply.kind == amkResult
+      check reply.text.contains("hit da recall")
+      check "dump que nao devia vir" notin reply.text
+      check reads == 0
+
     test "loadCtx passes Backtrail's route to recall as its policy":
       ## A recall request carries the route Backtrail gave the message; the
       ## memory agent turns it into recall's policy. No route: no policy, and
