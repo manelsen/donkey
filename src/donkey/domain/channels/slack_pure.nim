@@ -26,8 +26,13 @@ type
     sekVerification ## type="url_verification" — challenge response required
     sekUnknown      ## unsupported or filtered event
 
+  SlackFile* = object
+    id*, name*, mimeType*, url*: string
+    sizeBytes*:   int64
+
   SlkParseResult* = object
     kind*:        SlkEventKind
+    files*:       seq[SlackFile]  ## anexos do evento (E17.4); vazio nos demais
     rawId*:       string   ## Slack user id (U...) before identity resolution
     text*:        string   ## message text or command + args
     channelId*:   string   ## Slack channel id (C...)
@@ -126,7 +131,8 @@ func parseMessageEvent(teamId, eventId: string; event: JsonNode;
   let userId = event |> extractUserId
   if userId.len == 0: return SlkParseResult(kind: sekUnknown)
   let text = event |>-> extractField("text")
-  if text.len == 0: return SlkParseResult(kind: sekUnknown)
+  ## Sem texto E sem arquivo é que não há turno (guarda depois dos anexos,
+  ## E17.4): um file_share sem legenda é conteúdo, não nada.
   ## Filter out bot_id messages (posted by bots/apps).
   let botId = event |>-> extractField("bot_id")
   if botId.len > 0: return SlkParseResult(kind: sekUnknown)
@@ -137,11 +143,26 @@ func parseMessageEvent(teamId, eventId: string; event: JsonNode;
   let subtype = event |>-> extractField("subtype")
   if subtype notin ["", "file_share", "thread_broadcast", "me_message"]:
     return SlkParseResult(kind: sekUnknown)
+  ## Anexos do evento (E17.4): baixados pelo adapter via url_private_download.
+  var files: seq[SlackFile]
+  let filesNode = event.getOrDefault("files")
+  if not filesNode.isNil and filesNode.kind == JArray:
+    for f in filesNode:
+      let url = f.getOrDefault("url_private_download").getStr(
+        f.getOrDefault("url_private").getStr(""))
+      if url.len == 0: continue
+      let fname = f.getOrDefault("name").getStr(f.getOrDefault("title").getStr(""))
+      files.add SlackFile(id: f.getOrDefault("id").getStr(""), name: fname,
+                          mimeType: f.getOrDefault("mimetype").getStr(""),
+                          sizeBytes: f.getOrDefault("size").getBiggestInt(0),
+                          url: url)
   ## "<@bot> /help" is the command "/help"; only the mention is nothing.
+  ## Um file_share sem legenda não é nada: tem arquivo, e arquivo é conteúdo.
   let spoken = stripUserMention(slackUnescape(text), botUserId)
-  if spoken.len == 0: return SlkParseResult(kind: sekUnknown)
+  if spoken.len == 0 and files.len == 0: return SlkParseResult(kind: sekUnknown)
   SlkParseResult(
     kind:      sekMessage,
+    files:     files,
     rawId:     userId,
     text:      spoken,
     channelId: event |>-> extractField("channel"),

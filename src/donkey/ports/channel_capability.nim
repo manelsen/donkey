@@ -82,7 +82,7 @@ const
   SlackCapability = ChannelCapabilityDescriptor(
     send: true, sendReturnId: true, editMessage: true,
     sendKeyboard: true, editKeyboard: true, setMessageReaction: false,
-    downloadFile: false, sendMedia: true, sendFile: true,
+    downloadFile: true, sendMedia: true, sendFile: true,
     configUi: true, interactiveMenus: true)
 
   ## LINE: send-only. Reply/push accept plain text chunks; no ids, edits,

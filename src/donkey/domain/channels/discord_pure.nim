@@ -17,6 +17,7 @@ export gateway_pure
 import std/[json, strutils, uri]
 import ../../core/pipeops
 import ../../domain/message
+import ../media/inbound_pure
 
 const
   DiscordMaxInboundAttachmentBytes* = 25 * 1024 * 1024
@@ -46,6 +47,7 @@ type
     attachmentUrls*:   seq[string]  ## list of attachment URLs (proxy_url or url)
     attachmentNames*:  seq[string]  ## file names, parallel to attachmentUrls
     attachmentMimes*:  seq[string]  ## content types ("" when Discord gave none)
+    attachmentKind*:   InboundMediaKind  ## tipo do primeiro anexo (E17.4); sticker_items contam como mídia
     guildId*:          string   ## server id; empty for a DM
     originChannelId*:  string   ## channel the event came from (allowlist only)
     referencedAuthorId*: string ## author of the message this one replies to
@@ -129,6 +131,27 @@ func parseMessageCreate(d: JsonNode): DsParseResult =
         attachmentUrls.add(url)
         attachmentNames.add(att.getOrDefault("filename").getStr(""))
         attachmentMimes.add(att.getOrDefault("content_type").getStr(""))
+  ## Stickers (E17.4): sticker_items têm CDN próprio; entram como mídia
+  ## comum (o tipo vai em attachmentKind) — antes eram invisíveis.
+  var attachmentKind = imkUnknown
+  let stickers = d.getOrDefault("sticker_items")
+  if stickers != nil and stickers.kind == JArray:
+    for st in stickers:
+      let sid = st.getOrDefault("id").getStr("")
+      if sid.len == 0: continue
+      let (ext, mime) = case st.getOrDefault("format_type").getInt(1)
+                        of 3: ("json", "application/json")
+                        of 4: ("gif", "image/gif")
+                        else: ("png", "image/png")
+      let sname = st.getOrDefault("name").getStr("")
+      attachmentUrls.add "https://cdn.discordapp.com/stickers/" & sid & "." & ext
+      attachmentNames.add (if sname.len > 0: sname & "." & ext else: "sticker." & ext)
+      attachmentMimes.add mime
+      if attachmentKind == imkUnknown:
+        attachmentKind = imkSticker
+  if attachmentKind == imkUnknown and attachmentMimes.len > 0:
+    attachmentKind = mediaKindOf(attachmentMimes[0],
+                                  if attachmentNames.len > 0: attachmentNames[0] else: "")
   let hasMedia = attachmentUrls.len > 0
   if notes.len > 0:
     if content.len > 0: content.add("\n\n")
@@ -148,6 +171,7 @@ func parseMessageCreate(d: JsonNode): DsParseResult =
     attachmentUrls: attachmentUrls,
     attachmentNames: attachmentNames,
     attachmentMimes: attachmentMimes,
+    attachmentKind: attachmentKind,
     guildId:   d.getOrDefault("guild_id").getStr(""),
     originChannelId: d.getOrDefault("channel_id").getStr(""),
     referencedAuthorId:

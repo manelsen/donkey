@@ -16,6 +16,7 @@ import ../../core/pipeops
 import ../../core/types
 import ../../domain/agent_message
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ./common_runtime
 import ../identity/identity_resolver
 import ./teams
@@ -109,19 +110,23 @@ proc drainTeamsEvents*(a: var TeamsAdapter;
         chatId: groupChatId(act.conversationId), rawChannelId: sender,
         messageId: act.id, text: act.text, isGroup: act.isGroup,
         bot: act.bot)   ## the turn answers with that bot's persona
-      ## E9.4: the first attachment is downloaded for the turn (through the
-      ## port's downloadFile); the others are named.
+      ## E9.4/E17.4: the first attachment is downloaded for the turn (through
+      ## the port's downloadFile), classified; the others get the standard note.
       var unread: seq[string]
       for i, f in act.attachments:
         if i == 0:
           msg.mediaUrl = f.fileId
           msg.mediaFileName = f.name
           msg.mediaMimeType = f.mimeType
+          msg.mediaKind = mediaKindOf(f.mimeType, f.name)
         else:
-          unread.add(if f.name.len > 0: f.name elif f.mimeType.len > 0: f.mimeType else: "anexo")
+          let name = if f.name.len > 0: f.name elif f.mimeType.len > 0: f.mimeType else: "anexo"
+          unread.add mediaNote(InboundMedia(kind: mediaKindOf(f.mimeType, f.name),
+                                            name: name, mimeType: f.mimeType),
+                               "não baixado: só o primeiro anexo entra no turno")
       if unread.len > 0:
         if msg.text.len > 0: msg.text.add "\n\n"
-        msg.text.add "[Anexos não lidos: " & unread.join(", ") & "]"
+        msg.text.add unread.join("\n")
       let command = decideCommandRequest(CommandRequest(channel: ckTeams, text: msg.text))
       if command.route == crLocal and
           decideLocalCommandAction(command) == lcaContinueLink:

@@ -11,6 +11,7 @@ import donkey/core/log
 import donkey/core/pipeops
 import donkey/core/types
 import donkey/core/security/dm_policy
+import donkey/domain/media/inbound_pure
 import donkey/domain/message
 import ./google_chat_vectors
 
@@ -116,8 +117,10 @@ proc runMediaTests*() =
       let m = s.turns[0]
       check m.mediaUrl == "AbC-123_xyz=" and m.mediaFileName == "foto.png"
       check m.mediaMimeType == "image/png"
-      check "[Anexos não lidos: nota.pdf]" in m.text
-      check "[Arquivos do Drive, que o Donkey não acessa: plano.gdoc]" in m.text
+      check m.mediaKind == imkImage
+      check "[Documento recebido: nota.pdf" in m.text
+      check "não baixado" in m.text
+      check "plano.gdoc" in m.text and "Drive" in m.text
 
 when isMainModule:
   runTests()

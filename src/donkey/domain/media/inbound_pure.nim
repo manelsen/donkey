@@ -48,6 +48,15 @@ func mediaKindOf*(mimeType: string; fileName: string;
   if mime.len > 0 and mime != "application/octet-stream":
     return imkDocument
   let name = fileName.strip.toLowerAscii
+  if name.endsWith(".jpg") or name.endsWith(".jpeg") or name.endsWith(".png") or
+     name.endsWith(".gif") or name.endsWith(".webp") or name.endsWith(".bmp"):
+    return imkImage
+  if name.endsWith(".mp3") or name.endsWith(".ogg") or name.endsWith(".wav") or
+     name.endsWith(".m4a") or name.endsWith(".opus") or name.endsWith(".flac"):
+    return imkAudio
+  if name.endsWith(".mp4") or name.endsWith(".mov") or name.endsWith(".webm") or
+     name.endsWith(".mkv") or name.endsWith(".avi") or name.endsWith(".3gp"):
+    return imkVideo
   if name.endsWith(".pdf") or name.endsWith(".doc") or name.endsWith(".docx") or
      name.endsWith(".xls") or name.endsWith(".xlsx") or
      name.endsWith(".ppt") or name.endsWith(".pptx") or
