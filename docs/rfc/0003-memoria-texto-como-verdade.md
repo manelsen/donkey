@@ -321,6 +321,15 @@ Agora vai em blocos de 64 — duas chamadas p'ra 104 registros.
 Um detalhe que custou tempo: `pairs` de `JsonNode` só itera objeto (asserta
 `JObject`) — o array de `data` tem que ser lido por índice.
 
+## 5.10 Retenção automática de sessões (E36.2, 12/12/2026)
+
+O P4 virou decisão do mantenedor: **automática no mecanismo periódico do
+daemon, desligada por padrão** (`DONKEY_SESSION_RETENTION_DAYS`, o mesmo
+molde da retenção de anexos). Ligada com 90, a poda horária roda o
+`pruneSessions` do E36.1 em cada paddock — a sessão mais nova de cada
+pessoa continua intocável, qualquer que seja a idade. O caminho manual
+(`ctl session prune`) segue sendo a decisão olhando a lista.
+
 ## 6. Invariantes (cada uma com teste)
 
 - **I1.** O texto é a única fonte: apagar o índice e reindexar devolve o mesmo
