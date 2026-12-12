@@ -119,7 +119,12 @@ proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
   # trazer a porta (`127.0.0.1:9000`): a allowlist declara hosts, então a
   # checagem vale para a autoridade inteira e para o nome sem porta — um
   # agente A2A em loopback com porta explícita é o caso que expôs isto.
-  let host = if url.contains("//"): url.split("//")[1].split("/")[0] else: url
+  # Userinfo (`user:pass@host`) sai antes de tudo: não é host, e deixá-lo
+  # faria o nome errado passar na checagem (o destino real é o pós-@).
+  let rawAuthority = if url.contains("//"): url.split("//")[1].split("/")[0] else: url
+  let host =
+    if '@' in rawAuthority: rawAuthority[rawAuthority.rfind('@') + 1 .. ^1]
+    else: rawAuthority
   let hostOnly =
     if host.startsWith("["):
       let close = host.find(']')

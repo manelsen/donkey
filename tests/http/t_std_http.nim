@@ -34,6 +34,15 @@ proc runTests*() =
       let blocked = refused.get("http://127.0.0.1:1/ok")
       check blocked.isErr
       check "not in allowlist" in blocked.error
+      ## Userinfo não é host (review do PR #317): a autoridade
+      ## `evil.example:80@127.0.0.1` é o host 127.0.0.1 — permitir
+      ## `evil.example` não pode aprová-la, e declarar 127.0.0.1 aprova.
+      let spoofed = refused.get("http://other.example:80@127.0.0.1:1/ok")
+      check spoofed.isErr
+      check "not in allowlist" in spoofed.error
+      let declared = allowed.get("http://other.example:80@127.0.0.1:1/ok")
+      check declared.isErr
+      check "not in allowlist" notin declared.error
 
     test "newStdHttpAdapter is stateless value type":
       let a = newStdHttpAdapter()
