@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-12T20:50:47.120203+00:00",
+  "recorded_at": "2026-12-12T20:59:34.393898+00:00",
   "sdk": "a2a-sdk==1.4.1",
   "protocol_version": "0.3",
   "case": "fail",
@@ -7,7 +7,7 @@
     {
       "request": {
         "method": "POST",
-        "url": "http://127.0.0.1:41243/a2a/jsonrpc",
+        "url": "http://127.0.0.1:41241/a2a/jsonrpc",
         "body": {
           "method": "message/send",
           "params": {
@@ -17,7 +17,7 @@
             "message": {
               "contextId": "fixture-context",
               "kind": "message",
-              "messageId": "293fd65c-2ce4-4cfe-972a-81ea4f117fc3",
+              "messageId": "c4f22bc2-1eca-4cd7-bf6c-9d4247fdc05e",
               "parts": [
                 {
                   "kind": "text",
@@ -27,14 +27,14 @@
               "role": "user"
             }
           },
-          "id": "3cff5a9c-fba3-4e24-8d16-98969db54b46",
+          "id": "c6b925d6-fd7f-45ef-a91a-99f306f0b7bf",
           "jsonrpc": "2.0"
         }
       },
       "response": {
         "status": 200,
         "body": {
-          "id": "3cff5a9c-fba3-4e24-8d16-98969db54b46",
+          "id": "c6b925d6-fd7f-45ef-a91a-99f306f0b7bf",
           "jsonrpc": "2.0",
           "result": {
             "contextId": "fixture-context",
@@ -42,7 +42,7 @@
               {
                 "contextId": "fixture-context",
                 "kind": "message",
-                "messageId": "293fd65c-2ce4-4cfe-972a-81ea4f117fc3",
+                "messageId": "c4f22bc2-1eca-4cd7-bf6c-9d4247fdc05e",
                 "parts": [
                   {
                     "kind": "text",
@@ -50,12 +50,12 @@
                   }
                 ],
                 "role": "user",
-                "taskId": "103793f1-69f5-4b10-9bea-f00b42e4c2eb"
+                "taskId": "bbb43941-93df-4642-babf-b1d6fe783b69"
               },
               {
                 "contextId": "fixture-context",
                 "kind": "message",
-                "messageId": "338fdc10-18eb-4b7b-a94b-07092b042236",
+                "messageId": "511c3f43-347f-45ff-8d04-8fe2980d9ab9",
                 "parts": [
                   {
                     "kind": "text",
@@ -63,16 +63,16 @@
                   }
                 ],
                 "role": "agent",
-                "taskId": "103793f1-69f5-4b10-9bea-f00b42e4c2eb"
+                "taskId": "bbb43941-93df-4642-babf-b1d6fe783b69"
               }
             ],
-            "id": "103793f1-69f5-4b10-9bea-f00b42e4c2eb",
+            "id": "bbb43941-93df-4642-babf-b1d6fe783b69",
             "kind": "task",
             "status": {
               "message": {
                 "contextId": "fixture-context",
                 "kind": "message",
-                "messageId": "10529c25-2e5f-482f-8627-991d4194f419",
+                "messageId": "9aa15982-729a-40e5-bd62-41a7512db21e",
                 "parts": [
                   {
                     "kind": "text",
@@ -80,10 +80,10 @@
                   }
                 ],
                 "role": "agent",
-                "taskId": "103793f1-69f5-4b10-9bea-f00b42e4c2eb"
+                "taskId": "bbb43941-93df-4642-babf-b1d6fe783b69"
               },
               "state": "failed",
-              "timestamp": "2026-12-12T20:50:47.116637Z"
+              "timestamp": "2026-12-12T20:59:34.390103Z"
             }
           }
         }

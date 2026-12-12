@@ -175,6 +175,61 @@ async def run_version(base_url: str, protocol_version: str, port: int) -> None:
             await client.close()
 
 
+async def record_refusal(port: int) -> None:
+    """Um servidor só-0.3 (SDK antigo, segundo venv) recebendo um
+    SendMessage no fio JSON-RPC: a recusa que faz o cliente do Donkey
+    cair para o legado. O pedido é cru (httpx direto) porque o cliente
+    oficial, vendo o card, nunca tentaria a versão errada — quem tenta
+    é o nosso cliente."""
+    import os
+
+    v03_python = os.environ.get('A2A_V03_PYTHON', str(ROOT / '.venv-v03' / 'bin' / 'python'))
+    if not Path(v03_python).exists():
+        print(f'pulando refusal: {v03_python} não existe '
+              '(ver README: segundo venv com requirements-v0.3server.txt)')
+        return
+    base_url = f'http://127.0.0.1:{port}'
+    server = subprocess.Popen(
+        [v03_python, str(ROOT / 'agent_server_v0_3.py'), '--port', str(port)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        await wait_for_card(base_url)
+        exchanges: list = []
+        transport = RecordingTransport(exchanges)
+        body = {
+            'jsonrpc': '2.0',
+            'id': 1,
+            'method': 'SendMessage',
+            'params': {'message': {'messageId': str(uuid.uuid4()),
+                                   'contextId': 'fixture-context',
+                                   'role': 'ROLE_USER',
+                                   'parts': [{'text': 'hello'}]}},
+        }
+        async with httpx.AsyncClient(transport=transport) as client:
+            await client.post(base_url + '/', json=body,
+                              headers={'A2A-Version': '1.0'})
+        fixture = {
+            'recorded_at': datetime.now(timezone.utc).isoformat(),
+            'sdk': 'a2a-sdk==0.3.26',
+            'protocol_version': '0.3',
+            'case': 'refusal',
+            'note': 'servidor só-0.3 (SDK antigo) recebendo o método 1.0 '
+                    'SendMessage com A2A-Version 1.0: a recusa que dispara '
+                    'o fallback legado do cliente do Donkey',
+            'exchanges': exchanges,
+        }
+        out = FIXTURES / 'v0.3-0.3.26-refusal.json'
+        out.write_text(json.dumps(fixture, indent=2, ensure_ascii=False) + '\n',
+                       encoding='utf-8')
+        print(f'gravado {out} ({len(exchanges)} trocas)')
+    finally:
+        server.terminate()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            server.wait(timeout=5)
+
+
 async def amain(port: int) -> None:
     base_url = f'http://127.0.0.1:{port}'
     server = subprocess.Popen(
@@ -186,6 +241,7 @@ async def amain(port: int) -> None:
         await wait_for_card(base_url)
         for protocol_version in ('1.0', '0.3'):
             await run_version(base_url, protocol_version, port)
+        await record_refusal(port + 1)
     finally:
         server.terminate()
         with contextlib.suppress(subprocess.TimeoutExpired):

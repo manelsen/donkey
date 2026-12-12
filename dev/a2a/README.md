@@ -23,6 +23,7 @@ de trocas HTTP `{request, response}` na ordem em que aconteceram.
 | `slow` | `SendMessage` volta a tarefa em `TASK_STATE_WORKING`; o gravador faz polling com `GetTask`/`tasks/get` até completar |
 | `fail` | a tarefa termina em `TASK_STATE_FAILED` |
 | `direct` | a resposta é uma Message direta, sem tarefa |
+| `refusal` (só 0.3) | um servidor **só-0.3** (SDK antigo, segundo venv) recebendo o método 1.0 `SendMessage`: recusa `-32601 Method not found` — a que dispara o fallback legado do cliente do Donkey |
 
 O prefixo do texto (`slow`, `fail`, `direct`) escolhe o comportamento —
 ver `agent_server.py`.
@@ -44,6 +45,18 @@ uv pip install --python dev/a2a/.venv/bin/python -r dev/a2a/requirements.txt
 # gravar (sobe o servidor em 127.0.0.1:41241, conversa, derruba o servidor)
 dev/a2a/.venv/bin/python dev/a2a/record.py --port 41241
 ```
+
+O caso `refusal` pede um **segundo** venv, com o SDK antigo — o SDK novo
+não tem servidor só-0.3 (o compat dele traduz para dentro):
+
+```sh
+uv venv dev/a2a/.venv-v03
+uv pip install --python dev/a2a/.venv-v03/bin/python -r dev/a2a/requirements-v0.3server.txt
+# com pip: python3 -m venv dev/a2a/.venv-v03 && dev/a2a/.venv-v03/bin/pip install -r dev/a2a/requirements-v0.3server.txt
+```
+
+Sem esse venv o gravador pula o `refusal` com um aviso (os outros casos
+regravam normalmente); `A2A_V03_PYTHON` aponta para outro interpretador.
 
 O script imprime um `gravado ...` por arquivo. Fixtures antigas de uma
 versão anterior do SDK ficam no diretório até você decidir apagá-las —
