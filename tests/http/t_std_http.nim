@@ -1,7 +1,8 @@
 ## StdHttpAdapter — HttpPort concept satisfaction test.
 ## No live HTTP calls: concept check is compile-time; the suite just confirms it runs.
 
-import std/[options, unittest]
+import std/[options, strutils, unittest]
+import donkey/core/pipeops
 import donkey/ports/http
 import donkey/adapters/http/std_http
 
@@ -17,6 +18,22 @@ proc runTests*() =
     test "runtime port exposes a no-redirect POST":
       let port = newStdHttpAdapter().toRuntimePort()
       check port.postNoRedirect != nil
+
+    test "allowlist matches the host with an explicit port too":
+      ## E15.5: autoridade com porta (`127.0.0.1:9000`) contra allowlist
+      ## declarada por host (`127.0.0.1`) — o caminho A2A em loopback.
+      let allowed = newStdHttpAdapter(timeout = 2, maxRetries = 1,
+                                      circuitBreaker = false,
+                                      allowlist = @["127.0.0.1"])
+      let res = allowed.get("http://127.0.0.1:1/ok")
+      check res.isErr   ## nada escuta na porta 1: erro de conexão, não de allowlist
+      check "not in allowlist" notin res.error
+      let refused = newStdHttpAdapter(timeout = 2, maxRetries = 1,
+                                      circuitBreaker = false,
+                                      allowlist = @["other.example"])
+      let blocked = refused.get("http://127.0.0.1:1/ok")
+      check blocked.isErr
+      check "not in allowlist" in blocked.error
 
     test "newStdHttpAdapter is stateless value type":
       let a = newStdHttpAdapter()
