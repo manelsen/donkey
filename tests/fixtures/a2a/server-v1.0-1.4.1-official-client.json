@@ -1,0 +1,177 @@
+{
+  "recorded_at": "2026-12-12T21:07:07.599770+00:00",
+  "sdk": "a2a-sdk==1.4.1",
+  "protocol_version": "1.0",
+  "case": "official-client",
+  "note": "pedidos do cliente oficial (não-streaming) ao servidor do Donkey em dev/a2a/donkey_test_server.nim (E15.2)",
+  "exchanges": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:41261/.well-known/agent-card.json",
+        "body": ""
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "name": "Donkey",
+          "description": "Assistente do Donkey para o teste do cliente oficial (E15.2).",
+          "supportedInterfaces": [
+            {
+              "url": "http://127.0.0.1:41261/a2a",
+              "protocolBinding": "JSONRPC",
+              "protocolVersion": "1.0"
+            }
+          ],
+          "version": "0.0.0-test",
+          "capabilities": {
+            "streaming": false,
+            "pushNotifications": false,
+            "extensions": []
+          },
+          "defaultInputModes": [
+            "text/plain"
+          ],
+          "defaultOutputModes": [
+            "text/plain"
+          ],
+          "skills": [
+            {
+              "id": "assistant",
+              "name": "Assistant",
+              "description": "Answers and carries out requests in writing, as the person who paired this agent.",
+              "tags": [
+                "assistant",
+                "text"
+              ]
+            }
+          ],
+          "securitySchemes": {
+            "bearer": {
+              "httpAuthSecurityScheme": {
+                "scheme": "Bearer"
+              }
+            }
+          },
+          "securityRequirements": [
+            {
+              "schemes": {
+                "bearer": {
+                  "list": []
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41261/a2a",
+        "body": {
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "c547390b-dfe9-4779-a508-1e6622711ee3",
+              "contextId": "official-client",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "hello"
+                }
+              ]
+            },
+            "configuration": {}
+          },
+          "id": "defbe4ce-abb8-4cf3-8bed-0d045d1340f0",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": "defbe4ce-abb8-4cf3-8bed-0d045d1340f0",
+          "result": {
+            "task": {
+              "id": "id1",
+              "contextId": "official-client",
+              "status": {
+                "state": "TASK_STATE_COMPLETED",
+                "timestamp": "2026-12-12T00:00:00Z",
+                "message": {
+                  "role": "ROLE_AGENT",
+                  "parts": [
+                    {
+                      "text": "ana leu: hello"
+                    }
+                  ]
+                }
+              },
+              "artifacts": [
+                {
+                  "artifactId": "id1-reply",
+                  "name": "reply",
+                  "parts": [
+                    {
+                      "text": "ana leu: hello"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41261/a2a",
+        "body": {
+          "method": "GetTask",
+          "params": {
+            "id": "id1"
+          },
+          "id": "f2e716f5-f0ee-4383-af4e-09bf2aecfbbd",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "jsonrpc": "2.0",
+          "id": "f2e716f5-f0ee-4383-af4e-09bf2aecfbbd",
+          "result": {
+            "id": "id1",
+            "contextId": "official-client",
+            "status": {
+              "state": "TASK_STATE_COMPLETED",
+              "timestamp": "2026-12-12T00:00:00Z",
+              "message": {
+                "role": "ROLE_AGENT",
+                "parts": [
+                  {
+                    "text": "ana leu: hello"
+                  }
+                ]
+              }
+            },
+            "artifacts": [
+              {
+                "artifactId": "id1-reply",
+                "name": "reply",
+                "parts": [
+                  {
+                    "text": "ana leu: hello"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
