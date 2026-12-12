@@ -91,3 +91,16 @@ cache do resolver do sistema operacional).
    IRC e e-mail resolvem no `std/net` sem conferência. Se a promessa "um
    endereço conferido é o endereço conectado" deve valer para eles também,
    é decisão nova — não está nas R1–R7.
+
+## Decisão de desenho do E14.1 (mantenedor, 12/12/2026)
+
+Como declarar os destinos internos que podem resolver para endereço
+privado: **a allowlist do adapter exempta**. No transporte: resolvem-se
+todos os endereços do nome; se o host (ou `host:port`) está na allowlist
+do adapter, é destino declarado e conecta; fora dela, **qualquer**
+endereço privado no resultado recusa a requisição inteira — nenhum
+destino é tentado. Providers locais (Ollama e afins) passam a declarar o
+host da base na allowlist no wiring. IP literal na URL e `localhost`
+declaram o destino por si (não há nome para rebindar) e não passam pela
+conferência — é o que mantém os servidores de teste em `127.0.0.1`
+funcionando sem allowlist.
