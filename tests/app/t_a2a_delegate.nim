@@ -21,12 +21,15 @@ import donkey/domain/a2a/a2a_client_pure
 import donkey/ports/http
 
 var gSent {.threadvar.}: seq[(string, string, string, seq[string])]  ## url, body, auth, allowHosts
+var gTimeouts {.threadvar.}: seq[int]
 var gAnswers {.threadvar.}: seq[string]
 var gDecision {.threadvar.}: ApprovalStatus
 var gSummaries {.threadvar.}: seq[string]
 
-proc fakePost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+proc fakePost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string];
+                timeoutSec: int):
     Future[Result[HttpResponse, string]] {.async: (raises: []).} =
+  gTimeouts.add timeoutSec
   var auth = ""
   for (k, v) in headers:
     if k == "Authorization": auth = v
@@ -172,6 +175,16 @@ proc runTests*() =
       check gSent.len == 3
       check parseJson(gSent[1][1])["method"].getStr == "message/send"
       check parseJson(gSent[2][1])["method"].getStr == "tasks/get"
+
+    test "the agent's timeout_sec reaches the post":
+      prepare([task("TASK_STATE_COMPLETED", "ok")])
+      useA2aAgents(@[A2aAgent(name: "planner", url: "https://p.example/a2a",
+                              tokenEnv: "A2A_PLANNER_TOKEN", host: "p.example",
+                              timeoutSec: 45)])
+      gTimeouts = @[]
+      let r = call(ask)
+      check "ok" in r.text
+      check gTimeouts == @[45]
 
     test "a failed task is reported as such":
       prepare([task("TASK_STATE_FAILED", "sem quartos")])

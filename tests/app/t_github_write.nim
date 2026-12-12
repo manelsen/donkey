@@ -24,7 +24,7 @@ var gTokens {.threadvar.}: Table[string, string]
 var gDecision {.threadvar.}: ApprovalStatus
 var gSummaries {.threadvar.}: seq[string]
 
-proc fakePost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+proc fakePost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]; timeoutSec: int):
     Future[Result[HttpResponse, string]] {.async: (raises: []).} =
   var auth = ""
   for (k, v) in headers:
@@ -32,7 +32,7 @@ proc fakePost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[strin
   gSent.add(("POST", url, body, auth))
   return ok(HttpResponse(status: 201, body: """{"number":12,"html_url":"https://github.com/o/r/issues/12"}"""))
 
-proc fakePatch(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+proc fakePatch(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]; timeoutSec: int):
     Future[Result[HttpResponse, string]] {.async: (raises: []).} =
   gSent.add(("PATCH", url, body, ""))
   return ok(HttpResponse(status: 200, body: """{"html_url":"https://github.com/o/r/issues/3"}"""))

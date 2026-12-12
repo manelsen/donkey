@@ -454,23 +454,28 @@ proc offLoopHttpGet(url: string; headers: seq[HttpHeader]; allowHosts: seq[strin
   except CatchableError as e:
     return err(e.msg)
 
-proc offLoopHttpPost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+proc offLoopHttpPost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string];
+                      timeoutSec: int):
     Future[Result[HttpResponse, string]] {.async: (raises: []).} =
-  ## An export (OTLP) on the blocking executor, from plain data.
+  ## An export (OTLP) — or an A2A call with the agent's own deadline
+  ## (E15.3) — on the blocking executor, from plain data.
   try:
     return await runOffLoop(httpPostJob, HttpPostJob(url: url, body: body, headers: headers,
-      allowHosts: allowHosts, timeoutSec: OffLoopHttpTimeoutSec))
+      allowHosts: allowHosts,
+      timeoutSec: if timeoutSec > 0: timeoutSec else: OffLoopHttpTimeoutSec))
   except CancelledError:
     return err("cancelled")
   except CatchableError as e:
     return err(e.msg)
 
-proc offLoopHttpPatch(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+proc offLoopHttpPatch(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string];
+                       timeoutSec: int):
     Future[Result[HttpResponse, string]] {.async: (raises: []).} =
   ## A GitHub write (closing an issue) on the blocking executor.
   try:
     return await runOffLoop(httpPostJob, HttpPostJob(patch: true, url: url, body: body,
-      headers: headers, allowHosts: allowHosts, timeoutSec: OffLoopHttpTimeoutSec))
+      headers: headers, allowHosts: allowHosts,
+      timeoutSec: if timeoutSec > 0: timeoutSec else: OffLoopHttpTimeoutSec))
   except CancelledError:
     return err("cancelled")
   except CatchableError as e:
