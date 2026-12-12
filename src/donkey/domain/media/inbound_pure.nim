@@ -95,7 +95,7 @@ func mediaNote*(m: InboundMedia; unreadReason = ""): string =
   ## tratou de ler, ou o tipo não tem o que ler).
   let label = kindLabel(m.kind)
   if m.kind in {imkLocation, imkContact, imkPoll}:
-    return "[" & label & " recebida: " & m.detail & "]"
+    return "[" & label & (if m.kind == imkContact: " recebido: " else: " recebida: ") & m.detail & "]"
   var parts: seq[string]
   if m.name.len > 0:
     parts.add m.name
@@ -108,7 +108,7 @@ func mediaNote*(m: InboundMedia; unreadReason = ""): string =
     specs.add humanSize(m.sizeBytes)
   if m.pages > 0:
     specs.add $m.pages & " página" & (if m.pages == 1: "" else: "s")
-  result = "[" & label & " recebida"
+  result = "[" & label & (if m.kind in {imkImage, imkSticker}: " recebida" else: " recebido")
   if parts.len > 0:
     result.add ": " & parts.join(", ")
   if specs.len > 0:

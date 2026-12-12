@@ -16,6 +16,7 @@
 import std/[json, strutils]
 import ../../core/pipeops
 import ../../domain/message
+import ../media/inbound_pure
 
 # ── Domain types ──────────────────────────────────────────────────────────────
 
@@ -36,6 +37,8 @@ type
     mediaFileId*: string   ## Telegram file_id for download (if hasMedia)
     mediaFileName*: string ## original document name, when provided
     mediaMimeType*: string ## original MIME type, when provided
+    mediaKind*:   InboundMediaKind  ## tipo classificado (E17.2); imkUnknown sem mídia
+    mediaDurationSec*: int64        ## duração de voz/áudio/vídeo, quando declarada
     mediaGroupId*: string  ## album id, when the message belongs to one
     threadId*:    string   ## message_thread_id for forum topics
     isGroup*:     bool     ## true for group/supergroup chats
@@ -97,41 +100,102 @@ func extractChatKey(tgMsg: JsonNode): string =
   let fromId   = senderId(tgMsg)
   if chatType in ["group", "supergroup"]: $chatId else: $fromId
 
-func extractMediaFileId(tgMsg: JsonNode): string =
-  ## Returns the best file_id for photos, documents, or voice clips.
-  ## Picks the largest photo variant (last in the array).
+type
+  MediaPick = object
+    fileId, name, mime: string
+    kind: InboundMediaKind
+    durationSec: int64
+
+func pickMedia(tgMsg: JsonNode): MediaPick =
+  ## A melhor mídia da mensagem (E17.2): foto (maior variante), documento,
+  ## voz, áudio, vídeo, nota de vídeo, figurinha ou animação — o tipo vai
+  ## classificado, para a nota do turno dizer o que chegou.
   if tgMsg.hasKey("photo"):
     let photos = tgMsg["photo"]
     if photos.kind == JArray and photos.len > 0:
-      return photos[^1].getOrDefault("file_id").getStr("")
-  elif tgMsg.hasKey("document"):
-    return tgMsg["document"].getOrDefault("file_id").getStr("")
-  elif tgMsg.hasKey("voice"):
-    return tgMsg["voice"].getOrDefault("file_id").getStr("")
-  ""
-
-func extractMediaFileName(tgMsg: JsonNode): string =
-  ## Returns the original document name, or a synthetic name for media.
+      return MediaPick(fileId: photos[^1].getOrDefault("file_id").getStr(""),
+                       name: "photo.jpg", mime: "image/jpeg", kind: imkImage)
   if tgMsg.hasKey("document"):
-    let name = tgMsg["document"].getOrDefault("file_name").getStr("")
-    if name.len > 0:
-      return name
-  elif tgMsg.hasKey("photo"):
-    return "photo.jpg"
-  elif tgMsg.hasKey("voice"):
-    return "voice.ogg"
-  ""
+    let doc = tgMsg["document"]
+    let mime = doc.getOrDefault("mime_type").getStr("")
+    let name = doc.getOrDefault("file_name").getStr("")
+    return MediaPick(fileId: doc.getOrDefault("file_id").getStr(""),
+                     name: (if name.len > 0: name else: "document"), mime: mime,
+                     kind: mediaKindOf(mime, name),
+                     durationSec: doc.getOrDefault("duration").getInt)
+  if tgMsg.hasKey("voice"):
+    let v = tgMsg["voice"]
+    return MediaPick(fileId: v.getOrDefault("file_id").getStr(""),
+                     name: "voice.ogg", mime: "audio/ogg", kind: imkVoice,
+                     durationSec: v.getOrDefault("duration").getInt)
+  if tgMsg.hasKey("audio"):
+    let a = tgMsg["audio"]
+    let mime = a.getOrDefault("mime_type").getStr("")
+    let name = a.getOrDefault("file_name").getStr("")
+    return MediaPick(fileId: a.getOrDefault("file_id").getStr(""),
+                     name: (if name.len > 0: name else: "audio"), mime: mime,
+                     kind: imkAudio,
+                     durationSec: a.getOrDefault("duration").getInt)
+  if tgMsg.hasKey("video"):
+    let v = tgMsg["video"]
+    return MediaPick(fileId: v.getOrDefault("file_id").getStr(""),
+                     name: v.getOrDefault("file_name").getStr(""),
+                     mime: v.getOrDefault("mime_type").getStr(""),
+                     kind: imkVideo,
+                     durationSec: v.getOrDefault("duration").getInt)
+  if tgMsg.hasKey("video_note"):
+    let v = tgMsg["video_note"]
+    return MediaPick(fileId: v.getOrDefault("file_id").getStr(""),
+                     name: "video_note.mp4", mime: "video/mp4", kind: imkVideo,
+                     durationSec: v.getOrDefault("duration").getInt)
+  if tgMsg.hasKey("sticker"):
+    let s = tgMsg["sticker"]
+    return MediaPick(fileId: s.getOrDefault("file_id").getStr(""),
+                     name: "sticker.webp", mime: "image/webp", kind: imkSticker)
+  if tgMsg.hasKey("animation"):
+    let a = tgMsg["animation"]
+    let mime = a.getOrDefault("mime_type").getStr("")
+    let name = a.getOrDefault("file_name").getStr("")
+    return MediaPick(fileId: a.getOrDefault("file_id").getStr(""),
+                     name: (if name.len > 0: name else: "animation.gif"),
+                     mime: (if mime.len > 0: mime else: "image/gif"),
+                     kind: imkImage,
+                     durationSec: a.getOrDefault("duration").getInt)
+  MediaPick(kind: imkUnknown)
 
-func extractMediaMimeType(tgMsg: JsonNode): string =
-  ## Returns the document MIME type, or a sensible media fallback.
-  if tgMsg.hasKey("document"):
-    let mime = tgMsg["document"].getOrDefault("mime_type").getStr("")
-    if mime.len > 0:
-      return mime
-  elif tgMsg.hasKey("photo"):
-    return "image/jpeg"
-  elif tgMsg.hasKey("voice"):
-    return "audio/ogg"
+func specialNote(tgMsg: JsonNode): string =
+  ## Localização, contato e enquete não têm arquivo: o que chega ao turno
+  ## é a nota do E17.1 com o próprio dado (M1: nada some em silêncio).
+  if tgMsg.hasKey("location"):
+    let loc = tgMsg["location"]
+    var detail = $loc.getOrDefault("latitude").getFloat &
+                 ", " & $loc.getOrDefault("longitude").getFloat
+    let venue = loc.getOrDefault("venue")
+    let title = venue.getOrDefault("title").getStr("")
+    let address = venue.getOrDefault("address").getStr("")
+    if title.len > 0 or address.len > 0:
+      detail.add " (" & title &
+        (if address.len > 0: (if title.len > 0: ", " else: "") & address else: "") & ")"
+    return mediaNote(InboundMedia(kind: imkLocation, detail: detail))
+  if tgMsg.hasKey("contact"):
+    let c = tgMsg["contact"]
+    var detail = (c.getOrDefault("first_name").getStr("") & " " &
+                  c.getOrDefault("last_name").getStr("")).strip
+    let phone = c.getOrDefault("phone_number").getStr("")
+    if phone.len > 0:
+      if detail.len > 0: detail.add ", "
+      detail.add phone
+    if detail.len > 0:
+      return mediaNote(InboundMedia(kind: imkContact, detail: detail))
+  if tgMsg.hasKey("poll"):
+    let p = tgMsg["poll"]
+    var options: seq[string]
+    for o in p.getOrDefault("options"):
+      options.add o.getOrDefault("text").getStr("")
+    let question = p.getOrDefault("question").getStr("")
+    if question.len > 0:
+      let detail = question & " (" & options.join(", ") & ")"
+      return mediaNote(InboundMedia(kind: imkPoll, detail: detail))
   ""
 
 # ── Public pure API ───────────────────────────────────────────────────────────
@@ -192,10 +256,13 @@ func parseUpdate*(upd: JsonNode): TgParseResult =
     if isBotUpdate(upd):
       return TgParseResult(kind: tukUnknown)
     let fromId  = senderId(tgMsg)
-    let text      = tgMsg |> extractTextFrom
-    let mediaId   = tgMsg |> extractMediaFileId
-    let mediaName = tgMsg |> extractMediaFileName
-    let mediaMime = tgMsg |> extractMediaMimeType
+    var text      = tgMsg |> extractTextFrom
+    let pick      = pickMedia(tgMsg)
+    let mediaId   = pick.fileId
+    let mediaName = pick.name
+    let mediaMime = pick.mime
+    if text.len == 0 and mediaId.len == 0:
+      text = specialNote(tgMsg)   ## localização/contato/enquete viram nota (M1)
     let sessKey   = tgMsg |> extractChatKey
     let chanId    = $tgMsg["message_id"].getInt()
     let chatType  = tgMsg["chat"].getOrDefault("type").getStr("private")
@@ -223,6 +290,8 @@ func parseUpdate*(upd: JsonNode): TgParseResult =
       mediaFileId:   mediaId,
       mediaFileName: mediaName,
       mediaMimeType: mediaMime,
+      mediaKind:     pick.kind,
+      mediaDurationSec: pick.durationSec,
       mediaGroupId:  groupId,
       threadId:      threadId,
       isGroup:       chatType in ["group", "supergroup"],
@@ -256,6 +325,8 @@ func toInbound*(r: TgParseResult; userId: UserId;
     mediaUrl:     mediaUrl,
     mediaFileName: r.mediaFileName,
     mediaMimeType: r.mediaMimeType,
+    mediaKind:     r.mediaKind,
+    mediaDurationSec: r.mediaDurationSec,
     isGroup:       r.isGroup,
     mediaGroupId:  r.mediaGroupId,
     threadId:      r.threadId,

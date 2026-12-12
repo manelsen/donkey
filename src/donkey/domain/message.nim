@@ -3,6 +3,7 @@
 
 import std/[sets, strutils]
 import ../core/types
+import ./media/inbound_pure
 
 export types
 
@@ -69,6 +70,8 @@ type
     mediaUrl*:   string       ## non-empty when message has attachment
     mediaFileName*: string    ## original attachment name when known
     mediaMimeType*: string    ## attachment MIME type when known
+    mediaKind*:  InboundMediaKind  ## tipo classificado da mídia (E17.1); imkUnknown = não classificado
+    mediaDurationSec*: int64  ## duração de áudio/vídeo quando o canal a declara
     isGroup*:    bool         ## true for group/supergroup chats
     mediaGroupId*: string     ## album id when the update belongs to one
     threadId*:   string       ## forum topic / thread id when present
