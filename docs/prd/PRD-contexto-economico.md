@@ -84,7 +84,9 @@ Propostas, aguardando decisão:
   transcript, não do arquivo inteiro.
 - **P4.** Sessões ganham **retenção** (sugestão: 90 dias, com
   `ctl sessions prune`), como já existe para anexos, ledger, traços e
-  cartas mortas.
+  cartas mortas. **Decidida (mantenedor, 12/12/2026) e aplicada:**
+  manual no E36.1 e automática no E36.2, desligada por padrão
+  (`DONKEY_SESSION_RETENTION_DAYS`), 90 dias quando ligada.
 
 ## 4. O que a pessoa vive
 
