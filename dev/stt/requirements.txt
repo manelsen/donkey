@@ -1,0 +1,15 @@
+# Ambiente do gravador de STT (PRD Mídia, E18.0). Local por padrão
+# (faster-whisper + PyAV pinados — av>=17 removeu o kwarg metadata_errors
+# que o faster-whisper usa, por isso o teto) e edge-tts para regenerar
+# os áudios de fala. O modo remoto (STT_REMOTO=1) é só stdlib.
+faster-whisper==1.2.1
+av==16.0.1
+ctranslate2==4.9.3
+edge-tts==7.4.2
+tokenizers==0.23.3
+huggingface-hub==2.7.0
+numpy==2.5.5
+tqdm==4.70.1
+anyio==4.16.0
+httpx==0.29.0
+aiohttp==3.14.5

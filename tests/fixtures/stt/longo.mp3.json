@@ -1,0 +1,10 @@
+{
+  "recorded_at": "2026-12-13T00:30:49.300498+00:00",
+  "via": "local/faster-whisper-tiny",
+  "audio": "longo.mp3",
+  "response": {
+    "text": "Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio. Este é uma frase longa para o teste de transcrição de áudio.",
+    "language": "pt",
+    "duration": 107.856
+  }
+}
