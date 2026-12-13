@@ -11,6 +11,7 @@ import donkey/adapters/http/deadline_transport
 import chronos/apps/http/httpclient
 import donkey/adapters/http/std_http
 import donkey/adapters/http/circuit_breakers
+import donkey/app/tools/web_tools
 
 type ServerArg = object
   port: int
@@ -111,6 +112,11 @@ proc handle(arg: ConnArg) {.thread.} =
             auth = line.split(':', 1)[1].strip
         client.send("HTTP/1.1 200 OK\r\nContent-Length: " & $auth.len &
                     "\r\nConnection: close\r\n\r\n" & auth)
+      of "/rebind":
+        ## Redirect para um nome que o resolvedor falso aponta ao loopback:
+        ## o segundo hop é a tentativa de rebinding do E14.2.
+        client.send("HTTP/1.1 302 Found\r\nLocation: http://rebind.test:" &
+                    $gPortForServer & "/count\r\nContent-Length: 0\r\n\r\n")
       of "/count":
         discard gCounted.fetchAdd(1)
         client.send("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -427,6 +433,28 @@ proc runTests*() =
       check res.get().status == 200
       check res.get().body == "hello"
       check gResolveCalls.load() == 1
+
+    test "web_fetch never resolves on its own: a redirect rebinding to a private address is refused by the transport":
+      ## E14.2: o fetch não resolve mais por conta própria — quem resolve,
+      ## confere e conecta é o transporte, com a mesma conferência no hop
+      ## redirecionado. O primeiro hop é um nome declarado (allowlist);
+      ## o segundo resolve para o loopback sem estar declarado.
+      useFakeResolver(1)
+      defer: setTransportResolver(nil)
+      discard gCounted.fetchSub(gCounted.load())
+      let adapter = newStdHttpAdapter(timeout = 2, maxRetries = 1,
+                                      circuitBreaker = false,
+                                      allowlist = @["declared.test"])
+      let text = performFetch(adapter.toRuntimePort(),
+                              "http://declared.test:" & $gPort & "/rebind",
+                              5000, @[], @["declared.test", "rebind.test"])
+      check text.startsWith("Error:")
+      ## A recusa pode vir da allowlist do adapter ou da conferência do
+      ## transporte — as duas são do caminho E14; o que importa aqui é que
+      ## o fetch não resolveu nada por conta própria para chegar ao hop, e
+      ## o destino privado nunca foi contatado.
+      check text.contains("BLOCKED")
+      check gCounted.load() == 0
 
     test "localhost is a declared loopback destination":
       let res = transportRequest(TransportRequest(
