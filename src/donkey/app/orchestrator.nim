@@ -672,28 +672,41 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
         let heard = await runSpeech(SpeechJob(kind: sjTranscribe,
             path: ctx.paddockDir / path, settings: speech), ctx)
         if heard.ok: ok(heard.text) else: err(heard.error)
-    ## E19.3: com /transcricao, a transcrição volta direto (sem modelo),
-    ## como o encaminhado do E18.2; limite/falha seguem o caminho da nota.
+    ## E20.3: a transcrição passa pelo mesmo reconhecimento de resposta
+    ## antes do modelo — um "sim" falado decide como texto (A3), e o turno
+    ## nem começa. Transcreve-se uma vez; o resultado é reusado abaixo.
     let overLimit = speech.sttMaxMinutes > 0 and
       userPayload.audioDurationSec > int64(speech.sttMaxMinutes) * 60
-    if prefs.transcript and transcribe != nil and not overLimit:
-      let heard = await transcribe(userPayload.audioPath)
-      if heard.isOk and heard.get.strip.len > 0:
-        audioTranscript = heard.get.strip
-        let stripped = stripAttachmentNotes(userPayload.text, userPayload.audioPath)
-        userPayload.text =
-          if stripped.strip.len > 0: stripped & "\n\n" & audioTranscript
-          else: audioTranscript
-      else:
+    var heard: Result[string, string]
+    var haveHeard = false
+    if transcribe != nil and not overLimit:
+      heard = await transcribe(userPayload.audioPath)
+      haveHeard = true
+      if heard.isOk:
+        let reply = tryHandleApprovalInput(turnSetup.uid, heard.get)
+        if reply.isSome:
+          result.history = addUserTurn(result.history, heard.get.strip, "")
+          await globalOutbox.put(OutboundMessage(userId: turnSetup.uid,
+              channel: msg.channel, text: reply.get, replyTo: msg.replyTo,
+              replyKind: rkFinalAnswer, bridgeToken: msg.bridgeToken))
+          return
+    let cachedTranscribe: TranscribeFn =
+      if haveHeard:
         let cached = heard
-        userPayload.text = await withTranscript(userPayload.text, userPayload.audioPath,
-            mediaKindFromName(userPayload.audioKind), userPayload.audioDurationSec,
-            userPayload.audioMime, speech.sttMaxMinutes,
-            proc(path: string): Future[Result[string, string]] {.async.} = cached)
+        proc(path: string): Future[Result[string, string]] {.async.} = cached
+      else: transcribe
+    ## E19.3: com /transcricao, a transcrição volta direto (sem modelo),
+    ## como o encaminhado do E18.2; limite/falha seguem o caminho da nota.
+    if prefs.transcript and haveHeard and heard.isOk and heard.get.strip.len > 0:
+      audioTranscript = heard.get.strip
+      let stripped = stripAttachmentNotes(userPayload.text, userPayload.audioPath)
+      userPayload.text =
+        if stripped.strip.len > 0: stripped & "\n\n" & audioTranscript
+        else: audioTranscript
     else:
       userPayload.text = await withTranscript(userPayload.text, userPayload.audioPath,
           mediaKindFromName(userPayload.audioKind), userPayload.audioDurationSec,
-          userPayload.audioMime, speech.sttMaxMinutes, transcribe)
+          userPayload.audioMime, speech.sttMaxMinutes, cachedTranscribe)
   if audioTranscript.len > 0:
     result.history = addUserTurn(result.history, audioTranscript, "")
     await globalOutbox.put(OutboundMessage(userId: turnSetup.uid,

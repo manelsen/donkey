@@ -11,6 +11,10 @@ import chronos/asyncsync
 import donkey/config/environment
 import donkey/domain/agent_message
 import donkey/domain/message
+import donkey/domain/media/inbound_pure
+import donkey/app/approval_runtime
+import donkey/adapters/state/approval_store
+import donkey/core/security/approval
 import donkey/domain/personality
 import donkey/domain/more_tools
 import donkey/domain/memory/query_policy_pure
@@ -25,8 +29,10 @@ import donkey/app/tool_agent
 import donkey/app/orchestrator
 import donkey/app/named_agents
 import donkey/ports/provider
+import donkey/ports/http
 import donkey/app/provider_executor
 import donkey/app/session_manager
+import donkey/app/session_bootstrap
 import donkey/app/session_state
 import donkey/ports/tool
 import donkey/ports/turn_journal
@@ -50,6 +56,7 @@ proc stubCompleteEmpty(req: CompletionRequest): Result[CompletionResponse, strin
   ok(CompletionResponse(text: "", inputTokens: 1, outputTokens: 1))
 
 var retryStubCalls = 0
+var voiceCompleteCalls = 0
 
 proc stubCompleteRetry(req: CompletionRequest): Result[CompletionResponse, string] =
   inc retryStubCalls
@@ -1599,6 +1606,62 @@ proc runTests*() =
       let (first, second) = waitFor doTest()
       check "voz" in first and "resposta" in first
       check second == "resposta"
+
+  suite "voice decides approval (E20.3)":
+    proc voiceTurn(transcript: string): Future[(string, ApprovalStatus)] {.async.} =
+      let dir = getTempDir() / "donkey_orch_voice_decide"
+      removeDir(dir)
+      createDir(dir / "u1" / "attachments")
+      writeFile(dir / "u1" / "USER.md", "# Test")
+      writeFile(dir / "u1" / "attachments" / "voice.ogg", "ogg")
+      let mem = MdFileAdapter(paddocksDir: dir)
+      let store = newApprovalStore(dir / "state" / "approvals.json")
+      configureApprovalService(store.toApprovalPort(), @["bash"])
+      defer: resetApprovalService()
+      let req = store.create("u1", "telegram", "bash", "ls", 60_000, epochMs()).get()
+      let fakeHttp = HttpRuntimePort(
+        post: proc(url, body: string; headers: seq[HttpHeader] = @[]):
+                Result[HttpResponse, string] {.gcsafe, raises: [].} =
+          ok(HttpResponse(status: 200, body: $(%* {"text": transcript}))))
+      voiceCompleteCalls = 0
+      let completeFn: CompleteFn =
+        proc(req: CompletionRequest): Result[CompletionResponse, string]
+            {.gcsafe, raises: [].} =
+          inc voiceCompleteCalls
+          ok(CompletionResponse(text: "pong"))
+      let inbox = newAsyncQueue[AgentMessage]()
+      let outbox = newAsyncQueue[OutboundMessage]()
+      var session = makeSessionEntry()
+      session.inbox = inbox
+      let env = environmentOf({"DONKEY_DEBOUNCE_MIN_MS": "10",
+                               "DONKEY_DEBOUNCE_SHORT_EXT_MS": "10",
+                               "DONKEY_STT_API_KEY": "k"})
+      let orchFut = runOrchestrator(inbox, addr session, outbox, mem.toRuntimePort(),
+        completeFn, fakeHttp, StreamFactory(), @[], @[], dir / "u1",
+        newSessionState(), env = env, fs = newFsAdapter())
+      let msg = InboundMessage(userId: UserId("u1"), channel: ckTelegram,
+        text: "[nota]", mediaKind: imkVoice,
+        mediaFileName: "attachments/voice.ogg", mediaMimeType: "audio/ogg",
+        mediaDurationSec: 4)
+      await inbox.put(newTaskMsg("m1", tkUserMsg, "u1", encodeSessionPayload(msg)))
+      let sent = await outbox.get()
+      await inbox.put(newCancelMsg())
+      await orchFut
+      let finalStatus = store.status(req.id).get()
+      removeDir(dir)
+      return (sent.text, finalStatus)
+
+    test "transcribed sim decides without a model call":
+      let (text, status) = waitFor voiceTurn("sim")
+      check voiceCompleteCalls == 0
+      check "Aprovado" in text
+      check status == apsApproved
+
+    test "transcribed sim with more words does not decide":
+      let (text, status) = waitFor voiceTurn("sim, e manda também o relatório")
+      check voiceCompleteCalls >= 1
+      check status == apsPending
+      check text == "pong"
 
   suite "normal turn helpers":
 
