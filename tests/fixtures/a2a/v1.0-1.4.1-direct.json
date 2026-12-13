@@ -1,0 +1,52 @@
+{
+  "recorded_at": "2026-12-12T22:22:06.120319+00:00",
+  "sdk": "a2a-sdk==1.4.1",
+  "protocol_version": "1.0",
+  "case": "direct",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41241/a2a/jsonrpc",
+        "body": {
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "7722318f-6af4-4028-8372-fe68511b000b",
+              "contextId": "fixture-context",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "direct please"
+                }
+              ]
+            },
+            "configuration": {}
+          },
+          "id": "0b04a0fa-91ab-4e37-afae-56c282e674cb",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "result": {
+            "message": {
+              "messageId": "a4463009-d19b-46db-9174-8675ddc10395-direct",
+              "contextId": "fixture-context",
+              "taskId": "a4463009-d19b-46db-9174-8675ddc10395",
+              "role": "ROLE_AGENT",
+              "parts": [
+                {
+                  "text": "direct reply: direct please"
+                }
+              ]
+            }
+          },
+          "id": "0b04a0fa-91ab-4e37-afae-56c282e674cb",
+          "jsonrpc": "2.0"
+        }
+      }
+    }
+  ]
+}
