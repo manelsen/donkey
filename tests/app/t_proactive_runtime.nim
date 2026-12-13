@@ -1,7 +1,7 @@
 ## E22.2: o relógio por pessoa — estado persistido que sobrevive a reinício,
 ## rollover de dia no fuso da pessoa, avaliação da janela a cada volta.
 
-import std/[json, os, unittest]
+import std/[json, os, strutils, unittest]
 import donkey/adapters/filesystem/fs_adapter
 import donkey/app/proactive_runtime
 import donkey/core/log
@@ -61,6 +61,27 @@ proc runTests*() =
       check after.spentTodayUsd == 0.0
       check after.dayKey == "2027-01-05"
       check after.lastFluidAnswered == false   ## a pendência atravessa o dia
+
+    test "sent/answered counters persist per person for the insights":
+      let root = getTempDir() / "donkey_proactive_counts"
+      removeDir(root)
+      defer: removeDir(root)
+      let dir = root / "u1"
+      createDir(dir / "memory")
+      let fs = newFsAdapter()
+      check recordProactiveSent(fs, dir, pkFixed)
+      check recordProactiveSent(fs, dir, pkFluid)
+      check recordProactiveSent(fs, dir, pkFluid)
+      check loadProactiveState(fs, dir).get().sentFixed == 1
+      check loadProactiveState(fs, dir).get().sentFluid == 2
+      check recordProactiveAnswered(fs, dir, pkFluid)
+      let st = loadProactiveState(fs, dir).get()
+      check st.answeredFluid == 1 and st.lastFluidAnswered
+      let section = formatProactiveInsights(st)
+      check "Proactive messages" in section and "fluid" in section
+
+    test "no proactives yet: no insights section":
+      check formatProactiveInsights(ProactiveState()).len == 0
 
     test "instance off: nobody is evaluated, state untouched":
       let root = getTempDir() / "donkey_proactive_off"

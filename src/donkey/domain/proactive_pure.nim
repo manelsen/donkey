@@ -18,8 +18,16 @@ type
     fluidCap*:        int    ## teto de fluidas/dia aprendido, 1–4 (P3)
     sensitiveFree*:   bool   ## /proativo assuntos livres (P6; usado no E24)
 
+  ProactiveKind* = enum
+    pkFixed    ## gatilho fixo: prazo, aprovação esquecida, tarefa terminada
+    pkFluid    ## fluida: assunto puxado pelo decisor (E24)
+
   ProactiveState* = object
     dayKey*:            string  ## dia local corrente do contador ("2027-01-05")
+    sentFixed*:         int     ## fixas mandadas (acumulado, para o /insights)
+    sentFluid*:         int     ## fluidas mandadas (acumulado)
+    answeredFluid*:     int     ## fluidas respondidas (acumulado)
+    ignoredFluid*:      int     ## fluidas sem resposta até a próxima (acumulado)
     fluidSentToday*:    int     ## fluidas já mandadas hoje (fuso da pessoa)
     lastFluidAtMs*:     int64   ## última fluida; 0 = nunca
     lastFluidAnswered*: bool    ## a pessoa respondeu desde a última fluida
@@ -189,6 +197,11 @@ func localDayKey*(nowMs: int64; tzOffsetMin: int): string =
   let m = if mp < 10: mp + 3 else: mp - 9
   if m <= 2: inc y
   $y & "-" & (if m < 10: "0" else: "") & $m & "-" & (if d < 10: "0" else: "") & $d
+
+func proactiveKindName*(kind: ProactiveKind): string =
+  case kind
+  of pkFixed: "fixed"
+  of pkFluid: "fluid"
 
 func proactiveWindow*(nowMs: int64; tzOffsetMin: int;
                       prefs: ProactivePrefs; state: ProactiveState;

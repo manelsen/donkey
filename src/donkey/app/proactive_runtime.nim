@@ -11,11 +11,11 @@ import std/[json, os, strutils]
 import ../core/log
 import ../core/pipeops
 import ../core/types
-import ../domain/media/inbound_pure
 import ../domain/proactive_pure
 import ../ports/fs
 import ../ports/memory
 import ./channel_prefs_parse
+import ./metrics
 
 const ProactiveStateFile* = "memory/proactive-state.json"
 
@@ -27,6 +27,10 @@ proc loadProactiveState*(fs: FsRuntimePort; paddockDir: string): Result[Proactiv
     let j = parseJson(text)
     ok(ProactiveState(
       dayKey: j{"day_key"}.getStr(""),
+      sentFixed: j{"sent_fixed"}.getInt(0),
+      sentFluid: j{"sent_fluid"}.getInt(0),
+      answeredFluid: j{"answered_fluid"}.getInt(0),
+      ignoredFluid: j{"ignored_fluid"}.getInt(0),
       fluidSentToday: j{"fluid_today"}.getInt(0),
       lastFluidAtMs: j{"last_fluid_ms"}.getBiggestInt(0),
       lastFluidAnswered: j{"last_answered"}.getBool(false),
@@ -40,6 +44,10 @@ proc saveProactiveState*(fs: FsRuntimePort; paddockDir: string;
   ? fs.createDir(paddockDir / "memory")
   fs.writeFile(paddockDir / ProactiveStateFile, $(%* {
     "day_key": state.dayKey,
+    "sent_fixed": state.sentFixed,
+    "sent_fluid": state.sentFluid,
+    "answered_fluid": state.answeredFluid,
+    "ignored_fluid": state.ignoredFluid,
     "fluid_today": state.fluidSentToday,
     "last_fluid_ms": state.lastFluidAtMs,
     "last_answered": state.lastFluidAnswered,
@@ -54,6 +62,42 @@ proc rollDay*(state: var ProactiveState; todayKey: string) =
   state.dayKey = todayKey
   state.fluidSentToday = 0
   state.spentTodayUsd = 0.0
+
+proc recordProactiveSent*(fs: FsRuntimePort; paddockDir: string;
+                            kind: ProactiveKind): bool {.gcsafe, raises: [].} =
+  ## Um disparo aconteceu: conta no estado da pessoa (sobrevive) e no
+  ## Prometheus. False = estado não pôde ser gravado (o envio aconteceu
+  ## mesmo assim — quem chama decide se isso importa).
+  var state = loadProactiveState(fs, paddockDir).valueOr(ProactiveState())
+  case kind
+  of pkFixed: inc state.sentFixed
+  of pkFluid:
+    inc state.sentFluid
+    inc state.fluidSentToday
+    state.lastFluidAtMs = epochMs()
+    state.lastFluidAnswered = false
+  recordProactiveSent(proactiveKindName(kind))
+  saveProactiveState(fs, paddockDir, state).isOk
+
+proc recordProactiveAnswered*(fs: FsRuntimePort; paddockDir: string;
+                              kind: ProactiveKind): bool {.gcsafe, raises: [].} =
+  ## A pessoa respondeu desde a última fluida: destrava a próxima (P-I2) e
+  ## conta a resposta para o aprendizado (E24.4) e as métricas.
+  var state = loadProactiveState(fs, paddockDir).valueOr(ProactiveState())
+  if kind == pkFluid:
+    state.lastFluidAnswered = true
+    inc state.answeredFluid
+  recordProactiveAnswered(proactiveKindName(kind))
+  saveProactiveState(fs, paddockDir, state).isOk
+
+func formatProactiveInsights*(state: ProactiveState): string =
+  ## A seção do /insights: vazia quando nada foi mandado ainda.
+  if state.sentFixed + state.sentFluid + state.answeredFluid +
+     state.ignoredFluid == 0:
+    return ""
+  "Proactive messages: " & $state.sentFixed & " fixed sent, " &
+    $state.sentFluid & " fluid sent, " & $state.answeredFluid &
+    " answered, " & $state.ignoredFluid & " ignored."
 
 proc tzNameOf(userMd: string): string =
   ## O valor bruto da linha Timezone do USER.md ("" quando não há).
@@ -106,6 +150,8 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
     let window = proactiveWindow(nowMs, tzMin, proactivePrefs, state,
                                  isWhatsAppCloud = false, lastUserMsgAtMs = 0,
                                  costCapUsd = DefaultCostCapUsd)
+    if window.fixedOpen or window.fluidOpen:
+      recordProactiveWindowOpen()
     log.debug("proactive " & userId & ": fixed=" & $window.fixedOpen &
               " fluid=" & $window.fluidOpen & " reason=" & $window.reason)
     inc result
