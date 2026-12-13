@@ -8,6 +8,8 @@ import std/[os, sequtils, strutils, times, unittest]
 import donkey/core/pipeops
 import donkey/adapters/filesystem/fs_adapter
 import donkey/app/sessions_prune
+import donkey/config/environment
+import donkey/core/log
 
 proc runTests*() =
   let fs = newFsAdapter()
@@ -64,6 +66,36 @@ proc runTests*() =
       setLastModificationTime(dir / "notas.txt", fromUnix(now - 400 * 86_400))
       discard pruneSessions(fs, dir, now, olderThanDays = 90)
       check fileExists(dir / "notas.txt")
+
+    test "retenção automática desligada por padrão":
+      check sessionRetentionDays(environmentOf(newSeq[(string, string)]())) == 0
+      check sessionRetentionDays(environmentOf(
+        {"DONKEY_SESSION_RETENTION_DAYS": "0"})) == 0
+      check sessionRetentionDays(environmentOf(
+        {"DONKEY_SESSION_RETENTION_DAYS": "-5"})) == 0
+      check sessionRetentionDays(environmentOf(
+        {"DONKEY_SESSION_RETENTION_DAYS": "abc"})) == 0
+      check sessionRetentionDays(environmentOf(
+        {"DONKEY_SESSION_RETENTION_DAYS": "90"})) == 90
+
+    test "prune de todos os paddocks respeita a sessão mais nova de cada um":
+      removeDir(root)
+      let mine = root / "u1" / "sessions"
+      let other = root / "u2" / "sessions"
+      createDir(mine)
+      createDir(other)
+      for (id, inMine, daysAgo) in [("aaa", true, 200), ("ccc", true, 5),
+                                    ("zzz", false, 500)]:
+        let p = (if inMine: mine else: other) / (id & ".jsonl")
+        writeFile(p, "{\"role\":\"user\",\"text\":\"x\"}\n")
+        setLastModificationTime(p, fromUnix(now - daysAgo * 86_400))
+      let log = newLogger("tests.sessions")
+      check pruneAllSessions(fs, root, now, 0, log) == 0
+      check fileExists(mine / "aaa.jsonl")
+      check pruneAllSessions(fs, root, now, 90, log) == 1
+      check not fileExists(mine / "aaa.jsonl")
+      check fileExists(mine / "ccc.jsonl")
+      check fileExists(other / "zzz.jsonl")  ## única sessão do outro paddock: fica
 
 when isMainModule:
   runTests()

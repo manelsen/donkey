@@ -8,10 +8,10 @@ import ../../core/pipeops
 import ../../config/types as cfgTypes
 import ../../ports/http as httpPort
 import ../../domain/builtin_tools
-import ../../core/dns
 import ../../core/tooling/structured_tool_result
 import ../../domain/message
 import ./text_tools  # stripHtml
+
 
 # ── fetch ─────────────────────────────────────────────────────────────────────
 
@@ -30,29 +30,19 @@ proc fetchWithRedirectPolicy(http: httpPort.HttpRuntimePort;
                              allowRules: seq[cfgTypes.WebAccessRule];
                              fallbackAllowlist: seq[string];
                              policyLabel: string): Result[httpPort.HttpResponse, string] {.gcsafe.} =
-  ## Follows redirects manually so every hop is checked by the URL/DNS policy.
+  ## Follows redirects manually so every hop is checked by the URL policy.
   ## Ports without getNoRedirect are rejected: following redirects inside the
   ## transport would bypass the per-hop policy.
   ##
-  ## DNS is validated here, but std/httpclient resolves again when dialing.
-  ## Full connection pinning against DNS rebinding requires the filtering
-  ## egress proxy (DONKEY_WEB_PROXY) or a firewall.
+  ## Resolution is the transport's alone (E14.1/E14.2): it resolves each hop
+  ## once, checks every address and connects to the checked ones, so there
+  ## is no second resolution here to rebind — and no window left to document.
   if http.getNoRedirect == nil:
     return err("redirect-safe fetch unavailable: port lacks getNoRedirect")
   var current = url
   for _ in 0 .. MaxFetchRedirects:
     if not isAllowedPublicUrl(current, allowRules, fallbackAllowlist):
       return err(buildUrlAccessError(current, allowRules, fallbackAllowlist, policyLabel))
-    let host = extractUrlHost(current)
-    if host.len == 0:
-      return err("invalid URL: " & current)
-    if http.resolveHost != nil:
-      let resolved = http.resolveHost(host)
-      if resolved.isErr:
-        return err("URL blocked: " & resolved.error)
-      let checked = blockIfPrivate(resolved.get())
-      if checked.isErr:
-        return err("URL blocked: " & checked.error)
     let resp = http.getNoRedirect(current, headers)
     if resp.isErr:
       return resp

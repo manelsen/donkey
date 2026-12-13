@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-12T20:59:32.014848+00:00",
+  "recorded_at": "2026-12-12T22:22:06.120319+00:00",
   "sdk": "a2a-sdk==1.4.1",
   "protocol_version": "1.0",
   "case": "direct",
@@ -12,7 +12,7 @@
           "method": "SendMessage",
           "params": {
             "message": {
-              "messageId": "88012c25-ff10-4483-97fd-1e5d54f702ad",
+              "messageId": "7722318f-6af4-4028-8372-fe68511b000b",
               "contextId": "fixture-context",
               "role": "ROLE_USER",
               "parts": [
@@ -23,7 +23,7 @@
             },
             "configuration": {}
           },
-          "id": "32f07199-26e5-45dd-b464-87c8237abed1",
+          "id": "0b04a0fa-91ab-4e37-afae-56c282e674cb",
           "jsonrpc": "2.0"
         }
       },
@@ -32,9 +32,9 @@
         "body": {
           "result": {
             "message": {
-              "messageId": "f16c387e-436e-4cc4-b0f3-a69d1727c6e4-direct",
+              "messageId": "a4463009-d19b-46db-9174-8675ddc10395-direct",
               "contextId": "fixture-context",
-              "taskId": "f16c387e-436e-4cc4-b0f3-a69d1727c6e4",
+              "taskId": "a4463009-d19b-46db-9174-8675ddc10395",
               "role": "ROLE_AGENT",
               "parts": [
                 {
@@ -43,7 +43,7 @@
               ]
             }
           },
-          "id": "32f07199-26e5-45dd-b464-87c8237abed1",
+          "id": "0b04a0fa-91ab-4e37-afae-56c282e674cb",
           "jsonrpc": "2.0"
         }
       }

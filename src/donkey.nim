@@ -147,6 +147,7 @@ import donkey/domain/gateway/identity_pure
 import donkey/app/heartbeat
 import donkey/app/reminders
 import donkey/app/attachment_retention
+import donkey/app/sessions_prune
 import donkey/app/scheduler_wiring
 import donkey/app/metrics_server
 import donkey/app/outbound_runtime
@@ -2386,6 +2387,21 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
                                         " attachments older than " & $days & " days"),
         intervalSec = 3600, name = "attachment-retention")
       log.info("attachment retention: " & $days & " days")
+  block:
+    ## Session transcripts: off unless the operator sets a number of days
+    ## (E36.2). pruneSessions keeps each person's newest session, always.
+    let sessionDays = sessionRetentionDays(cfg.env)
+    if sessionDays > 0:
+      let paddocksDir = cfg.paddocks
+      startPeriodicTask(proc() {.gcsafe.} =
+        let removed = pruneAllSessions(newFsAdapter(), paddocksDir,
+                                       getTime().toUnix(), sessionDays,
+                                       newLogger("sessions"))
+        if removed > 0:
+          newLogger("sessions").info("retention: removed " & $removed &
+                                     " sessions older than " & $sessionDays & " days"),
+        intervalSec = 3600, name = "session-retention")
+      log.info("session retention: " & $sessionDays & " days")
   if ctx.runtime.stateStore != nil:
     let compactionSec = ctx.runtime.stateStore.ledgerCompactIntervalSec()
     if compactionSec > 0:

@@ -1,13 +1,17 @@
-## Poda de transcrições antigas (RFC 0003, E36.1).
+## Poda de transcrições antigas (RFC 0003, E36.1 manual e E36.2 automática).
 ##
-## O diretório de sessões cresce com o uso e nada o poda. Um comando manual
-## com `--dry-run` basta p'ro operador, sem política automática: o que
-## desaparece é histórico de conversa, e a decisão de apagar é de quem olhou.
+## O diretório de sessões cresce com o uso. O comando manual
+## (`ctl session prune --older-than <dias> [--dry-run]`) é a decisão do
+## operador olhando a lista; a retenção automática é opt-in por
+## `DONKEY_SESSION_RETENTION_DAYS` (desligada por padrão, como a de anexos):
+## ligada, a manutenção periódica do daemon poda o que passar da idade.
 ##
-## A sessão **mais nova** nunca entra na lista, qualquer que seja a idade: é a
-## que o `loadRecentContext` lê e a que a pessoa está usando.
+## A sessão **mais nova** de cada pessoa nunca entra na lista, qualquer que
+## seja a idade: é a que o `loadRecentContext` lê e a que ela está usando.
 
 import std/[algorithm, os, strutils]
+import ../config/environment
+import ../core/log
 import ../core/pipeops
 import ../ports/fs
 
@@ -53,3 +57,30 @@ proc pruneSessions*(fs: FsRuntimePort; sessionsDir: string; nowSec: int64;
     ? fs.remove(entry.path, recursive = false)
     inc report.deleted
   ok(report)
+
+const SessionRetentionEnv* = "DONKEY_SESSION_RETENTION_DAYS"
+
+func sessionRetentionDays*(env: Environment): int =
+  ## Dias de retenção automática; ausente, zero, negativo ou não-numérico
+  ## desliga (0) — nada é apagado sem o operador escrever um número.
+  try: max(0, parseInt(env.get(SessionRetentionEnv).strip))
+  except ValueError: 0
+
+proc pruneAllSessions*(fs: FsRuntimePort; paddocksDir: string; nowSec: int64;
+                       days: int; log: Logger): int {.gcsafe, raises: [].} =
+  ## A poda do E36.1 em todos os paddocks; devolve quantas sessões saíram.
+  ## Desligada com `days <= 0`. Um paddock que não lista é pulado e logado.
+  if days <= 0:
+    return 0
+  let paddocks = fs.listDir(paddocksDir).valueOr:
+    log.warn("session retention: cannot list " & paddocksDir & ": " & error)
+    return 0
+  for paddock in paddocks:
+    if paddock.kind != fekDir:
+      continue
+    let sessionsDir = paddock.path / SessionsDirName
+    let report = pruneSessions(fs, sessionsDir, nowSec, days)
+    if report.isErr:
+      log.warn("session retention: " & sessionsDir & ": " & report.error)
+      continue
+    result += report.get().deleted
