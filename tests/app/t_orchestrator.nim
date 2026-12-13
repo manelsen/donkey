@@ -5,7 +5,7 @@
 ##   streamFactory:     StreamFactory() for all non-streaming tests
 
 import donkey/adapters/filesystem/fs_adapter
-import std/[json, options, os, strutils, tables, unittest]
+import std/[json, options, os, sets, strutils, tables, unittest]
 import chronos
 import chronos/asyncsync
 import donkey/config/environment
@@ -1491,12 +1491,57 @@ proc runTests*() =
           done: true,
           toolCallCount: 2,
         )
+        var warned = new(HashSet[ChannelKind])
+        warned[] = initHashSet[ChannelKind]()
         await finalizeNormalTurn(
           outbox, UserId("u1"), ckTelegram, "", "stream-1", StreamFactory(),
           suppressProgress = true, suppressQuietFinal = true,
-          showReasoning = false, loopResult = loopResult)
+          showReasoning = false, loopResult = loopResult, warned = warned)
         doAssert not (await withTimeout(outbox.get(), 100.milliseconds))
       waitFor doTest()
+
+    test "finalizeNormalTurn sends voice instead of text when the reader is on (E19.2)":
+      proc doTest() {.async.} =
+        let outbox = newAsyncQueue[OutboundMessage]()
+        let loopResult = ToolLoopRunResult(finalText: "**Pronto** 👍", done: true)
+        let voiceReply: VoiceReplyFn = proc(text: string):
+            Future[Result[OutboundMessage, string]] {.async.} =
+          doAssert text == "Pronto"
+          ok(OutboundMessage(userId: UserId("u1"), channel: ckTelegram,
+                             mediaUrl: "attachments/voice.opus"))
+        var warned = new(HashSet[ChannelKind])
+        warned[] = initHashSet[ChannelKind]()
+        await finalizeNormalTurn(
+          outbox, UserId("u1"), ckTelegram, "", "stream-1", StreamFactory(),
+          suppressProgress = true, suppressQuietFinal = false,
+          showReasoning = false, loopResult = loopResult,
+          voiceReply = voiceReply, warned = warned)
+        let sent = await outbox.get()
+        doAssert sent.mediaUrl.endsWith(".opus")
+        doAssert sent.text.len == 0
+      waitFor doTest()
+
+    test "finalizeNormalTurn falls back to text with a one-time notice when voice fails":
+      proc doTest(): Future[(string, string)] {.async.} =
+        let outbox = newAsyncQueue[OutboundMessage]()
+        let loopResult = ToolLoopRunResult(finalText: "resposta", done: true)
+        let failing: VoiceReplyFn = proc(text: string):
+            Future[Result[OutboundMessage, string]] {.async.} =
+          err("channel without voice")
+        var warned = new(HashSet[ChannelKind])
+        warned[] = initHashSet[ChannelKind]()
+        for _ in 1 .. 2:
+          await finalizeNormalTurn(
+            outbox, UserId("u1"), ckTelegram, "", "stream-1", StreamFactory(),
+            suppressProgress = true, suppressQuietFinal = false,
+            showReasoning = false, loopResult = loopResult,
+            voiceReply = failing, warned = warned)
+        let first = await outbox.get()
+        let second = await outbox.get()
+        return (first.text, second.text)
+      let (first, second) = waitFor doTest()
+      check "voz" in first and "resposta" in first
+      check second == "resposta"
 
   suite "normal turn helpers":
 

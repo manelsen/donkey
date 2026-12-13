@@ -75,5 +75,19 @@ proc runTests*() =
       check node["voice"].getStr() == "alloy"
       check node["response_format"].getStr() == "mp3"
 
+proc runSpeechTextTests*() =
+  suite "speech text (E19.2)":
+    test "markdown and emoji come out, words stay":
+      check speechText("**Olá** mundo 👍 tudo `certo`?") == "Olá mundo tudo certo?"
+      check speechText("veja [o link](https://example.com/x) agora") == "veja o link agora"
+      check speechText("# Título\n- item um\n- item dois") == "Título item um item dois"
+
+    test "numbers are spelled out":
+      check speechText("custa 312,40 reais") == "custa trezentos e doze vírgula quarenta reais"
+      check "dois mil e vinte e seis" in speechText("em 2026 acertamos")
+      check "mil duzentos e trinta e quatro" in speechText("são 1.234 itens")
+      check speechText("sem números aqui") == "sem números aqui"
+
 when isMainModule:
   runTests()
+  runSpeechTextTests()
