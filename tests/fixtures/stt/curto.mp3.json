@@ -1,0 +1,10 @@
+{
+  "recorded_at": "2026-12-13T00:23:11.495228+00:00",
+  "via": "local/faster-whisper-tiny",
+  "audio": "curto.mp3",
+  "response": {
+    "text": "Olá, esta é uma nota de voz curta de teste.",
+    "language": "pt",
+    "duration": 3.912
+  }
+}
