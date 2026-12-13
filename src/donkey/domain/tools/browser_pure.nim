@@ -138,6 +138,43 @@ func buildLaunchSpec*(kind: BrowserBackendKind;
   of bbOff, bbAuto:
     none(BrowserLaunchSpec)
 
+func specPort(spec: BrowserLaunchSpec): int =
+  for i, arg in spec.args:
+    if arg == "--port" and i + 1 < spec.args.len:
+      try:
+        return parseInt(spec.args[i + 1])
+      except ValueError:
+        discard
+    if arg.startsWith("--remote-debugging-port="):
+      try:
+        return parseInt(arg[len("--remote-debugging-port=") .. ^1])
+      except ValueError:
+        discard
+  0
+
+func buildContainerRunArgs*(image: string; name: string; hostPort: int;
+                            spec: BrowserLaunchSpec;
+                            withProfile: bool): seq[string] =
+  ## E25.1/C1: `docker run` argv for the browser container. NO instance
+  ## environment is passed (no -e/--env at all — the container's env is
+  ## the image's own); CDP is published on the host loopback only; the
+  ## rootfs is read-only with tmpfs scratch (and profile when asked).
+  let containerPort = specPort(spec)
+  if image.len == 0 or name.len == 0 or hostPort <= 0 or containerPort <= 0:
+    return @[]
+  result = @["run", "--rm", "--name", name,
+    "--publish", "127.0.0.1:" & $hostPort & ":" & $containerPort,
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges:true",
+    "--read-only",
+    "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m"]
+  if withProfile:
+    result.add @["--tmpfs", "/profile:rw,noexec,nosuid,size=512m"]
+  result.add image
+  result.add spec.args
+  if spec.kind in {bbChromium, bbEdge}:
+    result.add "--remote-debugging-address=0.0.0.0"
+
 func inferBrowserBackend*(exe: string): Option[BrowserBackendKind] =
   ## Infers a backend from an explicit executable path/name.
   let name = exe.extractFilename.toLowerAscii

@@ -61,6 +61,9 @@ type
     fetchEnabled*: bool           ## Fetch.requestPaused interception is active
     http*: HttpRuntimePort        ## transport for Chromium /json/list
     proxyServer*: string          ## optional filtering egress proxy
+    containerImage*: string       ## E25.1: imagem do navegador em container ("" = subprocesso, como hoje)
+    containerRuntime*: string     ## docker/podman do container
+    containerName*: string        ## nome do container quando rodando (E25.1)
     timeoutMs*: int               ## per-CDP-command and navigation budget
     shouldStop: BrowserStopCheck
     blockedRequests*: int         ## requests denied by URL/DNS policy
@@ -883,6 +886,10 @@ proc cleanupOwnedProfile(bt: var BrowserTools) =
   bt.ownsProfileDir = false
 
 proc stopBrowserProcess(bt: var BrowserTools) =
+  if bt.containerName.len > 0:
+    ## E25.1: matar o cliente `docker run` não para o container — remove ele.
+    discard execCmdEx(bt.containerRuntime & " rm -f " & bt.containerName)
+    bt.containerName = ""
   if bt.process == nil:
     return
   let process = bt.process
@@ -916,6 +923,13 @@ proc connectLightpanda(bt: var BrowserTools): Result[void, string] =
       lastError = getCurrentExceptionMsg()
       sleep(50)
     except CatchableError as e:
+      ## A rejeição do upgrade é a corrida de largada (o proxy aceita antes
+      ## de o navegador ouvir — em container, segundos): retenta até o prazo
+      ## em vez de abortar na primeira.
+      lastError = e.msg
+      if "upgrade rejected" in e.msg:
+        sleep(50)
+        continue
       return err("Lightpanda WebSocket connect failed: " & e.msg)
   err("Lightpanda WebSocket connect failed: " & lastError)
 
@@ -928,10 +942,19 @@ proc spawnBrowser*(bt: var BrowserTools): Result[string, string] =
   bt.needsRecreate = false
   bt.connectionLost = false
 
-  let resolved = bt.resolveBrowserExecutable()
-  if resolved.isErr:
-    return err(resolved.error)
-  let (kind, exe) = resolved.get()
+  let (kind, exe) = if bt.containerImage.len > 0:
+    ## E25.1: no container mode the browser binary lives in the image —
+    ## the host needs no executable installed.
+    let inferred = inferBrowserBackend(bt.containerImage)
+    let k = if bt.backend != bbAuto: bt.backend
+            elif inferred.isSome: inferred.get()
+            else: bbLightpanda
+    (k, "")
+  else:
+    let resolved = bt.resolveBrowserExecutable()
+    if resolved.isErr:
+      return err(resolved.error)
+    resolved.get()
 
   var profileDir = bt.profileDir
   if kind.isChromiumBackend() and profileDir.len == 0:
@@ -948,15 +971,41 @@ proc spawnBrowser*(bt: var BrowserTools): Result[string, string] =
       bt.cleanupOwnedProfile()
       return err(hardened.error)
 
-  let specOpt = buildLaunchSpec(kind, exe, bt.host, bt.port, profileDir,
+  let specExe = if exe.len > 0: exe else: "browser"  ## placeholder em container (E25.1)
+  let specOpt = buildLaunchSpec(kind, specExe, bt.host, bt.port, profileDir,
                                 bt.proxyServer)
   if specOpt.isNone:
     return err("invalid browser launch specification")
   let spec = specOpt.get()
 
   let p = try:
-    startProcess(spec.exe, args = spec.args, env = browserProcessEnv(profileDir),
-                 options = {poUsePath, poParentStreams})
+    if bt.containerImage.len > 0:
+      ## E25.1/C1: o navegador roda num container próprio — sem variáveis
+      ## da instância (nenhum -e), CDP só no loopback publicado. O cliente
+      ## `docker run` em primeiro plano é o nosso Process: derrubá-lo derruba
+      ## o container (--rm limpa).
+      let cName = "donkey-browser-" & $getCurrentProcessId() & "-" & $bt.port
+      let cProfile = if kind.isChromiumBackend() and profileDir.len > 0:
+                       "/profile" else: ""
+      let cSpecOpt = buildLaunchSpec(kind, specExe, "0.0.0.0", bt.port, cProfile,
+                                     bt.proxyServer)
+      if cSpecOpt.isNone:
+        bt.cleanupOwnedProfile()
+        return err("invalid browser launch specification")
+      let runArgs = buildContainerRunArgs(bt.containerImage, cName, bt.port,
+                                          cSpecOpt.get(),
+                                          withProfile = cProfile.len > 0)
+      if runArgs.len == 0:
+        bt.cleanupOwnedProfile()
+        return err("invalid browser container specification")
+      discard execCmdEx(bt.containerRuntime & " rm -f " & cName)
+      bt.containerName = cName
+      startProcess(bt.containerRuntime, args = runArgs,
+                   env = browserProcessEnv(""),
+                   options = {poUsePath, poParentStreams})
+    else:
+      startProcess(spec.exe, args = spec.args, env = browserProcessEnv(profileDir),
+                   options = {poUsePath, poParentStreams})
   except CatchableError as e:
     bt.cleanupOwnedProfile()
     return err("failed to spawn " & $kind & ": " & e.msg)
@@ -1175,6 +1224,8 @@ proc newBrowserTools*(
   proxyServer: string = "";
   timeoutMs: int = BrowserDefaultTimeoutMs;
   shouldStop: BrowserStopCheck = nil;
+  containerImage: string = "";
+  containerRuntime: string = "docker";
 ): BrowserTools =
   var resolvedBackend = backend
   if lightpandaPath.len > 0 and backend == bbAuto:
@@ -1189,6 +1240,8 @@ proc newBrowserTools*(
     port: port,
     http: http,
     proxyServer: proxyServer,
+    containerImage: containerImage,
+    containerRuntime: (if containerRuntime.len > 0: containerRuntime else: "docker"),
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
     process: nil,
@@ -1207,6 +1260,8 @@ type
     host: string
     port: int
     proxyServer: string
+    containerImage: string
+    containerRuntime: string
     idleTimeoutSeconds: float
     timeoutMs: int
     shouldStop: BrowserStopCheck
@@ -1235,6 +1290,8 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
                              port = DefaultLightpandaPort;
                              http: HttpRuntimePort = HttpRuntimePort();
                              proxyServer = "";
+                             containerImage = "";
+                             containerRuntime = "docker";
                              idleTimeoutSeconds = 900.0;
                              timeoutMs = BrowserDefaultTimeoutMs;
                              shouldStop: BrowserStopCheck = nil
@@ -1247,6 +1304,8 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
     host: host,
     port: port,
     proxyServer: proxyServer,
+    containerImage: containerImage,
+    containerRuntime: containerRuntime,
     idleTimeoutSeconds: idleTimeoutSeconds,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
@@ -1347,6 +1406,8 @@ proc invoke*(rt: BrowserToolRuntime; call: ToolCall): Result[ToolResult, string]
       port = userPort,
       http = rt.http,
       proxyServer = rt.proxyServer,
+      containerImage = rt.containerImage,
+      containerRuntime = rt.containerRuntime,
       timeoutMs = rt.timeoutMs,
       shouldStop = rt.shouldStop,
     )

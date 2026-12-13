@@ -19,6 +19,7 @@ type
     of bjConfigure:
       backend: BrowserBackendKind
       executablePath, profileBaseDir, proxyServer: string
+      containerImage, containerRuntime: string
       port, timeoutMs: int
     of bjInvoke:
       id, name, inputJson, userId: string
@@ -49,6 +50,7 @@ proc browserWorker(state: ptr BrowserWorkerState) {.thread.} =
   let runtime = newBrowserToolRuntime(
     backend = config.backend, executablePath = config.executablePath,
     profileBaseDir = config.profileBaseDir, proxyServer = config.proxyServer,
+    containerImage = config.containerImage, containerRuntime = config.containerRuntime,
     port = config.port, timeoutMs = config.timeoutMs, http = http,
     shouldStop = proc(): bool {.gcsafe, raises: [].} = state[].abort.load())
   defer:
@@ -80,13 +82,16 @@ proc freeChannels(state: ptr BrowserWorkerState) =
 
 proc newBrowserExecutor*(backend: BrowserBackendKind; executablePath,
                          profileBaseDir, proxyServer: string; timeoutMs: int;
-                         port = DefaultLightpandaPort): BrowserExecutor =
+                         port = DefaultLightpandaPort;
+                         containerImage = "";
+                         containerRuntime = "docker"): BrowserExecutor =
   let state = cast[ptr BrowserWorkerState](allocShared0(sizeof(BrowserWorkerState)))
   state[].jobs.open(2)
   state[].replies.open(1)
   state[].jobs.send(BrowserJob(kind: bjConfigure, backend: backend,
     executablePath: executablePath, profileBaseDir: profileBaseDir,
-    proxyServer: proxyServer, port: port, timeoutMs: timeoutMs))
+    proxyServer: proxyServer, port: port, timeoutMs: timeoutMs,
+    containerImage: containerImage, containerRuntime: containerRuntime))
   result = BrowserExecutor(state: state, lock: newAsyncLock())
   try:
     createThread(result.worker, browserWorker, state)
