@@ -342,6 +342,30 @@ proc runSimNaoTests*() =
       check store.status(r1.id).get() == apsPending
       check store.status(r2.id).get() == apsApproved
 
+    test "sim 1 hora grants with an expiry (E21.1)":
+      let store = setupStore("simhora")
+      var grantedTimed: seq[(string, string, int64)]
+      let standing = StandingApprovalPort(
+        has: proc(userId, key: string): bool {.gcsafe, raises: [].} = false,
+        grant: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        grantExpiring: proc(userId, key: string; expiresAtMs: int64):
+            Result[void, string] {.gcsafe, raises: [].} =
+          {.cast(gcsafe).}: grantedTimed.add (userId, key, expiresAtMs)
+          ok(),
+        revoke: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        list: proc(userId: string): seq[string] {.gcsafe, raises: [].} = @[])
+      configureApprovalService(store.toApprovalPort(), @["bash"], 300.0, standing)
+      defer: resetApprovalService()
+      discard store.create("u1", "telegram", "bash", "ls", 60_000, epochMs())
+      let before = epochMs()
+      let r = tryHandleApprovalInput(UserId("u1"), "sim 1 hora")
+      let after = epochMs()
+      check r.isSome and "Aprovado" in r.get()
+      check grantedTimed.len == 1 and grantedTimed[0][0] == "u1" and
+            grantedTimed[0][1] == "bash"
+      check grantedTimed[0][2] >= before + 3600_000 - 1000 and
+            grantedTimed[0][2] <= after + 3600_000
+
     test "sim sempre grants standing for the tool (E21 wiring lands later)":
       let store = setupStore("simalways")
       var granted: seq[(string, string)]

@@ -23,6 +23,10 @@ type
     ## granted by the "always" button, revoked by command (E5.2).
     has*:    proc(userId, key: string): bool {.gcsafe, raises: [].}
     grant*:  proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].}
+    grantExpiring*: proc(userId, key: string; expiresAtMs: int64): Result[void, string] {.gcsafe, raises: [].}
+      ## Como grant, com vencimento (E21.1); nil = só permanentes.
+    listTimed*: proc(userId: string): seq[tuple[key: string, expiresAtMs: int64]] {.gcsafe, raises: [].}
+      ## (chave, vencimento) vigentes; 0 = sem prazo. Nil = só list.
     revoke*: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].}
     list*:   proc(userId: string): seq[string] {.gcsafe, raises: [].}
 

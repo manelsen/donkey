@@ -112,5 +112,37 @@ proc runTests*() =
       check (getFilePermissions(Tmp / "mode" / "standing_approvals.json") *
              {fpGroupRead, fpOthersRead}).len == 0
 
+proc runExpiryTests*() =
+  suite "standing expiry (E21.1)":
+    test "a timed grant stands until its deadline, then asks again (A-I4)":
+      let (_, standing) = setup("expiry")
+      defer: resetApprovalService()
+      check standing.grantExpiring("u1", "bash", epochMs() + 60).isOk
+      check standing.has("u1", "bash")
+      sleep(90)
+      check not standing.has("u1", "bash")
+
+    test "plain grants never expire; timed ones survive a reload with their deadline":
+      let (_, standing) = setup("expiry2")
+      defer: resetApprovalService()
+      let until = epochMs() + 3600_000
+      check standing.grant("u1", "sempre").isOk
+      check standing.grantExpiring("u1", "bash", until).isOk
+      let again = newStandingApprovals(Tmp / "expiry2" / "standing_approvals.json")
+        .toStandingPort()
+      check again.has("u1", "sempre") and again.has("u1", "bash")
+      let timed = again.listTimed("u1")
+      check timed.len == 2
+      check ("sempre", 0'i64) in timed
+      check ("bash", until) in timed
+
+    test "revoke drops a timed grant too":
+      let (_, standing) = setup("expiry3")
+      defer: resetApprovalService()
+      check standing.grantExpiring("u1", "bash", epochMs() + 3600_000).isOk
+      check standing.revoke("u1", "bash").isOk
+      check not standing.has("u1", "bash")
+
 when isMainModule:
   runTests()
+  runExpiryTests()

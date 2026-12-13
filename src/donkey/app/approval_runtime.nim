@@ -435,6 +435,11 @@ proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcs
       if target.toolName == "github":
         return some("✅ Aprovado desta vez.")
       if service.standing.hasStanding:
+        if reply.hours > 0 and service.standing.grantExpiring != nil:
+          discard service.standing.grantExpiring($userId, target.toolName,
+              epochMs() + int64(reply.hours) * 3600_000)
+          return some("✅ Aprovado, e não pergunto mais neste caso por " &
+                      $reply.hours & (if reply.hours == 1: " hora." else: " horas."))
         discard service.standing.grant($userId, target.toolName)
         return some("✅ Aprovado, e não pergunto mais neste caso.")
       return some("✅ Aprovado desta vez; aprovações permanentes não estão disponíveis.")
