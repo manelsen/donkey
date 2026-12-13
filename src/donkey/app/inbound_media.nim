@@ -152,6 +152,28 @@ proc transcribeForwardedAudio*(msg: var InboundMessage; att: InboundAttachment;
   msg.directReply = heard.strip
   true
 
+const
+  EssentialSystemPrompt* = "Você lê documentos para a pessoa. Extraia o essencial do texto em poucas linhas, nesta ordem quando existir: o que é o documento; valores; datas e prazos; partes envolvidas; e qualquer código completo (como uma linha digitável inteira). Não invente nada que não esteja no texto. Sem títulos nem comentários seus."
+    ## Prompt fixo do E18.3/M4: o essencial é pedido ao modelo da agente,
+    ## não inventado pelo código.
+  DocumentExcerptChars* = 12_000  ## quanto do texto extraído vai ao modelo do essencial
+  DocumentTurnChars* = 6_000      ## quanto do texto extraído entra no turno, depois do essencial
+
+proc withDocumentEssential*(text: string; docPath: string; extracted: string;
+                            essential: string): string =
+  ## E18.3 (M4): o essencial primeiro, depois o texto. A nota/marcador do
+  ## anexo sai (o caminho continua visível no cabeçalho do bloco).
+  let stripped = stripAttachmentNotes(text, docPath)
+  var docBlock = "[Documento: " & docPath & "]"
+  if essential.strip.len > 0:
+    docBlock.add "\nEssencial: " & essential.strip
+  let excerpt = extracted.strip
+  if excerpt.len > DocumentTurnChars:
+    docBlock.add "\n\n" & excerpt[0 ..< DocumentTurnChars] & "…"
+  elif excerpt.len > 0:
+    docBlock.add "\n\n" & excerpt
+  if stripped.len > 0: stripped & "\n\n" & docBlock else: docBlock
+
 proc applyInboundAttachment*(msg: var InboundMessage;
                              download: FileDownload;
                              paddockDir: string;

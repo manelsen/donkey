@@ -450,6 +450,11 @@ func encodeSessionPayload*(msg: InboundMessage;
     mediaPaths.add(msg.mediaFileName)
   ## E18.1: o áudio salvo viaja com caminho/tipo/duração para o turno
   ## transcrever antes de responder (a nota já está no texto).
+  let docPath =
+    if msg.mediaKind == imkDocument and
+       msg.mediaFileName.startsWith(AttachmentDirName & "/"):
+      msg.mediaFileName
+    else: ""
   let audioPath =
     if msg.mediaKind in {imkVoice, imkAudio} and
        msg.mediaFileName.startsWith(AttachmentDirName & "/"):
@@ -458,7 +463,7 @@ func encodeSessionPayload*(msg: InboundMessage;
   ## A reply carries what it replies to (domain/reply_context_pure).
   let text = withReplyContext(msg.text, msg.quotedText)
   if msg.mediaUrl.len == 0 and recentContext.len == 0 and msg.bot.len == 0 and
-     audioPath.len == 0:
+     audioPath.len == 0 and docPath.len == 0:
     return text
   var j = %* {"text": text, "mediaUrl": msg.mediaUrl,
               "mediaPaths": mediaPaths,
@@ -468,6 +473,9 @@ func encodeSessionPayload*(msg: InboundMessage;
     j["audioKind"] = %mediaKindName(msg.mediaKind)
     j["audioDurationSec"] = %msg.mediaDurationSec
     j["audioMime"] = %msg.mediaMimeType
+  if docPath.len > 0:
+    j["docPath"] = %docPath
+    j["docMime"] = %msg.mediaMimeType
   if msg.bot.len > 0:
     j["bot"] = %msg.bot   ## whose persona answers (domain/bots_pure)
   $j

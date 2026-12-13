@@ -10,6 +10,7 @@ import donkey/ports/fs
 import donkey/app/credential_runtime
 import donkey/core/providers/smart_routing
 import donkey/domain/more_tools
+import donkey/domain/media/inbound_pure
 import donkey/domain/message
 import donkey/domain/personality
 when defined(withPostgres):
@@ -123,6 +124,18 @@ thinking = "medium"
       check decodeUserPayload(payload).bot == "suporte"
       check decodeUserPayload(payload).text == "oi"
       check decodeUserPayload(encodeSessionPayload(InboundMessage(text: "oi"))).bot == ""
+
+    test "a saved document travels in the payload for the essential step (E18.3)":
+      let msg = InboundMessage(userId: UserId("u1"), text: "[Documento recebido]",
+                               mediaKind: imkDocument,
+                               mediaFileName: "attachments/boleto.pdf",
+                               mediaMimeType: "application/pdf")
+      let decoded = decodeUserPayload(encodeSessionPayload(msg))
+      check decoded.docPath == "attachments/boleto.pdf"
+      check decoded.docMime == "application/pdf"
+      let plain = decodeUserPayload(encodeSessionPayload(
+        InboundMessage(userId: UserId("u1"), text: "oi")))
+      check plain.docPath.len == 0
 
     test "merged messages answer through the last bot written to":
       let a = encodeSessionPayload(InboundMessage(text: "um", bot: "suporte"))

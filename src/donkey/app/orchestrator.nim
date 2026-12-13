@@ -77,6 +77,7 @@ import ./session_state
 import ./channel_prefs_parse
 import ./native_tools
 import ./inbound_media
+import ../domain/media/pdf_pure
 import ./tools/audio_tools
 import ../domain/media/inbound_pure
 import ./approval_runtime
@@ -669,6 +670,36 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
     userPayload.text = await withTranscript(userPayload.text, userPayload.audioPath,
         mediaKindFromName(userPayload.audioKind), userPayload.audioDurationSec,
         userPayload.audioMime, speech.sttMaxMinutes, transcribe)
+  ## E18.3 (M4): documento vira essencial primeiro, depois o texto — a
+  ## extração é local (PDF/texto) e o essencial é pedido ao modelo da agente
+  ## num prompt fixo; sem camada de texto ou sem modelo, o turno segue com
+  ## a nota de antes.
+  if userPayload.docPath.len > 0:
+    let absDocPath = turnSetup.nativeCtx.paddockDir / userPayload.docPath
+    let rawDoc = turnSetup.nativeCtx.fs.readCapped(absDocPath, 25 * 1024 * 1024)
+      .valueOr("")
+    let extracted =
+      if rawDoc.len > 0:
+        if userPayload.docMime == "application/pdf" or
+           userPayload.docPath.endsWith(".pdf"):
+          extractPdfText(rawDoc).valueOr("")
+        else:
+          rawDoc
+      else: ""
+    if extracted.strip.len > 0:
+      var essential = ""
+      if asyncCompleteFn != nil:
+        var excerptHistory: ConversationHistory = @[]
+        excerptHistory.addUser(extracted[0 ..< min(extracted.len, DocumentExcerptChars)])
+        let req = buildPrompt(EssentialSystemPrompt, excerptHistory, "")
+        try:
+          let resp = await asyncCompleteFn(req)
+          if resp.isOk: essential = resp.get.text.strip
+        except Exception as e:  ## effect boundary: callee raises are unannotated
+          log.warn("document essential failed: " & e.msg)
+      userPayload.text = withDocumentEssential(userPayload.text,
+                                               userPayload.docPath,
+                                               extracted, essential)
   var history =
     if attachmentUrls.len > 0:
       addUserTurnWithImages(result.history, userPayload.text, attachmentUrls,

@@ -28,6 +28,7 @@ requires "ws#c9c0c7b51e2e83cc9305a895a0b144a297b4bea8" ## 0.6.0; untagged upstre
 requires "db_connector#29450a2063970712422e1ab857695c12d80112a6" ## 0.1.0, untagged upstream: pinned by commit. PostgreSQL + pgvector + AGE (-d:withPostgres)
 requires "illwill == 0.4.1" ## TUI dashboard (donkey tui)
 requires "checksums == 0.2.2" ## SHA1 for WeChat webhook signature (replaces deprecated std/sha1)
+requires "zippy == 0.10.20" ## inflate puro para extração local de texto de PDF (E18.3)
 requires "threading#653c8eb013ab1b0486c1ebf06e14d8b79843c385" ## 0.2.1, untagged upstream: pinned by commit. Shared-memory channels for event queues
 # Transitive, through chronos; pinned for a reproducible tree.
 requires "stew == 0.6.5"

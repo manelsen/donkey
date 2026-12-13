@@ -61,6 +61,8 @@ type UserPayload* = object
   audioKind*:     string        ## "voice"/"audio" (mediaKindName)
   audioDurationSec*: int64      ## duração declarada pelo canal, 0 = desconhecida
   audioMime*:     string        ## mime do áudio, para a nota pré-transcrição
+  docPath*:       string        ## documento do turno (E18.3): caminho salvo no paddock
+  docMime*:       string        ## mime do documento
   recentContext*: string
   bot*:           string        ## the bot the message came through ("" = default)
 
@@ -155,6 +157,8 @@ proc decodeUserPayload*(payload: string): UserPayload =
     result.audioKind = j.getOrDefault("audioKind").getStr("")
     result.audioDurationSec = j.getOrDefault("audioDurationSec").getBiggestInt(0)
     result.audioMime = j.getOrDefault("audioMime").getStr("")
+    result.docPath = j.getOrDefault("docPath").getStr("")
+    result.docMime = j.getOrDefault("docMime").getStr("")
     let urls = j.getOrDefault("mediaUrls")
     if urls != nil and urls.kind == JArray:
       for item in urls:
@@ -189,6 +193,8 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
   var mergedAudioKind = ""
   var mergedAudioDurationSec = 0'i64
   var mergedAudioMime = ""
+  var mergedDocPath = ""
+  var mergedDocMime = ""
   var pathsUsable = true
 
   proc addAttachment(url, path: string) =
@@ -237,6 +243,9 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
       bot = decoded.bot
     ## O primeiro áudio do turno mergeado vence (E18.1): um turno funde
     ## mensagens, mas nota de voz é uma por mensagem — a primeira transcreve.
+    if mergedDocPath.len == 0 and decoded.docPath.len > 0:
+      mergedDocPath = decoded.docPath
+      mergedDocMime = decoded.docMime
     if mergedAudioPath.len == 0 and decoded.audioPath.len > 0:
       mergedAudioPath = decoded.audioPath
       mergedAudioKind = decoded.audioKind
@@ -248,7 +257,7 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
   elif mediaPaths.len != mediaUrls.len:
     mediaPaths = @[]
   if mediaUrl.len == 0 and mediaUrls.len == 0 and recentContext.len == 0 and
-      bot.len == 0 and mergedAudioPath.len == 0:
+      bot.len == 0 and mergedAudioPath.len == 0 and mergedDocPath.len == 0:
     return text
   var j = %* {
     "text": text,
@@ -262,6 +271,9 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
     j["audioKind"] = %mergedAudioKind
     j["audioDurationSec"] = %mergedAudioDurationSec
     j["audioMime"] = %mergedAudioMime
+  if mergedDocPath.len > 0:
+    j["docPath"] = %mergedDocPath
+    j["docMime"] = %mergedDocMime
   if bot.len > 0:
     j["bot"] = %bot
   $j
