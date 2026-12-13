@@ -514,6 +514,7 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
                     msg: AgentMessage;
                     stateRuntime: OrchestratorState;
                     asyncCompleteFn: AsyncCompleteFn = nil;
+                    readerCompleteFn: AsyncCompleteFn = nil;
                     reviewRt: ReviewRuntime = nil): Future[OrchestratorState] {.async.} =
   result = stateRuntime |> nextTurn
   var turnSetup = prepareUserTurnSetup(
@@ -521,6 +522,7 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
     paddockDir, typingFn, log,
     sandboxMode, sandboxRuntimeCmd, sandboxImage, msg, result)
   turnSetup.nativeCtx.asyncCompleteFn = asyncCompleteFn
+  turnSetup.nativeCtx.readerComplete = readerCompleteFn
   ## Before the subagent runtime copies the context: a child's tools are
   ## this turn's effects too.
   turnSetup.nativeCtx.beforeEffect = effectHook(result.journal, result.turnId, log)
@@ -674,6 +676,7 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
   ## extração é local (PDF/texto) e o essencial é pedido ao modelo da agente
   ## num prompt fixo; sem camada de texto ou sem modelo, o turno segue com
   ## a nota de antes.
+  var docExtracted = false
   if userPayload.docPath.len > 0:
     let absDocPath = turnSetup.nativeCtx.paddockDir / userPayload.docPath
     let rawDoc = turnSetup.nativeCtx.fs.readCapped(absDocPath, 25 * 1024 * 1024)
@@ -686,6 +689,7 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
         else:
           rawDoc
       else: ""
+    docExtracted = extracted.strip.len > 0
     if extracted.strip.len > 0:
       var essential = ""
       if asyncCompleteFn != nil:
@@ -700,6 +704,85 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
       userPayload.text = withDocumentEssential(userPayload.text,
                                                userPayload.docPath,
                                                extracted, essential)
+  ## E18.4: leitor multimodal — imagem inline, página escaneada e quadros de
+  ## vídeo ganham descrição do modelo leitor configurado (`[media] reader`),
+  ## que entra no texto do turno (e na memória); o custo soma ao do turno.
+  var readerInputTokens = 0
+  var readerOutputTokens = 0
+  var readerCacheReadTokens = 0
+  var readerCacheWriteTokens = 0
+  if turnSetup.nativeCtx.readerComplete != nil:
+    let reader = turnSetup.nativeCtx.readerComplete
+    var descriptions: seq[(string, string)] = @[]
+    for i, url in attachmentUrls:
+      if url.startsWith("data:image/"):
+        let label = if i < attachmentPaths.len and attachmentPaths[i].len > 0:
+                      attachmentPaths[i]
+                    else: "imagem"
+        let resp = await describeImageWithReader(reader, label, url)
+        if resp.isOk and resp.get.text.strip.len > 0:
+          descriptions.add (label, resp.get.text.strip)
+          readerInputTokens += resp.get.inputTokens
+          readerOutputTokens += resp.get.outputTokens
+          readerCacheReadTokens += resp.get.cacheReadTokens
+          readerCacheWriteTokens += resp.get.cacheWriteTokens
+    let io = offLoopIo()
+    if io.processRun != nil and userPayload.docPath.len > 0 and not docExtracted:
+      let pdftoppm = findExe("pdftoppm")
+      if pdftoppm.len > 0:
+        let prefix = turnSetup.nativeCtx.paddockDir / AttachmentDirName / "scanpage"
+        let absDoc = turnSetup.nativeCtx.paddockDir / userPayload.docPath
+        let ran = await io.processRun(argvSpec(
+          @[pdftoppm, "-png", "-r", "110", "-f", "1", "-l", "3", absDoc, prefix],
+          timeoutMs = 60_000))
+        if ran.isOk and ran.get.exitCode == 0:
+          for page in 1 .. 3:
+            let pngOut = prefix & "-" & $page & ".png"
+            let bytes = turnSetup.nativeCtx.fs.readCapped(pngOut, 8 * 1024 * 1024)
+              .valueOr("")
+            if bytes.len == 0: continue
+            let du = imageDataUrl("image/png", bytes.toOpenArrayByte(0, bytes.high))
+            if du.isErr: continue
+            let label = userPayload.docPath & " p." & $page
+            let resp = await describeImageWithReader(reader, label, du.get)
+            if resp.isOk and resp.get.text.strip.len > 0:
+              descriptions.add (label, resp.get.text.strip)
+              readerInputTokens += resp.get.inputTokens
+              readerOutputTokens += resp.get.outputTokens
+              readerCacheReadTokens += resp.get.cacheReadTokens
+              readerCacheWriteTokens += resp.get.cacheWriteTokens
+    if io.processRun != nil and userPayload.videoPath.len > 0:
+      let ffmpeg = findExe("ffmpeg")
+      if ffmpeg.len > 0:
+        let absVideo = turnSetup.nativeCtx.paddockDir / userPayload.videoPath
+        let dur = userPayload.videoDurationSec
+        let times = if dur > 0: @[dur div 10, dur div 2, dur * 9 div 10]
+                    else: @[1'i64, 5, 15]
+        var frame = 0
+        for t in times:
+          inc frame
+          let outPng = turnSetup.nativeCtx.paddockDir / AttachmentDirName /
+                       "videoframe" & $frame & ".png"
+          let ran = await io.processRun(argvSpec(
+            @[ffmpeg, "-y", "-v", "error", "-ss", $t, "-i", absVideo,
+              "-frames:v", "1", "-vf", "scale=720:-1", outPng],
+            timeoutMs = 60_000))
+          if not (ran.isOk and ran.get.exitCode == 0): continue
+          let bytes = turnSetup.nativeCtx.fs.readCapped(outPng, 8 * 1024 * 1024)
+            .valueOr("")
+          if bytes.len == 0: continue
+          let du = imageDataUrl("image/png", bytes.toOpenArrayByte(0, bytes.high))
+          if du.isErr: continue
+          let label = userPayload.videoPath & " quadro " & $frame
+          let resp = await describeImageWithReader(reader, label, du.get)
+          if resp.isOk and resp.get.text.strip.len > 0:
+            descriptions.add (label, resp.get.text.strip)
+            readerInputTokens += resp.get.inputTokens
+            readerOutputTokens += resp.get.outputTokens
+            readerCacheReadTokens += resp.get.cacheReadTokens
+            readerCacheWriteTokens += resp.get.cacheWriteTokens
+    if descriptions.len > 0:
+      userPayload.text = withReaderDescriptions(userPayload.text, descriptions)
   var history =
     if attachmentUrls.len > 0:
       addUserTurnWithImages(result.history, userPayload.text, attachmentUrls,
@@ -766,10 +849,10 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
       kind: turnKindLabel(msg.taskKind), sessionId: result.sessionId,
       provider: providerLabel, agentProvider: routeProvider,
       streamed: loopResult.wasStreamed, tools: toolCallsOfTurn(added),
-      inputTokens: loopResult.usage.inputTokens,
-      outputTokens: loopResult.usage.outputTokens,
-      cacheReadTokens: loopResult.usage.cacheReadTokens,
-      cacheWriteTokens: loopResult.usage.cacheWriteTokens,
+      inputTokens: loopResult.usage.inputTokens + readerInputTokens,
+      outputTokens: loopResult.usage.outputTokens + readerOutputTokens,
+      cacheReadTokens: loopResult.usage.cacheReadTokens + readerCacheReadTokens,
+      cacheWriteTokens: loopResult.usage.cacheWriteTokens + readerCacheWriteTokens,
       outcome:
         if loopResult.providerFailed: "provider_error"
         elif sessionStopRequested(turnSetup.nativeCtx): "stopped"
@@ -895,6 +978,7 @@ proc handleActorTask(globalOutbox: AsyncQueue[OutboundMessage];
                      msg: AgentMessage;
                      stateRuntime: OrchestratorState;
                      asyncCompleteFn: AsyncCompleteFn = nil;
+                     readerCompleteFn: AsyncCompleteFn = nil;
                      reviewRt: ReviewRuntime = nil): Future[OrchestratorState] {.async.} =
   result = stateRuntime
   let uid = UserId(msg.userId)
@@ -964,7 +1048,8 @@ proc handleActorTask(globalOutbox: AsyncQueue[OutboundMessage];
     globalOutbox, memInbox, toolInbox, memOut, toolOut, session, memory,
     completeFn, errorExplainFn, http, fs, streamFactory, tools, webAllowlist, toolWebPolicy, paddockDir, typingFn, log,
     providerLabel, sandboxMode, sandboxRuntimeCmd, sandboxImage, toolsSuffix,
-    state, msg, result, asyncCompleteFn, reviewRt = reviewRt)
+    state, msg, result, asyncCompleteFn, readerCompleteFn = readerCompleteFn,
+    reviewRt = reviewRt)
   if turnId.len > 0:
     result.journal.finish(turnId).isOkOr:
       log.warn("turn journal: " & error)
@@ -1004,6 +1089,7 @@ proc handleActorMessage(inbox: AsyncQueue[AgentMessage];
                         msg: AgentMessage;
                         stateRuntime: OrchestratorState;
                         asyncCompleteFn: AsyncCompleteFn = nil;
+                        readerCompleteFn: AsyncCompleteFn = nil;
                         reviewRt: ReviewRuntime = nil): Future[ActorMessageResult] {.async.} =
   result.stateRuntime = stateRuntime
   case msg.kind
@@ -1018,7 +1104,8 @@ proc handleActorMessage(inbox: AsyncQueue[AgentMessage];
       globalOutbox, session, memInbox, toolInbox, memOut, toolOut, memory,
       completeFn, errorExplainFn, http, fs, streamFactory, tools, webAllowlist, toolWebPolicy, paddockDir, typingFn, log,
       providerLabel, sandboxMode, sandboxRuntimeCmd, sandboxImage, sessionId,
-      toolsSuffix, state, msg, stateRuntime, asyncCompleteFn, reviewRt = reviewRt)
+      toolsSuffix, state, msg, stateRuntime, asyncCompleteFn,
+      readerCompleteFn = readerCompleteFn, reviewRt = reviewRt)
 
   else:
     discard
@@ -1121,6 +1208,7 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
                       toolWebPolicy:  seq[cfgTypes.ToolWebPolicy] = @[];
                       errorExplainFn: CompleteFn = nil;
                       asyncCompleteFn: AsyncCompleteFn = nil;
+                      readerCompleteFn: AsyncCompleteFn = nil;
                       subagentWorkspace: SubagentWorkspacePort = SubagentWorkspacePort();
                       fs:             FsRuntimePort = unavailableFs();
                       reviewRuntime:  ReviewRuntime = nil;
@@ -1203,7 +1291,8 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
           inbox, session, globalOutbox, memInbox, toolInbox, memOut, toolOut, memory,
           completeFn, errorExplainFn, http, fs, streamFactory, tools, webAllowlist, toolWebPolicy, paddockDir, typingFn, log,
           providerLabel, sandboxMode, sandboxRuntimeCmd, sandboxImage, sessionId,
-          toolsSuffix, state, msg, stateRuntime, asyncCompleteFn, reviewRt = review)
+          toolsSuffix, state, msg, stateRuntime, asyncCompleteFn,
+          readerCompleteFn = readerCompleteFn, reviewRt = review)
         stateRuntime = actorResult.stateRuntime
         if actorResult.shouldStop:
           break

@@ -59,6 +59,7 @@ type
   SessionBootstrap* = object
     completeFn*:    CompleteFn
     asyncCompleteFn*: AsyncCompleteFn
+    readerCompleteFn*: AsyncCompleteFn  ## leitor multimodal configurado (E18.4), nil = desligado
     streamRouting*:   StreamRouting
     errorExplainFn*: CompleteFn
     paddockDir*:    string
@@ -73,6 +74,7 @@ type
     paddockDir*:    string
     completeFn*:    CompleteFn
     asyncCompleteFn*: AsyncCompleteFn
+    readerCompleteFn*: AsyncCompleteFn  ## leitor multimodal configurado (E18.4), nil = desligado
     streamRouting*:   StreamRouting
     errorExplainFn*: CompleteFn
     clients*:       seq[ToolRuntimePort]
@@ -450,6 +452,11 @@ func encodeSessionPayload*(msg: InboundMessage;
     mediaPaths.add(msg.mediaFileName)
   ## E18.1: o áudio salvo viaja com caminho/tipo/duração para o turno
   ## transcrever antes de responder (a nota já está no texto).
+  let videoPath =
+    if msg.mediaKind == imkVideo and
+       msg.mediaFileName.startsWith(AttachmentDirName & "/"):
+      msg.mediaFileName
+    else: ""
   let docPath =
     if msg.mediaKind == imkDocument and
        msg.mediaFileName.startsWith(AttachmentDirName & "/"):
@@ -463,7 +470,7 @@ func encodeSessionPayload*(msg: InboundMessage;
   ## A reply carries what it replies to (domain/reply_context_pure).
   let text = withReplyContext(msg.text, msg.quotedText)
   if msg.mediaUrl.len == 0 and recentContext.len == 0 and msg.bot.len == 0 and
-     audioPath.len == 0 and docPath.len == 0:
+     audioPath.len == 0 and docPath.len == 0 and videoPath.len == 0:
     return text
   var j = %* {"text": text, "mediaUrl": msg.mediaUrl,
               "mediaPaths": mediaPaths,
@@ -476,6 +483,10 @@ func encodeSessionPayload*(msg: InboundMessage;
   if docPath.len > 0:
     j["docPath"] = %docPath
     j["docMime"] = %msg.mediaMimeType
+  if videoPath.len > 0:
+    j["videoPath"] = %videoPath
+    j["videoMime"] = %msg.mediaMimeType
+    j["videoDurationSec"] = %msg.mediaDurationSec
   if msg.bot.len > 0:
     j["bot"] = %msg.bot   ## whose persona answers (domain/bots_pure)
   $j
@@ -766,6 +777,23 @@ proc loadSessionBootstrapPlan*(input: SessionContext): SessionBootstrapPlan {.gc
     skillPrompt: ctx.skillPrompt,
   )
 
+proc buildReaderCompleteFn*(mediaReader: string;
+                              providerRuntimeBuilder: ProviderRuntimeBuilder): AsyncCompleteFn {.gcsafe.} =
+  ## O leitor multimodal (E18.4): provider/modelo fixos de `[media] reader`,
+  ## pela rota de providers existente (executor assíncrono, visão assumida).
+  if mediaReader.len == 0 or providerRuntimeBuilder == nil:
+    return nil
+  let slash = mediaReader.find('/')
+  if slash <= 0 or slash == mediaReader.len - 1:
+    return nil
+  let spec = buildProviderSpec(ProviderPrefs(
+    providerName: mediaReader[0 ..< slash],
+    modelName: mediaReader[slash + 1 .. ^1]))
+  result = proc(req: CompletionRequest):
+      Future[Result[CompletionResponse, string]] {.async.} =
+    await asyncProviderComplete(providerRuntimeBuilder, spec,
+                                requestForVision(req, vsYes))
+
 proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
                             providerRuntimeBuilder: ProviderRuntimeBuilder;
                             memory: MemoryRuntimePort;
@@ -776,8 +804,10 @@ proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
                             routingFeedbackHook: RoutingFeedbackHook;
                             routingCostHook: RoutingCostHook;
                             routingProviderCooldownHook: RoutingProviderCooldownHook;
+                            mediaReader: string = "";
                             plan: SessionBootstrapPlan): SessionBootstrapPlan {.gcsafe.} =
   result = plan
+  result.readerCompleteFn = buildReaderCompleteFn(mediaReader, providerRuntimeBuilder)
   result.completeFn = buildSessionCompleteFn(
     memory, userId, fallbackCompleteFn, providerRuntimeBuilder, providerDefaults,
     routingHook, routingResultHook, routingFeedbackHook, routingCostHook,
@@ -810,6 +840,7 @@ func finalizeSessionBootstrap*(plan: SessionBootstrapPlan): SessionBootstrap =
   SessionBootstrap(
     completeFn: plan.completeFn,
     asyncCompleteFn: plan.asyncCompleteFn,
+    readerCompleteFn: plan.readerCompleteFn,
     streamRouting: plan.streamRouting,
     errorExplainFn: plan.errorExplainFn,
     paddockDir: plan.paddockDir,
@@ -845,7 +876,8 @@ proc buildSessionBootstrap*(memory:      MemoryRuntimePort;
                             routingFeedbackHook: RoutingFeedbackHook = nil;
                             routingCostHook: RoutingCostHook = nil;
                             routingProviderCooldownHook: RoutingProviderCooldownHook = nil;
-                            subagentWorkspace: SubagentWorkspacePort = SubagentWorkspacePort()): SessionBootstrap {.gcsafe.} =
+                            subagentWorkspace: SubagentWorkspacePort = SubagentWorkspacePort();
+                            mediaReader: string = ""): SessionBootstrap {.gcsafe.} =
   let toolBundle = buildSessionToolBundle(
     memory, userId, skillRuntimeBuilder, skillRuntimePolicyResolver, toolClients, tools)
   result =
@@ -854,7 +886,7 @@ proc buildSessionBootstrap*(memory:      MemoryRuntimePort;
        withSessionCompleteFn(
          completeFn, providerRuntimeBuilder, memory, userId, providerDefaults,
          routingHook, routingResultHook, routingFeedbackHook, routingCostHook,
-         routingProviderCooldownHook)) |>->
+         routingProviderCooldownHook, mediaReader = mediaReader)) |>->
        withSessionToolBundle(toolBundle)) |>
        finalizeSessionBootstrap
   result.subagentWorkspace = subagentWorkspace

@@ -57,6 +57,8 @@ type
     githubPolicyError*: string   ## why `[github]` was not read; every write then asks
     a2aAgents*:     seq[A2aAgent] ## `[[a2a.agents]]`: whom delegate_to_agent may call (E13.4)
     a2aAgentsError*: string       ## why `[a2a]` was not read; no agent is then callable
+    mediaReader*:     string      ## `[media] reader`: "<provider>/<model>" que lê imagens (E18.4); "" = desligado
+    mediaReaderError*: string     ## formato de `[media] reader` inválido
     botProblems*:   seq[string]  ## why the other entries were left out
 
 func defaultConfig*(home: string): DonkeyConfig =

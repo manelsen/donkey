@@ -137,6 +137,15 @@ thinking = "medium"
         InboundMessage(userId: UserId("u1"), text: "oi")))
       check plain.docPath.len == 0
 
+    test "a saved video travels in the payload for the reader frames (E18.4)":
+      let msg = InboundMessage(userId: UserId("u1"), text: "[Vídeo recebido]",
+                               mediaKind: imkVideo,
+                               mediaFileName: "attachments/clip.mp4",
+                               mediaMimeType: "video/mp4")
+      let decoded = decodeUserPayload(encodeSessionPayload(msg))
+      check decoded.videoPath == "attachments/clip.mp4"
+      check decoded.videoMime == "video/mp4"
+
     test "merged messages answer through the last bot written to":
       let a = encodeSessionPayload(InboundMessage(text: "um", bot: "suporte"))
       let b = encodeSessionPayload(InboundMessage(text: "dois", bot: "vendas"))

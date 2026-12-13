@@ -8,6 +8,7 @@ import donkey/domain/media/inbound_pure
 import donkey/domain/message
 import donkey/domain/providers/media_pure
 import donkey/app/tools/audio_tools
+import donkey/app/provider_executor
 import donkey/ports/http
 import donkey/ports/attachment_store
 import donkey/ports/channel
@@ -152,6 +153,26 @@ proc runTests*() =
       check outText.find("Essencial:") < outText.find("BANCO DE TESTE")
       check "fs_read" notin outText   ## a nota antiga sai; o texto a substitui
       check "attachments/boleto.pdf" in outText
+
+    test "the reader describes an image and the description joins the turn (E18.4)":
+      var calls = 0
+      var seenSystem = ""
+      proc fakeReader(req: CompletionRequest): Future[Result[CompletionResponse, string]] {.async, gcsafe.} =
+        inc calls
+        {.cast(gcsafe).}: seenSystem = req.system
+        ok(CompletionResponse(text: "Um boleto com valor R$ 312,40 e vencimento 05/12/2026.",
+                              inputTokens: 900, outputTokens: 40))
+      let resp = waitFor describeImageWithReader(fakeReader, "attachments/foto.png",
+                                                 "data:image/png;base64,cG5n")
+      check calls == 1
+      check "Descreva" in seenSystem
+      check resp.isOk and "boleto" in resp.get.text
+      check resp.get.inputTokens == 900
+      let joined = withReaderDescriptions("olha isso",
+        @[("attachments/foto.png", resp.get.text), ("attachments/x.png", "")])
+      check "[Imagem attachments/foto.png — descrição do leitor:" in joined
+      check "boleto" in joined and "olha isso" in joined
+      check "x.png" notin joined   ## descrição vazia não entra
 
     test "a streamed attachment is saved without losing its inline image":
       let source = TestRoot / "download.tmp"

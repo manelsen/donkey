@@ -386,6 +386,14 @@ proc loadConfig*(path: string; env: Environment): DonkeyConfig =
     let policy = parseGithubPolicy(tomlToJson(doc["github"]))
     if policy.isErr: result.githubPolicyError = policy.error
     else: result.githubPolicy = policy.get
+  if doc.hasKey("media"):
+    let reader = doc["media"].getOrDefault("reader").getStr("").strip
+    if reader.len > 0:
+      let slash = reader.find('/')
+      if slash <= 0 or slash == reader.len - 1:
+        result.mediaReaderError = "[media] reader must be \"<provider>/<model>\""
+      else:
+        result.mediaReader = reader
   if doc.hasKey("a2a"):
     let agents = parseA2aAgents(tomlToJson(doc["a2a"]))
     if agents.isErr: result.a2aAgentsError = agents.error

@@ -139,6 +139,7 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `DONKEY_STT_URL` | Transcription endpoint (default: OpenAI `/v1/audio/transcriptions`) |
 | `DONKEY_STT_MODEL` | Transcription model (default: `whisper-1`) |
 | `DONKEY_STT_MAX_MINUTES` | Inbound voice/audio longer than this (declared duration) is noted, not transcribed (default: 20) |
+| `[media] reader` (TOML) | Multimodal reader `"<provider>/<model>"` that describes images, scanned pages and video frames into the turn (E18.4). Unset = reader off |
 | `DONKEY_TTS_API_KEY` | Text-to-speech key; falls back to `OPENAI_API_KEY` |
 | `DONKEY_TTS_URL` | Speech endpoint (default: OpenAI `/v1/audio/speech`) |
 | `DONKEY_TTS_MODEL` | Speech model (default: `tts-1`) |

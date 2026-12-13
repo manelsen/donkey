@@ -63,6 +63,9 @@ type UserPayload* = object
   audioMime*:     string        ## mime do áudio, para a nota pré-transcrição
   docPath*:       string        ## documento do turno (E18.3): caminho salvo no paddock
   docMime*:       string        ## mime do documento
+  videoPath*:     string        ## vídeo do turno (E18.4): caminho salvo no paddock
+  videoMime*:     string        ## mime do vídeo
+  videoDurationSec*: int64      ## duração declarada, 0 = desconhecida
   recentContext*: string
   bot*:           string        ## the bot the message came through ("" = default)
 
@@ -159,6 +162,9 @@ proc decodeUserPayload*(payload: string): UserPayload =
     result.audioMime = j.getOrDefault("audioMime").getStr("")
     result.docPath = j.getOrDefault("docPath").getStr("")
     result.docMime = j.getOrDefault("docMime").getStr("")
+    result.videoPath = j.getOrDefault("videoPath").getStr("")
+    result.videoMime = j.getOrDefault("videoMime").getStr("")
+    result.videoDurationSec = j.getOrDefault("videoDurationSec").getBiggestInt(0)
     let urls = j.getOrDefault("mediaUrls")
     if urls != nil and urls.kind == JArray:
       for item in urls:
@@ -195,6 +201,9 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
   var mergedAudioMime = ""
   var mergedDocPath = ""
   var mergedDocMime = ""
+  var mergedVideoPath = ""
+  var mergedVideoMime = ""
+  var mergedVideoDurationSec = 0'i64
   var pathsUsable = true
 
   proc addAttachment(url, path: string) =
@@ -243,6 +252,10 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
       bot = decoded.bot
     ## O primeiro áudio do turno mergeado vence (E18.1): um turno funde
     ## mensagens, mas nota de voz é uma por mensagem — a primeira transcreve.
+    if mergedVideoPath.len == 0 and decoded.videoPath.len > 0:
+      mergedVideoPath = decoded.videoPath
+      mergedVideoMime = decoded.videoMime
+      mergedVideoDurationSec = decoded.videoDurationSec
     if mergedDocPath.len == 0 and decoded.docPath.len > 0:
       mergedDocPath = decoded.docPath
       mergedDocMime = decoded.docMime
@@ -257,7 +270,8 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
   elif mediaPaths.len != mediaUrls.len:
     mediaPaths = @[]
   if mediaUrl.len == 0 and mediaUrls.len == 0 and recentContext.len == 0 and
-      bot.len == 0 and mergedAudioPath.len == 0 and mergedDocPath.len == 0:
+      bot.len == 0 and mergedAudioPath.len == 0 and mergedDocPath.len == 0 and
+      mergedVideoPath.len == 0:
     return text
   var j = %* {
     "text": text,
@@ -274,6 +288,10 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
   if mergedDocPath.len > 0:
     j["docPath"] = %mergedDocPath
     j["docMime"] = %mergedDocMime
+  if mergedVideoPath.len > 0:
+    j["videoPath"] = %mergedVideoPath
+    j["videoMime"] = %mergedVideoMime
+    j["videoDurationSec"] = %mergedVideoDurationSec
   if bot.len > 0:
     j["bot"] = %bot
   $j

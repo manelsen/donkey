@@ -83,6 +83,17 @@ create_issue = "ask"
       check cfg.githubPolicy.decide("acme/site", "close_issue") == gpDeny
       check cfg.githubPolicy.decide("other/x", "comment") == gpDeny
 
+    test "[media] reader: the multimodal reader provider/model (E18.4)":
+      let tmp = getTempDir() / "t_loader_media_reader.toml"
+      writeFile(tmp, "[media]\nreader = \"deepseek/deepseek-chat\"\n")
+      defer: removeFile(tmp)
+      let cfg = loadConfig(tmp, Environment())
+      check cfg.mediaReader == "deepseek/deepseek-chat"
+      check cfg.mediaReaderError == ""
+      writeFile(tmp, "[media]\nreader = \"semmodelo\"\n")
+      let bad = loadConfig(tmp, Environment())
+      check bad.mediaReaderError.len > 0
+
     test "[[a2a.agents]]: the agents Donkey may delegate to (E13.4)":
       let tmp = getTempDir() / "t_loader_a2a_agents.toml"
       writeFile(tmp, """
