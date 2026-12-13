@@ -12,6 +12,7 @@ import ../core/log
 import ../core/pipeops
 import ../core/security/approval
 import ../core/types
+import ../core/utf8
 import ../domain/message
 import ../domain/approval_reply_pure
 import ../domain/text_format
@@ -101,11 +102,23 @@ func approvalInputSummary*(inputJson: string): string =
   if result.len > MaxApprovalSummaryChars:
     result = ""
 
-func approvalMessage*(request: ApprovalRequest): string =
-  "⚠️ *Aprovação necessária*\n\n" &
-  "*Ferramenta:* `" & codeSpanText(request.toolName) & "`\n" &
-  "*ID:* `" & codeSpanText(request.id) & "`\n\n" &
+proc approvalMessage*(request: ApprovalRequest; pendingIndex = 0;
+                        pendingTotal = 0): string =
+  ## E20.4 (A4/A-I2): começa pela frase do código (≤140 chars, sem emoji no
+  ## início), depois como responder, depois o resumo inteiro. Com vários
+  ## pendentes, o pedido traz o seu número (A2).
+  var first = approvalFirstLine(request)
+  var answerLine = "Responda sim ou não."
+  if pendingTotal > 1 and pendingIndex > 0:
+    let suffix = " (pedido " & $pendingIndex & " de " & $pendingTotal & ")"
+    if first.len + suffix.len > 140:
+      first = clipUtf8(first, 140 - suffix.len)
+    first.add suffix
+    answerLine = "Responda sim " & $pendingIndex & " ou não " & $pendingIndex & "."
+  first & "\n" & answerLine & "\n\n" &
   escapeMarkdownInline(request.summary) & "\n\n" &
+  "*Ferramenta:* `" & codeSpanText(request.toolName) & "` · *ID:* `" &
+  codeSpanText(request.id) & "`\n" &
   "Use `/approve " & request.id & "` ou `/deny " & request.id & "`.\n" &
   "Expira em " & $((request.expiresAtMs - request.createdAtMs) div 1000) & "s."
 
@@ -210,10 +223,17 @@ proc requestAndWait*(service: ApprovalService;
   let request = created.get()
   log.info("approval requested id=" & request.id & " tool=" & toolName &
            " user=" & $userId)
+  var pendingIndex = 0
+  var pendingTotal = 0
+  let pendingNow = service.store.listPending($userId)
+  if pendingNow.isOk:
+    pendingTotal = pendingNow.get().len
+    for i, p in pendingNow.get():
+      if p.id == request.id: pendingIndex = i + 1
   await outbox.put(OutboundMessage(
     userId: userId,
     channel: channel,
-    text: approvalMessage(request),
+    text: approvalMessage(request, pendingIndex, pendingTotal),
     keyboard: approvalKeyboard(request),
     bridgeToken: bridgeToken,   ## an editor's turn: asked in its stream (E10.4)
   ))
@@ -221,7 +241,9 @@ proc requestAndWait*(service: ApprovalService;
   return await awaitDecision(service, request, userId, log, shouldStop)
 
 func standingApprovalMessage(title: string; request: ApprovalRequest): string =
-  "⚠️ *Aprovação necessária: " & escapeMarkdownInline(title) & "*\n\n" &
+  ## E20.4: a mesma primeira frase do código — aqui, o título humano do
+  ## caso ("sampling de <servidor>"), cortado nos 140 caracteres.
+  clipUtf8(title, 140) & "\nResponda sim ou não.\n\n" &
   escapeMarkdownInline(request.summary) & "\n\n" &
   "*Sempre* deixa de perguntar para este caso; revogue com " &
   "`donkey ctl approval standing revoke`.\n" &
