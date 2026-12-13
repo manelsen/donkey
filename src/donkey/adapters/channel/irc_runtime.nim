@@ -7,6 +7,7 @@
 ## sender's nick is remembered for sends without a target.
 
 import std/[options, strutils]
+import ../../app/approval_runtime
 import ../../app/inbound_gate
 import ../../app/session_manager
 import ../../core/commands/command_routing
@@ -34,6 +35,19 @@ proc drainIrcEvents*(a: var IrcAdapter;
         break next
       a.rememberNick(p.account, p.nick).isOkOr:
         log.warn("irc: nick not saved: " & error)
+      ## E20.2: sem botões neste canal, "sim"/"não" decidem aqui mesmo —
+      ## o mesmo caminho dos canais com botão, sem turno.
+      let approvalReply = tryHandleApprovalInput(auth.userId, p.text)
+      if approvalReply.isSome:
+        let reply = OutboundMessage(userId: auth.userId, channel: ckIrc,
+                                    text: approvalReply.get, replyTo: p.replyTo)
+        if enqueueReply == nil:
+          log.error("irc: no outbox for an approval reply")
+        else:
+          enqueueReply(reply).isOkOr:
+            log.error("irc: approval reply failed: " & error)
+        inc result
+        break next
       sm.recordChannel(auth.userId, ckIrc, p.replyTo, persist = false)
       let msg = InboundMessage(
         userId: auth.userId, channel: ckIrc, channelId: p.replyTo,

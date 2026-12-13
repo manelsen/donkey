@@ -224,5 +224,79 @@ proc runTests*() =
       let after = currentUserInterrupt("interrupt-user")
       check not isUserStoppedSince("interrupt-user", after)
 
+proc runSimNaoTests*() =
+  suite "sim e nao por texto (E20.2)":
+    proc setupStore(tag: string): ApprovalStore =
+      removeDir(ApprovalRuntimeTmp / tag)
+      result = newApprovalStore(ApprovalRuntimeTmp / tag / "approvals.json")
+
+    test "sim decides the only pending request; nao denies it":
+      let store = setupStore("simnao")
+      configureApprovalService(store.toApprovalPort(), @["bash"])
+      defer: resetApprovalService()
+      let req = store.create("u1", "telegram", "bash", "rm -rf x", 60_000, epochMs()).get()
+      let yes = tryHandleApprovalInput(UserId("u1"), "sim")
+      check yes.isSome and "Aprovado" in yes.get()
+      check store.status(req.id).get() == apsApproved
+
+      let req2 = store.create("u1", "telegram", "bash", "ls", 60_000, epochMs()).get()
+      let no = tryHandleApprovalInput(UserId("u1"), "não")
+      check no.isSome and "Negado" in no.get()
+      check store.status(req2.id).get() == apsDenied
+
+    test "another person's sim decides nothing and is not intercepted (A-I1)":
+      let store = setupStore("simother")
+      configureApprovalService(store.toApprovalPort(), @["bash"])
+      defer: resetApprovalService()
+      let req = store.create("u1", "irc", "bash", "ls", 60_000, epochMs()).get()
+      check tryHandleApprovalInput(UserId("u2"), "sim").isNone
+      check store.status(req.id).get() == apsPending
+      check tryHandleApprovalInput(UserId("u1"), "sim, mas antes me diz").isNone
+      check store.status(req.id).get() == apsPending
+
+    test "with no pending request, sim is not intercepted":
+      let store = setupStore("simnone")
+      configureApprovalService(store.toApprovalPort(), @["bash"])
+      defer: resetApprovalService()
+      check tryHandleApprovalInput(UserId("u1"), "sim").isNone
+      check tryHandleApprovalInput(UserId("u1"), "pode").isNone
+
+    test "several pending: bare sim lists numbered, sim N decides (A-I3)":
+      let store = setupStore("simmulti")
+      configureApprovalService(store.toApprovalPort(), @["bash"])
+      defer: resetApprovalService()
+      let r1 = store.create("u1", "telegram", "bash", "um", 60_000, epochMs()).get()
+      let r2 = store.create("u1", "telegram", "bash", "dois", 60_000, epochMs()).get()
+      let listed = tryHandleApprovalInput(UserId("u1"), "sim")
+      check listed.isSome
+      check "1." in listed.get() and "2." in listed.get()
+      check store.status(r1.id).get() == apsPending
+      check store.status(r2.id).get() == apsPending
+      let none9 = tryHandleApprovalInput(UserId("u1"), "sim 9")
+      check none9.isSome and "nº 9" in none9.get()
+      let second = tryHandleApprovalInput(UserId("u1"), "sim 2")
+      check second.isSome and "Aprovado" in second.get()
+      check store.status(r1.id).get() == apsPending
+      check store.status(r2.id).get() == apsApproved
+
+    test "sim sempre grants standing for the tool (E21 wiring lands later)":
+      let store = setupStore("simalways")
+      var granted: seq[(string, string)]
+      let standing = StandingApprovalPort(
+        has: proc(userId, key: string): bool {.gcsafe, raises: [].} = false,
+        grant: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} =
+          {.cast(gcsafe).}: granted.add (userId, key)
+          ok(),
+        revoke: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        list: proc(userId: string): seq[string] {.gcsafe, raises: [].} = @[])
+      configureApprovalService(store.toApprovalPort(), @["bash"], 300.0, standing)
+      defer: resetApprovalService()
+      discard store.create("u1", "telegram", "bash", "ls", 60_000, epochMs())
+      let r = tryHandleApprovalInput(UserId("u1"), "sim sempre")
+      check r.isSome and "Aprovado" in r.get()
+      {.cast(gcsafe).}:
+        check granted == @[("u1", "bash")]
+
 when isMainModule:
   runTests()
+  runSimNaoTests()
