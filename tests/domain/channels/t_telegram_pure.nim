@@ -187,6 +187,19 @@ proc runTests*() =
       check poll.kind == tukMessage
       check "Enquete" in poll.text and "pizza" in poll.text
 
+    test "forwarded messages are marked (forward_origin and legacy forward_from)":
+      proc fwdUpd(extra: JsonNode): JsonNode =
+        var msg = %* {"message_id": 31, "from": {"id": 42, "first_name": "Bob"},
+                      "chat": {"id": 42, "type": "private"}, "text": "olha"}
+        for k, v in extra: msg[k] = v
+        %* {"update_id": 90, "message": msg}
+      let modern = parseUpdate(fwdUpd(%*{"forward_origin": {"type": "user", "sender_user": {"id": 7}}}))
+      check modern.isForwarded
+      let legacy = parseUpdate(fwdUpd(%*{"forward_from": {"id": 7}, "forward_date": 1700000000}))
+      check legacy.isForwarded
+      let plain = parseUpdate(fwdUpd(%*{}))
+      check not plain.isForwarded
+
     test "voice: hasMedia is true":
       let upd = makeMediaUpdate(13, 1004, "voice")
       let r = upd |> parseUpdate

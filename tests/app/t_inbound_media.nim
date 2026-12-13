@@ -7,6 +7,8 @@ import donkey/adapters/filesystem/fs_adapter
 import donkey/domain/media/inbound_pure
 import donkey/domain/message
 import donkey/domain/providers/media_pure
+import donkey/app/tools/audio_tools
+import donkey/ports/http
 import donkey/ports/attachment_store
 import donkey/ports/channel
 
@@ -101,6 +103,43 @@ proc runTests*() =
         "attachments/voice.ogg", imkVoice, 21 * 60, "audio/ogg", 20, failingTranscribe)
       check calls == 1   ## o limite nem chama o STT
       check "limite" in limited
+
+    test "forwarded audio comes back as a direct transcript reply (E18.2)":
+      var msg = InboundMessage(text: "", mediaUrl: "tg-voice-id", isForwarded: true,
+                               mediaKind: imkVoice, mediaDurationSec: 4)
+      let saved = applyInboundAttachment(
+        msg, downloadOf("voice.ogg", "audio/ogg", "ogg-bytes"),
+        TestRoot, newAttachmentStore()).get
+      let fixture = parseJson(readFile("tests/fixtures/stt/curto.ogg.json"))
+      let recorded = fixture["response"]["text"].getStr
+      let fakeHttp = HttpRuntimePort(
+        post: proc(url, body: string; headers: seq[HttpHeader] = @[]):
+                  Result[HttpResponse, string] {.gcsafe, raises: [].} =
+          ok(HttpResponse(status: 200, body: $(%* {"text": recorded}))))
+      let settings = SpeechSettings(sttApiKey: "k", sttMaxMinutes: 20)
+      check transcribeForwardedAudio(msg, saved, newFsAdapter(), settings, fakeHttp)
+      check msg.directReply == recorded
+
+    test "not forwarded, over the limit, or STT down: no direct reply (turn proceeds)":
+      proc failingHttp(): HttpRuntimePort =
+        HttpRuntimePort(
+          post: proc(url, body: string; headers: seq[HttpHeader] = @[]):
+                    Result[HttpResponse, string] {.gcsafe, raises: [].} =
+            err("stt down"))
+      var msg = InboundMessage(text: "", mediaUrl: "tg-voice-id", isForwarded: true,
+                               mediaKind: imkVoice, mediaDurationSec: 4)
+      let saved = applyInboundAttachment(
+        msg, downloadOf("voice.ogg", "audio/ogg", "ogg-bytes"),
+        TestRoot, newAttachmentStore()).get
+      let settings = SpeechSettings(sttApiKey: "k", sttMaxMinutes: 20)
+      check not transcribeForwardedAudio(msg, saved, newFsAdapter(), settings, failingHttp())
+      check msg.directReply == ""
+      var notForwarded = msg
+      notForwarded.isForwarded = false
+      check not transcribeForwardedAudio(notForwarded, saved, newFsAdapter(), settings, failingHttp())
+      var tooLong = msg
+      tooLong.mediaDurationSec = 21 * 60
+      check not transcribeForwardedAudio(tooLong, saved, newFsAdapter(), settings, failingHttp())
 
     test "a streamed attachment is saved without losing its inline image":
       let source = TestRoot / "download.tmp"

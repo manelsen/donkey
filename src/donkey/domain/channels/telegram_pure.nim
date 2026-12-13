@@ -39,6 +39,7 @@ type
     mediaMimeType*: string ## original MIME type, when provided
     mediaKind*:   InboundMediaKind  ## tipo classificado (E17.2); imkUnknown sem mídia
     mediaDurationSec*: int64        ## duração de voz/áudio/vídeo, quando declarada
+    isForwarded*: bool              ## forward_origin (novo) ou forward_from/date (legado)
     mediaGroupId*: string  ## album id, when the message belongs to one
     threadId*:    string   ## message_thread_id for forum topics
     isGroup*:     bool     ## true for group/supergroup chats
@@ -263,6 +264,8 @@ func parseUpdate*(upd: JsonNode): TgParseResult =
     let mediaMime = pick.mime
     if text.len == 0 and mediaId.len == 0:
       text = specialNote(tgMsg)   ## localização/contato/enquete viram nota (M1)
+    let isForwarded = tgMsg.hasKey("forward_origin") or
+                      tgMsg.hasKey("forward_from") or tgMsg.hasKey("forward_date")
     let sessKey   = tgMsg |> extractChatKey
     let chanId    = $tgMsg["message_id"].getInt()
     let chatType  = tgMsg["chat"].getOrDefault("type").getStr("private")
@@ -292,6 +295,7 @@ func parseUpdate*(upd: JsonNode): TgParseResult =
       mediaMimeType: mediaMime,
       mediaKind:     pick.kind,
       mediaDurationSec: pick.durationSec,
+      isForwarded:   isForwarded,
       mediaGroupId:  groupId,
       threadId:      threadId,
       isGroup:       chatType in ["group", "supergroup"],
@@ -327,6 +331,7 @@ func toInbound*(r: TgParseResult; userId: UserId;
     mediaMimeType: r.mediaMimeType,
     mediaKind:     r.mediaKind,
     mediaDurationSec: r.mediaDurationSec,
+    isForwarded:   r.isForwarded,
     isGroup:       r.isGroup,
     mediaGroupId:  r.mediaGroupId,
     threadId:      r.threadId,
