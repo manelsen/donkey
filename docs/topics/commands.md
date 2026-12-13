@@ -36,6 +36,10 @@ Donkey supports slash commands with semantic routing. Commands start with `/` an
 | `/model` | Switch model | `crUi` |
 | `/think` | Set thinking level | `crUi` |
 | `/budget` | Set budget policy | `crUi` |
+| `/voz` | Toggle voice-note answers for you (`/voz não` turns it off) | `crUi` |
+| `/transcricao` | Toggle direct transcript replies for your own audio | `crUi` |
+| `/curto` | Short answers from now on | `crUi` |
+| `/longo` | Long, detailed answers from now on | `crUi` |
 | `/verbose` | Set verbose level | `crSessionTask` |
 | `/reasoning` | Set reasoning output | `crSessionTask` |
 | `/exec` | Set exec policy | `crSessionTask` |

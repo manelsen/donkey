@@ -159,6 +159,58 @@ send_file(path, caption)
   SMS and IRC are not offered the tool: the agent tells the person where the
   file is.
 
+## Accessibility (E17–E19)
+
+Nothing that arrives disappears: every type a channel delivers becomes an
+inline image, a saved file with a note, a note with the content itself
+(location/contact/poll/reaction), or an honest failure note. The baseline
+per channel × type is `docs/relatorios/PRD-midia-base.md`; classification
+and the standard note live in `domain/media/inbound_pure` (type, name,
+mime, size or duration, pages, and why it was not read).
+
+- **Voice/audio is transcribed before the turn** (E18.1, M2): the saved
+  file goes to the configured STT off the loop (`sjTranscribe`); the
+  transcript replaces the note as if the person had typed it, so it lands
+  in the session transcript and in what memory captures from the turn
+  (M-I2). Declared duration past the limit (`DONKEY_STT_MAX_MINUTES`,
+  default 20), STT failure and empty transcription become notes with the
+  reason (M-I4/M7) — never silence. Without an STT key the turn keeps the
+  E17 note.
+- **Forwarded audio comes back as a transcript, with no turn** (E18.2,
+  M6): on Telegram (`forward_origin`/legacy `forward_from`) a forwarded
+  voice/audio is transcribed at download time and sent back directly; the
+  limit/failure cases fall back to the normal noted turn. WhatsApp via
+  GOWA will reuse the same path.
+- **Documents: essential first, then the text** (E18.3, M4): PDF text is
+  extracted locally (`domain/media/pdf_pure`: FlateDecode streams via
+  zippy, `Tj`/`TJ` operators; text files as-is), the essential is asked of
+  the turn's own model with a fixed prompt (what it is, amounts, dates and
+  deadlines, parties, full codes such as a boleto's digitável line), and
+  the turn text becomes essential + a bounded excerpt. A scanned PDF has
+  no text layer: the note stays (the reader below may still describe its
+  pages).
+- **Multimodal reader** (E18.4, M3): `[media] reader = "<provider>/<model>"`
+  in `donkey.toml` names a vision model from the existing providers. When
+  configured, inline images, scanned-PDF pages (`pdftoppm`, when present)
+  and video frames (`ffmpeg`, when present) are described by it before the
+  turn, and the descriptions enter the turn text (so memory keeps them).
+  The reader's tokens are added to the turn's usage in the trace/insights.
+  Unset, or the external tools missing, keeps the previous behaviour.
+- **Per-person response preferences** (E19.1–E19.3, M5), in
+  `PREFERENCES.md`: `/voz` (answers as voice notes where the channel can
+  send voice — `cfSendVoice`; otherwise text with a one-time notice per
+  session), `/transcricao` (own audio comes back as a direct transcript,
+  no turn), `/curto` and `/longo` (answer length in the prompt; `/longo`
+  also asks for detailed image descriptions). Each toggles off with
+  `não`. For everyone, always: a fixed instruction that answers never
+  depend on seeing — name the button, the field order, the shortcut,
+  never colour or screen position.
+- **Costs**: transcription and TTS are billed by their configured
+  endpoints (not part of turn token totals); the reader's tokens are
+  summed into the turn's trace. Limits that guard cost: declared audio
+  duration (`DONKEY_STT_MAX_MINUTES`), STT's own byte cap, and the
+  excerpt bounds above (12k chars to the essential call, 6k into the turn).
+
 ## Tests
 
 - Pure: `tests/domain/providers/t_inline_image_pure.nim`,
