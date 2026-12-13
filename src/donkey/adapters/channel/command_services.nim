@@ -380,6 +380,15 @@ proc newCommandServices*(memory: MdFileAdapter;
       guarded: preferenceCommandDeps(memory).runThinkCommand(userId, value),
     budget: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
       guarded: preferenceCommandDeps(memory).runBudgetCommand(userId, value),
+    voice: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
+      guarded: preferenceCommandDeps(memory).runMediaPrefCommand(userId, mpkVoice, value),
+    transcript: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
+      guarded: preferenceCommandDeps(memory)
+        .runMediaPrefCommand(userId, mpkTranscript, value),
+    short: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
+      guarded: preferenceCommandDeps(memory).runMediaPrefCommand(userId, mpkShort, value),
+    long: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
+      guarded: preferenceCommandDeps(memory).runMediaPrefCommand(userId, mpkLong, value),
     channelPrefs: proc(userId: UserId): Result[ChannelPrefs, string] {.gcsafe.} =
       guarded: memory.loadChannelPrefs(userId),
     savePreference: proc(userId: UserId; key, value: string): Result[void, string] {.gcsafe.} =

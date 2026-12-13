@@ -68,6 +68,25 @@ proc runTests*() =
       check parseBudgetRequest("balanced").get.value == "balanced"
       check parseBudgetRequest("lavish").error == "Policy inválida: `lavish`."
 
+  suite "media preferences (E19.1)":
+    test "bare turns on, não turns off, for voice and transcript":
+      check parseMediaPrefRequest(mpkVoice, "").on
+      check not parseMediaPrefRequest(mpkVoice, "não").on
+      check not parseMediaPrefRequest(mpkVoice, "nao").on
+      check parseMediaPrefRequest(mpkTranscript, "sim").on
+      check not parseMediaPrefRequest(mpkTranscript, "off").on
+
+    test "curto/longo set the length; off returns to normal":
+      check parseMediaPrefRequest(mpkShort, "").length == "short"
+      check parseMediaPrefRequest(mpkLong, "").length == "long"
+      check parseMediaPrefRequest(mpkShort, "não").length == "normal"
+      check parseMediaPrefRequest(mpkLong, "não").length == "normal"
+
+    test "saved texts say what was set":
+      check "voz" in mediaPrefSavedText(parseMediaPrefRequest(mpkVoice, ""))
+      check "deslig" in mediaPrefSavedText(parseMediaPrefRequest(mpkVoice, "não")).toLowerAscii
+      check "curto" in mediaPrefSavedText(parseMediaPrefRequest(mpkShort, ""))
+
   suite "answers":
     test "help texts list the current value and the options":
       check thinkHelpText("low") ==

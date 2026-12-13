@@ -154,6 +154,10 @@ proc dispatchUiCommand*(env: CommandEnv; req: CommandDispatchRequest): CommandOu
   of cmdModels: fromResult(rtUi, s.models(userId, value))
   of cmdThink:  fromResult(rtUi, s.think(userId, value))
   of cmdBudget: fromResult(rtUi, s.budget(userId, value))
+  of cmdVoice: fromResult(rtUi, s.voice(userId, value))
+  of cmdTranscript: fromResult(rtUi, s.transcript(userId, value))
+  of cmdShort: fromResult(rtUi, s.short(userId, value))
+  of cmdLong: fromResult(rtUi, s.long(userId, value))
   of cmdVerbose, cmdExec, cmdQueue, cmdUsage, cmdTts:
     replied(rtUi, buildDeferredUiCommandText(req.command.kind))
   of cmdTasks:

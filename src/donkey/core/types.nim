@@ -18,6 +18,9 @@ type
     thinking*:  string
     budget*:    string
     reasoning*: string  ## "on" | "off"
+    voice*:     bool    ## /voz: respostas como nota de voz (E19.1)
+    transcript*: bool   ## /transcricao: devolver a transcrição dos áudios da pessoa
+    length*:    string  ## "normal" | "short" | "long" (/curto, /longo)
 
 func defaultChannelPrefs*(): ChannelPrefs =
   ChannelPrefs(
@@ -25,7 +28,8 @@ func defaultChannelPrefs*(): ChannelPrefs =
     model: "",
     thinking: "off",
     budget: "balanced",
-    reasoning: "on"
+    reasoning: "on",
+    length: "normal"
   )
 
 type
