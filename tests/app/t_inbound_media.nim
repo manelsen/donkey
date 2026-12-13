@@ -141,6 +141,18 @@ proc runTests*() =
       tooLong.mediaDurationSec = 21 * 60
       check not transcribeForwardedAudio(tooLong, saved, newFsAdapter(), settings, failingHttp())
 
+    test "document composition: essential first, then the extracted text":
+      let extracted = "BANCO DE TESTE\nValor: R$ 312,40\n" &
+                      "Linha digitavel: 23793.38128 60007.827136"
+      let outText = withDocumentEssential(
+        "[Anexo: attachments/boleto.pdf (application/pdf, 818 bytes). Use fs_read para ler o conteúdo.]",
+        "attachments/boleto.pdf", extracted,
+        "Boleto de R$ 312,40. Linha digitável: 23793.38128 60007.827136 95000.063305 9 10120000312440")
+      check "Essencial: Boleto de R$ 312,40" in outText
+      check outText.find("Essencial:") < outText.find("BANCO DE TESTE")
+      check "fs_read" notin outText   ## a nota antiga sai; o texto a substitui
+      check "attachments/boleto.pdf" in outText
+
     test "a streamed attachment is saved without losing its inline image":
       let source = TestRoot / "download.tmp"
       writeFile(source, "png")
