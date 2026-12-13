@@ -9,6 +9,7 @@ import donkey/app/session_manager
 import donkey/core/log
 import donkey/core/pipeops
 import donkey/core/types
+import donkey/domain/media/inbound_pure
 import donkey/domain/message
 import donkey/ports/http
 
@@ -84,6 +85,7 @@ proc runTests*() =
       check drainSmsEvents(a, sm, fallbackFor(s), replyFor(s), rtLog) == 1
       check s.turns.len == 1 and s.replies.len == 0
       check s.turns[0].mediaUrl.endsWith("/Media/ME1") and s.turns[0].mediaMimeType == "image/jpeg"
+      check s.turns[0].mediaKind == imkImage
       check "audio/ogg" in s.turns[0].text
 
     test "media the webhook did not list (no URL) is still answered, not a turn":

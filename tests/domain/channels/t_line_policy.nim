@@ -174,9 +174,12 @@ proc runTests*() =
                                   senderId = "U1", chatId = "C1")) ==
         ledDropStandby
 
-    test "non-text content is discarded":
-      check decideLineEvent(LinePolicy(), event(contentKind = lckNonText)) ==
+    test "non-text without a note is discarded; with one, accepted (E17.5)":
+      check decideLineEvent(LinePolicy(), event(contentKind = lckNonText, text = "")) ==
         ledDropNonText
+      check decideLineEvent(LinePolicy(),
+                            event(contentKind = lckNonText, text = "[Figurinha recebida]")) ==
+        ledAccept
 
     test "unknown content is discarded":
       check decideLineEvent(LinePolicy(), event(contentKind = lckUnknown)) ==

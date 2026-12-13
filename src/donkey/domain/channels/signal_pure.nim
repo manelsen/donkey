@@ -15,6 +15,7 @@
 import std/json
 import ../../core/pipeops
 import ../../domain/message
+import ../media/inbound_pure
 
 # ── Domain types ──────────────────────────────────────────────────────────────
 
@@ -30,6 +31,9 @@ type
     text*:         string   ## message body (may be empty for pure attachment)
     timestamp*:    int64    ## envelope timestamp (epoch milliseconds)
     attachmentId*: string   ## first attachment id (non-empty for smkAttachment)
+    attachmentName*: string ## filename do primeiro anexo (E17.5)
+    attachmentMime*: string ## contentType do primeiro anexo
+    attachmentSize*: int64  ## tamanho declarado do primeiro anexo
 
 # ── Internal helpers ──────────────────────────────────────────────────────────
 
@@ -65,12 +69,19 @@ func parseDataMessage(source: string; ts: int64; data: JsonNode): SigParseResult
   let atts    = data.getOrDefault("attachments")
   let hasAtts = atts != nil and atts.kind == JArray and atts.len > 0
   if hasAtts:
+    let first = atts[0]
     SigParseResult(
-      kind:         smkAttachment,
-      rawId:        source,
-      text:         msg,
-      timestamp:    ts,
-      attachmentId: firstAttachmentId(atts),
+      kind:           smkAttachment,
+      rawId:          source,
+      text:           msg,
+      timestamp:      ts,
+      attachmentId:   firstAttachmentId(atts),
+      attachmentName: (if first.kind == JObject:
+                         first.getOrDefault("filename").getStr("") else: ""),
+      attachmentMime: (if first.kind == JObject:
+                         first.getOrDefault("contentType").getStr("") else: ""),
+      attachmentSize: (if first.kind == JObject:
+                         first.getOrDefault("size").getBiggestInt(0) else: 0),
     )
   elif msg.len > 0:
     SigParseResult(kind: smkText, rawId: source, text: msg, timestamp: ts)
@@ -107,12 +118,21 @@ func parseEnvelopes*(items: JsonNode): seq[SigParseResult] =
 
 func toInbound*(r: SigParseResult; userId: UserId): InboundMessage =
   ## Converts a SigParseResult to an InboundMessage.
-  ## attachmentId goes to mediaUrl field; adapter handles local path resolution.
+  ## E17.5: o canal não baixa anexos — o attachmentId NÃO vai para mediaUrl
+  ## fingindo download; o turno recebe a nota padrão com o que chegou.
+  var text = r.text
+  if r.kind == smkAttachment:
+    let note = mediaNote(InboundMedia(kind: mediaKindOf(r.attachmentMime, r.attachmentName),
+                                      name: r.attachmentName,
+                                      mimeType: r.attachmentMime,
+                                      sizeBytes: r.attachmentSize),
+                         "não baixado: o canal ainda não baixa anexos")
+    if text.len > 0: text.add "\n\n"
+    text.add note
   InboundMessage(
     userId:    userId,
     channelId: $r.timestamp,
-    text:      r.text,
-    mediaUrl:  r.attachmentId,
+    text:      text,
     channel:   ckSignal,
   )
 

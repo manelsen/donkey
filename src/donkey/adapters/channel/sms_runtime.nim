@@ -14,6 +14,7 @@ import ../../core/log
 import ../../core/pipeops
 import ../../core/types
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ./common_runtime
 import ../identity/identity_resolver
 import ./sms
@@ -55,17 +56,21 @@ proc drainSmsEvents*(a: var SmsAdapter;
       var msg = InboundMessage(
         userId: auth.userId, channel: ckSms, channelId: m.sender,
         rawChannelId: m.sender, messageId: m.sid, text: m.text)
-      ## E9.3: an MMS's first item is downloaded for the turn (by its URL,
-      ## through the port's downloadFile); the others are counted by type.
+      ## E9.3/E17.5: an MMS's first item is downloaded for the turn (by its
+      ## URL, through the port's downloadFile), classified; the others get
+      ## the standard note by mime type.
       if m.media.len > 0:
         msg.mediaUrl = m.media[0][0]
         msg.mediaMimeType = m.media[0][1]
+        msg.mediaKind = mediaKindOf(m.media[0][1], m.media[0][0])
         if m.media.len > 1:
           var others: seq[string]
           for item in m.media[1 .. ^1]:
-            others.add(if item[1].len > 0: item[1] else: "anexo")
+            others.add mediaNote(InboundMedia(kind: mediaKindOf(item[1], item[0]),
+                                              name: item[0], mimeType: item[1]),
+                                 "não baixado: só o primeiro anexo entra no turno")
           if msg.text.len > 0: msg.text.add "\n\n"
-          msg.text.add "[Outros anexos do MMS, não lidos: " & others.join(", ") & "]"
+          msg.text.add others.join("\n")
       let command = decideCommandRequest(CommandRequest(channel: ckSms, text: msg.text))
       if command.route == crLocal and
           decideLocalCommandAction(command) == lcaContinueLink:

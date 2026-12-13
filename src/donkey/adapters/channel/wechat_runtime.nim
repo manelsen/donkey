@@ -5,6 +5,7 @@ import ../../core/log
 import ../../core/pipeops
 import ../../app/session_manager
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ../identity/identity_resolver
 import ../../app/inbound_gate
 import ../../app/approval_runtime
@@ -64,6 +65,12 @@ proc drainWeChatEvents*(wchAdapter: var WeChatAdapter;
         channelId: event.msgId,
         text: event.content,
         mediaUrl: event.mediaId,
+        mediaKind: (case event.msgType
+                    of "image": imkImage
+                    of "voice": imkVoice
+                    of "video", "shortvideo": imkVideo
+                    of "file": imkDocument
+                    else: imkUnknown),
       )
       if event.msgType == "text" and event.content.strip.len > 0:
         let command = decideCommandRequest(CommandRequest(channel: ckWeChat, text: event.content))

@@ -1,9 +1,17 @@
-import std/unittest
+import std/[strutils, unittest]
 import donkey/core/pipeops
 import donkey/adapters/channel/qq
 
 proc runTests*() =
   suite "QQAdapter OneBot":
+
+    test "media CQ segments become notes, not raw codes (E17.5)":
+      let json = "{\"post_type\":\"message\",\"message_type\":\"private\",\"user_id\":123456,\"message_id\":21,\"raw_message\":\"[CQ:image,file=abc.jpg] olha isso\"}"
+      let r = parseEventJson(json)
+      check r.isOk
+      check "[CQ:image" notin r.get.content
+      check "[Imagem recebida: abc.jpg" in r.get.content
+      check "olha isso" in r.get.content
 
     test "parseEventJson extracts private message":
       let json = """{"post_type":"message","message_type":"private",

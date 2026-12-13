@@ -19,7 +19,7 @@ import ./common_runtime
 import ../identity/identity_resolver
 import ./bluebubbles
 
-const AttachmentOnlyText* = "Pelo iMessage eu só leio texto; mande a mensagem escrita."
+import ../../domain/media/inbound_pure
 
 proc drainBlueBubblesEvents*(a: var BlueBubblesAdapter;
                              sm: var SessionManager;
@@ -45,15 +45,19 @@ proc drainBlueBubblesEvents*(a: var BlueBubblesAdapter;
         else:
           enqueueReply(reply).isOkOr:
             log.error("bluebubbles: enqueue local reply failed: " & error)
-      if m.text.strip.len == 0:
-        if m.attachments > 0:
-          answer(AttachmentOnlyText)
-          inc result
+      if m.text.strip.len == 0 and m.attachments == 0:
         break next
       sm.recordChannel(auth.userId, ckBlueBubbles, m.chatGuid, persist = false)
+      ## E17.5: anexo-só vira turno com a nota (antes era resposta local e
+      ## o turno nunca via o que chegou).
+      var msgText = m.text
+      if m.text.strip.len == 0:
+        msgText = mediaNote(InboundMedia(kind: imkUnknown,
+                                         name: $m.attachments & " anexo(s)"),
+                            "não baixado: o canal ainda não baixa anexos do iMessage")
       var msg = InboundMessage(userId: auth.userId, channel: ckBlueBubbles, channelId: m.chatGuid,
-                               rawChannelId: m.address, messageId: m.guid, text: m.text)
-      if m.attachments > 0:
+                               rawChannelId: m.address, messageId: m.guid, text: msgText)
+      if m.attachments > 0 and m.text.strip.len > 0:
         msg.text.add "\n\n[" & $m.attachments & " anexo(s) não lido(s): pelo iMessage eu só leio texto]"
       let command = decideCommandRequest(CommandRequest(channel: ckBlueBubbles, text: m.text))
       if command.route == crLocal and decideLocalCommandAction(command) == lcaContinueLink:

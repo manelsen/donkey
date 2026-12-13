@@ -1,8 +1,9 @@
 ## signal_pure unit tests.
 ## Pure parsing functions only — no I/O, no sockets.
 
-import std/[json, unittest]
+import std/[json, strutils, unittest]
 import donkey/domain/channels/signal_pure
+import donkey/domain/media/inbound_pure
 import donkey/core/types
 import donkey/core/pipeops
 
@@ -156,6 +157,28 @@ proc runTests*() =
       check r.attachmentId == "att-001"
       check r.rawId        == "+1234567890"
 
+    test "toInbound: attachment becomes a note, never a bogus mediaUrl (E17.5)":
+      let item = %* {
+        "envelope": {
+          "sourceNumber": "+1234567890",
+          "timestamp":    900'i64,
+          "dataMessage":  {
+            "timestamp":  900'i64,
+            "message":    "",
+            "attachments": [{
+              "contentType": "image/jpeg",
+              "id":          "att-001",
+              "filename":    "photo.jpg",
+              "size":        12345,
+            }],
+          },
+        }
+      }
+      let msg = parseEnvelope(item).toInbound(UserId("u-sig"))
+      check msg.mediaUrl == ""
+      check "[Imagem recebida: photo.jpg" in msg.text
+      check "não baixado" in msg.text
+
     test "attachment without id falls back to filename":
       let item = %* {
         "envelope": {
@@ -302,7 +325,7 @@ proc runTests*() =
       check msg.channelId == "1700"
       check msg.mediaUrl  == ""
 
-    test "attachment result maps attachmentId to mediaUrl":
+    test "attachment result becomes a note, not a bogus mediaUrl (E17.5)":
       let item = %* {
         "envelope": {
           "sourceNumber": "+1234567890",
@@ -316,7 +339,8 @@ proc runTests*() =
       }
       let r   = parseEnvelope(item)
       let msg = r.toInbound(UserId("test-uuid-sig-002"))
-      check msg.mediaUrl == "att-media-001"
+      check msg.mediaUrl == ""
+      check "não baixado" in msg.text
 
     test "channelId is the timestamp as string":
       let item = %* {

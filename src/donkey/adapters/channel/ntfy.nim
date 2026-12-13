@@ -43,6 +43,8 @@ type
 
   NtfyInbound* = object
     id*, text*, topic*: string
+    attachmentName*, attachmentMime*: string  ## anexo, se houver (E17.5)
+    attachmentSize*: int64
 
 var gNtfyEvents* = initEventQueue[NtfyInbound]("ntfy", capacity = NtfyQueueCapacity)
 
@@ -120,7 +122,10 @@ proc runNtfy(args: NtfyArgs) {.thread, nimcall.} =
       backoff = NtfyPollEveryMs
       since = round.get.since
       for m in round.get.messages:
-        if not pushNtfy(NtfyInbound(id: m.id, text: m.text, topic: args.settings.topic)):
+        if not pushNtfy(NtfyInbound(id: m.id, text: m.text, topic: args.settings.topic,
+                                    attachmentName: m.attachmentName,
+                                    attachmentMime: m.attachmentMime,
+                                    attachmentSize: m.attachmentSize)):
           log.warn("ntfy: the inbound queue is full; a message was dropped")
     if not sleepOrStop(control, backoff):
       return

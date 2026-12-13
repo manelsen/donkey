@@ -140,7 +140,10 @@ func decideLineEvent*(policy: LinePolicy; event: LineParseResult): LineEventDeci
   of lckUnknown:
     return ledDropUnknownContent
   of lckNonText:
-    return ledDropNonText
+    ## E17.5: com nota (texto não vazio do parser), é conteúdo — aceita;
+    ## sem nota (tipo não reconhecido), segue descartado.
+    if event.text.len == 0:
+      return ledDropNonText
   of lckText:
     discard
   if event.sourceKind == lskUnknown or event.senderId.len == 0:

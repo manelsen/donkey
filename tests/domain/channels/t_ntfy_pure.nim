@@ -29,6 +29,14 @@ not json
       check lastNtfyId(body) == "m4"   ## the next poll starts after every line seen
       check lastNtfyId("") == ""
 
+    test "an attachment rides along, even with no text (E17.5)":
+      let got = parseNtfyLines("{\"id\":\"m9\",\"event\":\"message\",\"topic\":\"t\"," &
+        "\"attachment\":{\"name\":\"foto.jpg\",\"type\":\"image/jpeg\",\"size\":2048}}")
+      check got.len == 1
+      check got[0].attachmentName == "foto.jpg"
+      check got[0].attachmentMime == "image/jpeg"
+      check got[0].attachmentSize == 2048
+
     test "publishing: Donkey's tag, a title, markdown, the token when there is one":
       check publishHeaders("") == @[("Title", "Donkey"), ("Tags", "donkey"), ("Markdown", "yes")]
       check ("Authorization", "Bearer tk_x") in publishHeaders("tk_x")

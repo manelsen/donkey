@@ -32,6 +32,7 @@
 import std/strutils
 import ../../core/pipeops
 import ../../domain/message
+import ../media/inbound_pure
 
 # ── Domain types ──────────────────────────────────────────────────────────────
 
@@ -41,8 +42,16 @@ type
     emkHtml        ## text/html body
     emkUnknown     ## parse failure or unsupported content type
 
+  EmailAttachment* = object
+    ## Metadado de um anexo MIME (E17.5): o canal ainda não baixa os bytes;
+    ## o turno recebe a nota com nome, tipo e tamanho.
+    name*:      string
+    mimeType*:  string
+    sizeBytes*: int64
+
   EmailParseResult* = object
     kind*:        EmailMsgKind
+    attachments*: seq[EmailAttachment]
     fromAddr*:    string  ## From header — routing key used as rawId
     subject*:     string  ## Subject header
     messageId*:   string  ## Message-ID header (dedup / ack key)
@@ -111,6 +120,46 @@ func parseMsgKind(contentType: string): EmailMsgKind =
 
 # ── Public pure API ───────────────────────────────────────────────────────────
 
+func boundaryOf(contentType: string): string =
+  for part in contentType.split(';'):
+    let p = part.strip
+    if p.toLowerAscii.startsWith("boundary="):
+      return p[len("boundary=") .. ^1].strip(chars = {'"'})
+  ""
+
+func headerParam(headerValue, param: string): string =
+  ## `param=value` (citado ou não) dentro de um valor de cabeçalho.
+  let lower = headerValue.toLowerAscii
+  let at = lower.find(param.toLowerAscii & "=")
+  if at < 0: return ""
+  var rest = headerValue[at + param.len + 1 .. ^1].strip(leading = true)
+  if rest.startsWith("\""):
+    let close = rest.find('"', 1)
+    return if close > 0: rest[1 ..< close] else: rest[1 .. ^1]
+  let semi = rest.find(';')
+  if semi >= 0: rest = rest[0 ..< semi]
+  rest.strip
+
+func parseAttachments(contentType, body: string): seq[EmailAttachment] =
+  ## Anexos de um multipart: partes com Content-Disposition attachment ou
+  ## filename — nome, mime e tamanho (do corpo codificado da parte).
+  let boundary = boundaryOf(contentType)
+  if boundary.len == 0: return @[]
+  let delim = "--" & boundary
+  for part in body.split(delim):
+    if part.strip.len == 0 or part.strip.startsWith("--"): continue
+    let (headers, partBody) = headersBody(part.strip(chars = {'\r', '\n', ' ', '\t'}))
+    if headers.len == 0: continue
+    let disposition = headers |>-> findHeader("Content-Disposition")
+    var iname = headerParam(disposition, "filename")
+    if iname.len == 0:
+      iname = headerParam(headers |>-> findHeader("Content-Type"), "name")
+    let isAttachment = "attachment" in disposition.toLowerAscii or iname.len > 0
+    if not isAttachment: continue
+    let mime = (headers |>-> findHeader("Content-Type")).split(';')[0].strip
+    result.add EmailAttachment(name: iname, mimeType: mime,
+                               sizeBytes: partBody.len.int64)
+
 func parseEmail*(raw: string): EmailParseResult =
   ## Parses a raw RFC 2822 email message.
   ## Returns kind=emkUnknown on empty input.
@@ -128,23 +177,32 @@ func parseEmail*(raw: string): EmailParseResult =
     date:        headers |>-> findHeader("Date"),
     body:        body,
     contentType: contentType,
+    attachments: parseAttachments(contentType, body),
   )
 
 func toInbound*(r: EmailParseResult; userId: UserId): InboundMessage =
   ## Converts an EmailParseResult + resolved UserId into an InboundMessage.
-  ## channelId carries the Message-ID for dedup and ack.
+  ## channelId carries the Message-ID for dedup and ack. Anexos não baixam
+  ## (o canal ainda não baixa anexos de e-mail): viram nota no texto (E17.5).
+  var text = r.body
+  for a in r.attachments:
+    if text.len > 0: text.add "\n\n"
+    text.add mediaNote(InboundMedia(kind: mediaKindOf(a.mimeType, a.name),
+                                    name: a.name, mimeType: a.mimeType,
+                                    sizeBytes: a.sizeBytes),
+                       "não baixado: o canal ainda não baixa anexos de e-mail")
   InboundMessage(
     userId:    userId,
     channel:   ckEmail,
     channelId: r.messageId,
-    text:      r.body,
+    text:      text,
     mediaUrl:  "",
   )
 
 func hasAttachment*(r: EmailParseResult): bool =
-  ## True when the email carries a MIME attachment (not currently parsed).
-  ## Reserved for future multipart/mixed support.
-  r.kind == emkUnknown
+  ## True when the email carries a MIME attachment (E17.5: parsed for the
+  ## note; an unknown top-level type may still carry one unparsed).
+  r.attachments.len > 0 or r.kind == emkUnknown
 
 # ── IMAP quoting ──────────────────────────────────────────────────────────────
 
