@@ -7,6 +7,8 @@
 ## teto de custo, uma fluida ainda sem resposta, ou WhatsApp Cloud fora
 ## da janela de 24h — cada uma fecha a sua porta. Puro: nenhum I/O.
 
+import std/strutils
+
 type
   ProactivePrefs* = object
     enabled*:         bool   ## a pessoa entrou, com a instância ligada (P2)
@@ -17,6 +19,7 @@ type
     sensitiveFree*:   bool   ## /proativo assuntos livres (P6; usado no E24)
 
   ProactiveState* = object
+    dayKey*:            string  ## dia local corrente do contador ("2027-01-05")
     fluidSentToday*:    int     ## fluidas já mandadas hoje (fuso da pessoa)
     lastFluidAtMs*:     int64   ## última fluida; 0 = nunca
     lastFluidAnswered*: bool    ## a pessoa respondeu desde a última fluida
@@ -42,6 +45,8 @@ type
 const
   DefaultFluidCap* = 3
   DefaultCostCapUsd* = 0.05
+  TzUnknown* = -999999
+    ## Sentinela de fuso não resolvido (nenhum offset real chega perto dele).
 
 func defaultProactivePrefs*(): ProactivePrefs =
   ProactivePrefs(enabled: false, workStartHour: 9, workEndHour: 18,
@@ -53,6 +58,137 @@ func floorDiv(a, b: int64): int64 =
   result = a div b
   if (a mod b != 0) and ((a < 0) != (b < 0)):
     dec result
+
+func parseUtcOffset*(text: string): int =
+  ## "UTC-3", "GMT+5:30", "-03:00", "UTC" → minutos; resto → `TzUnknown`.
+  var t = text.strip.toUpperAscii
+  if t.startsWith("UTC"):
+    t = t[3 .. ^1].strip
+  elif t.startsWith("GMT"):
+    t = t[3 .. ^1].strip
+  if t.len == 0 and text.strip.len > 0:
+    return 0
+  if t.len < 2 or t[0] notin {'+', '-'}:
+    return TzUnknown
+  let sign = if t[0] == '-': -1 else: 1
+  let rest = t[1 .. ^1]
+  let parts = rest.split(':')
+  if parts.len > 2:
+    return TzUnknown
+  for p in parts:
+    if p.len == 0 or not p.allCharsInSet({'0'..'9'}):
+      return TzUnknown
+  var hours = 0
+  var mins = 0
+  try:
+    hours = parseInt(parts[0])
+    if parts.len > 1: mins = parseInt(parts[1])
+  except ValueError:
+    return TzUnknown
+  if hours > 14 or mins > 59:
+    return TzUnknown
+  sign * (hours * 60 + mins)
+
+func be32(data: string; at: int): int32 =
+  result = int32(uint32(data[at]) shl 24 or uint32(data[at + 1]) shl 16 or
+                 uint32(data[at + 2]) shl 8 or uint32(data[at + 3]))
+
+func tzOffsetMinutesAt*(data: string; epochSec: int64): int =
+  ## Offset (minutos) de um TZif do sistema no instante dado; `TzUnknown`
+  ## quando os bytes não são um TZif legível. Lê v1 e v2 (tempos de 64 bits).
+  if data.len < 44 or data[0 ..< 4] != "TZif":
+    return TzUnknown
+  let version = data[4]
+  var timecnt = int(be32(data, 32))
+  var typecnt = int(be32(data, 36))
+  var charcnt = int(be32(data, 40))
+  var leapcnt = int(be32(data, 28))
+  var ttisstdcnt = int(be32(data, 24))
+  var ttisutcnt = int(be32(data, 20))
+  var blockStart = 44
+  var wide = false
+  if version != '\0':
+    # Pula o bloco v1 inteiro para o cabeçalho v2 que vem depois dele.
+    let v1Size = timecnt * 4 + timecnt + typecnt * 6 + charcnt +
+                 leapcnt * 8 + ttisstdcnt + ttisutcnt
+    let v2 = blockStart + v1Size
+    if v2 + 44 > data.len or data[v2 ..< v2 + 4] != "TZif":
+      return TzUnknown
+    timecnt = int(be32(data, v2 + 32))
+    typecnt = int(be32(data, v2 + 36))
+    charcnt = int(be32(data, v2 + 40))
+    leapcnt = int(be32(data, v2 + 28))
+    ttisstdcnt = int(be32(data, v2 + 24))
+    ttisutcnt = int(be32(data, v2 + 20))
+    blockStart = v2 + 44
+    wide = true
+  let timeSize = if wide: 8 else: 4
+  let transStart = blockStart
+  let idxStart = transStart + timecnt * timeSize
+  let typesStart = idxStart + timecnt
+  if typesStart + typecnt * 6 > data.len or typecnt == 0:
+    return TzUnknown
+  var chosen = 0
+  var found = false
+  for i in 0 ..< timecnt:
+    let tval =
+      if wide:
+        var v: int64 = 0
+        for k in 0 ..< 8:
+          v = (v shl 8) or int64(uint8(data[transStart + i * 8 + k]))
+        if v >= (1'i64 shl 62) and v < (1'i64 shl 63):
+          v -= (1'i64 shl 63)
+        v
+      else:
+        int64(be32(data, transStart + i * 4))
+    if tval <= epochSec:
+      chosen = int(uint8(data[idxStart + i]))
+      found = true
+    else:
+      break
+  if not found:
+    chosen = 0
+  if chosen < 0 or chosen >= typecnt:
+    return TzUnknown
+  int(be32(data, typesStart + chosen * 6) div 60)
+
+func userTimezoneOffsetMin*(userMd: string; nowSec: int64; tzData: string;
+                            defaultMin: int): int =
+  ## O fuso da pessoa como o `USER.md` o declara (`- **Timezone:** ...`):
+  ## offset numérico direto; nome de zona resolvido no TZif correspondente
+  ## (bytes lidos pelo chamador); sem nada disso, o padrão da instância.
+  for line in userMd.splitLines:
+    let lowered = line.toLowerAscii
+    if "timezone" in lowered:
+      let colon = line.find(':')
+      if colon < 0: continue
+      let value = line[colon + 1 .. ^1].strip
+      let numeric = parseUtcOffset(value)
+      if numeric != TzUnknown:
+        return numeric
+      if tzData.len > 0:
+        let fromTzif = tzOffsetMinutesAt(tzData, nowSec)
+        if fromTzif != TzUnknown:
+          return fromTzif
+      return defaultMin
+  defaultMin
+
+func localDayKey*(nowMs: int64; tzOffsetMin: int): string =
+  ## "YYYY-MM-DD" local (para o rollover do contador diário).
+  let localSec = nowMs div 1000 + int64(tzOffsetMin) * 60
+  let days = floorDiv(localSec, 86_400)
+  # civil_from_days (Hinnant): days desde 1970-01-01 para y/m/d.
+  let z = days + 719_468
+  let era = floorDiv(z, 146_097)
+  let doe = z - era * 146_097
+  let yoe = (doe - doe div 1460 + doe div 36524 - doe div 146096) div 365
+  var y = yoe + era * 400
+  let doy = doe - (365 * yoe + yoe div 4 - yoe div 100)
+  let mp = (5 * doy + 2) div 153
+  let d = doy - (153 * mp + 2) div 5 + 1
+  let m = if mp < 10: mp + 3 else: mp - 9
+  if m <= 2: inc y
+  $y & "-" & (if m < 10: "0" else: "") & $m & "-" & (if d < 10: "0" else: "") & $d
 
 func proactiveWindow*(nowMs: int64; tzOffsetMin: int;
                       prefs: ProactivePrefs; state: ProactiveState;

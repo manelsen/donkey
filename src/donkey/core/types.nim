@@ -21,6 +21,11 @@ type
     voice*:     bool    ## /voz: respostas como nota de voz (E19.1)
     transcript*: bool   ## /transcricao: devolver a transcrição dos áudios da pessoa
     length*:    string  ## "normal" | "short" | "long" (/curto, /longo)
+    proactive*: bool    ## proatividade ligada para esta pessoa (E22.3)
+    proactiveStartHour*: int  ## janela de trabalho: abertura (E22.3)
+    proactiveEndHour*:   int  ## janela de trabalho: fecho exclusivo
+    proactiveCap*:       int  ## teto aprendido de fluidas/dia (1–4, P3)
+    proactiveSensitiveFree*: bool  ## /proativo assuntos livres (P6)
 
 func defaultChannelPrefs*(): ChannelPrefs =
   ChannelPrefs(
@@ -29,7 +34,10 @@ func defaultChannelPrefs*(): ChannelPrefs =
     thinking: "off",
     budget: "balanced",
     reasoning: "on",
-    length: "normal"
+    length: "normal",
+    proactiveStartHour: 9,
+    proactiveEndHour: 18,
+    proactiveCap: 3
   )
 
 type

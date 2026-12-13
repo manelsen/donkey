@@ -123,6 +123,7 @@ import donkey/adapters/state/pairing_store
 import donkey/adapters/state/approval_store
 import donkey/adapters/secrets/vault
 import donkey/app/approval_runtime
+import donkey/app/proactive_runtime
 import donkey/domain/message
 import donkey/domain/agent_message
 import donkey/domain/providers/descriptors
@@ -2401,6 +2402,12 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
   hbReg.registerTask("approval-reminders", proc() {.gcsafe.} =
     discard remindDueApprovals(currentApprovalService(),
                                ctx.runtime.globalOutbox, epochMs()))
+  ## E22.2: o relógio da proatividade avalia a janela de cada pessoa a
+  ## cada volta (os disparos são dos E23/E24; aqui só o estado anda).
+  hbReg.registerTask("proactive", proc() {.gcsafe.} =
+    discard evaluateProactive(newFsAdapter(), memory.toRuntimePort(), cfg.paddocks,
+                              cfg.proactiveEnabled, cfg.proactiveUtcOffsetMin,
+                              epochMs(), log.child("proactive")))
   if ctx.services.browserRuntime != nil:
     let browserRuntime = ctx.services.browserRuntime
     ## Independent of DONKEY_HEARTBEAT_CRON: idle browsers must be reaped

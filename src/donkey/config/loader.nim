@@ -394,6 +394,15 @@ proc loadConfig*(path: string; env: Environment): DonkeyConfig =
         result.mediaReaderError = "[media] reader must be \"<provider>/<model>\""
       else:
         result.mediaReader = reader
+  if doc.hasKey("proactive"):
+    let section = doc["proactive"]
+    if section.kind == TomlValueKind.Table:
+      if section.hasKey("enabled"):
+        result.proactiveEnabled = section["enabled"].getBool(false)
+      if section.hasKey("utc_offset_minutes"):
+        let offset = section["utc_offset_minutes"].getInt(0)
+        if offset in -720 .. 840:
+          result.proactiveUtcOffsetMin = offset
   if doc.hasKey("a2a"):
     let agents = parseA2aAgents(tomlToJson(doc["a2a"]))
     if agents.isErr: result.a2aAgentsError = agents.error

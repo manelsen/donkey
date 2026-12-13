@@ -2,7 +2,7 @@
 ## P-I1 (fora da janela, nada), P-I2 (nunca duas fluidas sem resposta) e
 ## P-I5 (WhatsApp Cloud fora de 24h, nada) na função pura, com relógio injetado.
 
-import std/[strutils, unittest]
+import std/[os, strutils, unittest]
 import donkey/domain/proactive_pure
 
 # Terça-feira, 5 jan 2027, 12:00 UTC (epoch).
@@ -78,5 +78,35 @@ proc runTests*() =
                           lastUserMsgAtMs = MonNoonUtc - 3600_000)
       check inside.fixedOpen and inside.fluidOpen
 
+proc runTimezoneTests*() =
+  suite "timezone resolution":
+    test "numeric UTC offsets parse; names do not":
+      check parseUtcOffset("UTC-3") == -180
+      check parseUtcOffset("GMT+5:30") == 330
+      check parseUtcOffset("-03:00") == -180
+      check parseUtcOffset("UTC") == 0
+      check parseUtcOffset("America/Sao_Paulo") == TzUnknown
+      check parseUtcOffset("") == TzUnknown
+
+    test "TZif: Sao Paulo is -03 in 2027 and was -02 in Jan 2018 (DST)":
+      let path = "/usr/share/zoneinfo/America/Sao_Paulo"
+      if not fileExists(path):
+        echo "[skip] sem tzdata nesta máquina"
+        skip()
+      let data = readFile(path)
+      check tzOffsetMinutesAt(data, 1799150400) == -180        ## 2027-01-05 UTC
+      check tzOffsetMinutesAt(data, 1516017600) == -120       ## 2018-01-15 UTC (DST)
+      check tzOffsetMinutesAt("lixo", 1799150400) == TzUnknown
+
+    test "USER.md timezone line wins; numeric beats name; default last":
+      let md = "# USER\n- **Timezone:** America/Sao_Paulo\n"
+      let path = "/usr/share/zoneinfo/America/Sao_Paulo"
+      let tzData = if fileExists(path): readFile(path) else: ""
+      check userTimezoneOffsetMin(md, 1799150400, tzData, 0) == -180
+      check userTimezoneOffsetMin("# USER\n- **Timezone:** UTC-3\n",
+                                  1799150400, "", 0) == -180
+      check userTimezoneOffsetMin("# USER\n", 1799150400, "", -180) == -180
+
 when isMainModule:
   runTests()
+  runTimezoneTests()
