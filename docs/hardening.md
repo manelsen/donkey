@@ -105,7 +105,7 @@ Se ferramentas passarem a rodar em múltiplas threads OS, o browser e o estado d
 
 ## Limites conhecidos (não resolvidos aqui)
 
-- **Pinning de conexão do web fetch:** a resolução DNS é validada, mas o `std/httpclient` resolve novamente ao conectar. Em deployment exposto, use `DONKEY_WEB_PROXY` ou firewall de egress.
+- **Pinning de conexão do web fetch:** resolvido — o transporte resolve uma vez por hop, confere todos os endereços e conecta nos conferidos, com Host/SNI/certificado pelo nome (E14.1/E14.2; ver `docs/topics/web-security.md`). Em deployment exposto, `DONKEY_WEB_PROXY` ou firewall de egress seguem como segunda camada.
 - **Pinning de conexão do browser:** o `Fetch` valida a URL, mas o browser resolve o host novamente ao conectar. Use `DONKEY_BROWSER_PROXY` ou firewall para pinar o IP validado; DNS rebinding não é eliminado localmente.
 - **Browser:** WebSocket/service worker dependem do CDP do backend. O script injetado cobre páginas, não código já em execução antes da injeção; por isso o proxy/firewall continua sendo a garantia forte. Em Chromium a extração de conteúdo roda em isolated world; em Lightpanda o cap local + limite de frame CDP de 16 MiB limitam a saída, mas uma página hostil ainda pode forçar um frame grande até esse limite — prefira Chromium para conteúdo não confiável.
 - **`execute_code`:** o isolamento é o do runtime OCI/WASI, não uma prova contra escape de kernel/container. A imagem é responsabilidade do operador; uma imagem sem o interpretador escolhido falha fechado. O runner usa `chronos/asyncproc`: o processo filho é aguardado sem bloquear o event loop, o timeout mata o grupo e o wrapper síncrono existe apenas para testes/manual. O caminho principal não depende do comando `timeout`; a limpeza OCI usa `timeout` quando disponível.
@@ -168,7 +168,7 @@ Se ferramentas passarem a rodar em múltiplas threads OS, o browser e o estado d
 
 1. Se o host não tem firewall bloqueando destinos privados, configure `DONKEY_WEB_PROXY` para um proxy filtrante.
 2. O browser usa `DONKEY_BROWSER_PROXY`; sem proxy, mantenha `DONKEY_BROWSER_BACKEND` em `chromium`/`edge` com o hardening CDP ativo.
-3. Service workers/WebSocket do browser são bloqueados por CDP quando o backend suporta; DNS rebinding e pinning de conexão continuam dependendo do proxy/firewall.
+3. Service workers/WebSocket do browser são bloqueados por CDP quando o backend suporta; o rebinding do browser (que resolve de novo no processo filho) continua dependendo do proxy/firewall — o fetch comum, não: a conexão é conferida no transporte.
 
 ## Drill operacional
 

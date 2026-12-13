@@ -58,6 +58,14 @@ proc runTests*() =
       check a.circuitBreaker
       check a.returnServerError
 
+    test "a cleartext endpoint declares its host; a remote one does not":
+      check declaredProviderHost("http://localhost:11434") == "localhost"
+      check declaredProviderHost("http://ollama.lan:11434/v1") == "ollama.lan"
+      check declaredProviderHost("https://api.openai.com/v1") == ""
+      check declaredProviderHost("") == ""
+      let declared = transportForUrl(HttpRuntimePort(), "http://ollama.lan:11434/v1")
+      check declared.postNoRedirect != nil
+
     test "OpenRouter complete and stream go through the port":
       let r = failing()
       var a = newOpenRouterAdapter("k")

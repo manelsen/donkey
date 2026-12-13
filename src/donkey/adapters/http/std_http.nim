@@ -10,7 +10,6 @@ import ../../ports/http
 import ../../core/pipeops
 import ./circuit_breakers
 import ../../core/security/net_boundary
-import ../network/dns_resolver
 import ./deadline_transport
 
 type StdHttpAdapter* = object
@@ -290,8 +289,5 @@ proc toRuntimePort*(a: StdHttpAdapter): HttpRuntimePort =
     ,
     postNoRedirect: proc(url, body: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
       result = a.postNoRedirect(url, body, headers)
-    ,
-    resolveHost: proc(host: string): Result[string, string] {.gcsafe.} =
-      safeResolve(host)
     ,
   )
