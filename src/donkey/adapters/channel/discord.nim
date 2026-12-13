@@ -22,6 +22,7 @@ import ../../core/commands/command_catalog
 import ../../core/types
 import ../../core/pipeops
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ../../domain/channels/discord_pure
 import ../../domain/channels/telegram_policy  # mentionRequiredFromEnv
 import ../../config/environment
@@ -69,6 +70,7 @@ type
     attachmentUrl*:    string   ## first attachment (the turn downloads one)
     attachmentName*:   string
     attachmentMime*:   string
+    attachmentKind*:   InboundMediaKind  ## tipo do primeiro anexo (E17.4)
     extraAttachments*: seq[string]  ## names of the attachments after the first
     referencedAuthorId*: string ## author of the message this one replies to
     referencedContent*:  string ## its text, when Discord included it
@@ -137,6 +139,7 @@ func messageEventOf*(r: DsParseResult): DiscordRawEvent =
     attachmentUrl:  (if r.attachmentUrls.len > 0: r.attachmentUrls[0] else: ""),
     attachmentName: (if r.attachmentNames.len > 0: r.attachmentNames[0] else: ""),
     attachmentMime: (if r.attachmentMimes.len > 0: r.attachmentMimes[0] else: ""),
+    attachmentKind: r.attachmentKind,
     extraAttachments: (if r.attachmentNames.len > 1: r.attachmentNames[1 .. ^1]
                        else: @[]),
   )

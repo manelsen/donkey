@@ -11,6 +11,7 @@ import ../../core/log
 import ../../app/session_manager
 import ../../domain/agent_message
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ../identity/identity_resolver
 import ../../app/inbound_gate
 import ../../app/approval_runtime
@@ -126,13 +127,31 @@ proc drainSlackEvents*(slAdapter: var SlackAdapter;
           (hasEvent, event) = slAdapter.tryRecvEvent()
           continue
 
-      let msg = InboundMessage(
+      var msg = InboundMessage(
         userId:    userId,
         channel:   ckSlack,
         channelId: event.channelId,
         messageId: messageId,
         text:      routedText,
       )
+      ## E17.4: o primeiro arquivo baixa pelo downloadFile do adapter
+      ## (url_private_download + token do bot); os demais ganham a nota.
+      var unread: seq[string]
+      for f in event.files:
+        let fname = if f.name.len > 0: f.name else: f.id
+        if msg.mediaUrl.len == 0:
+          msg.mediaUrl = f.url
+          msg.mediaFileName = f.name
+          msg.mediaMimeType = f.mimeType
+          msg.mediaKind = mediaKindOf(f.mimeType, f.name)
+        else:
+          unread.add mediaNote(InboundMedia(kind: mediaKindOf(f.mimeType, f.name),
+                                            name: fname, mimeType: f.mimeType,
+                                            sizeBytes: f.sizeBytes),
+                               "não baixado: só o primeiro anexo entra no turno")
+      if unread.len > 0:
+        if msg.text.len > 0: msg.text.add "\n\n"
+        msg.text.add unread.join("\n")
 
       if routedText.strip.len > 0:
         let command = decideCommandRequest(CommandRequest(channel: ckSlack, text: routedText))

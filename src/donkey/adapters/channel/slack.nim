@@ -18,6 +18,7 @@ import ../../core/types
 import ../../core/pipeops
 import ../../domain/message
 import ../../domain/channels/slack_pure
+import ../../ports/channel
 import ../../ports/http
 import ../filesystem/confined_read
 import ../filesystem/paths
@@ -50,6 +51,7 @@ type
     eventTs*:     string  ## message timestamp, unique per event
     responseUrl*: string  ## non-empty for slash commands and block actions
     triggerId*:   string
+    files*:       seq[SlackFile]  ## anexos da mensagem (E17.4)
 
 # ── Module-level event queue ──────────────────────────────────────────────────
 
@@ -80,6 +82,7 @@ proc pushEvent*(payload: JsonNode) =
       teamId:      r.teamId,
       eventId:     r.eventId,
       eventTs:     r.eventTs,
+      files:       r.files,
     ))
   of sekSlashCommand:
     gSlackEvents.push(SlackRawEvent(
@@ -375,3 +378,18 @@ proc newSlackAdapter*(botToken:     string;
     http:       newStdHttpAdapter(),
     respondHttp: newStdHttpAdapter(timeout = 5, maxRetries = 1),
   )
+
+proc downloadFile*(a: SlackAdapter; url: string): Result[FileDownload, string] =
+  ## Baixa um arquivo que a pessoa postou (E17.4): a URL é o
+  ## url_private_download do evento, e só files.slack.com é aceito — o
+  ## token do bot autentica o download, como a API exige.
+  if not url.startsWith("https://files.slack.com/"):
+    return err("Slack downloadFile: not a files.slack.com URL")
+  let resp = ? a.http.get(url, @[("Authorization", "Bearer " & a.botToken)])
+  if resp.status != 200:
+    return err("Slack downloadFile error " & $resp.status & ": " & resp.body)
+  var data = newSeq[byte](resp.body.len)
+  for i in 0 ..< resp.body.len:
+    data[i] = cast[byte](resp.body[i])
+  ok(FileDownload(fileName: url.split('/')[^1], fileSize: data.len.int64,
+                  mimeType: "", localPath: "", data: data))

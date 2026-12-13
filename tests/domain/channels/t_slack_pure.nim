@@ -92,6 +92,19 @@ proc runTests*() =
 
   # ── parseEvent — message events ───────────────────────────────────────────────
 
+  suite "slack_pure.parseEvent — files (E17.4)":
+    test "a file_share with files and no text is still a message":
+      var ev = makeMessageEvent("U1", "C1", "", "2.0", subtype = "file_share")
+      ev["files"] = %* [{"id": "F1", "name": "foto.png", "mimetype": "image/png",
+                           "size": 2048,
+                           "url_private_download": "https://files.slack.com/F1/foto.png"}]
+      let r = parseEvent(makeEventCallback("T1", ev))
+      check r.kind == sekMessage
+      check r.files.len == 1
+      check r.files[0].name == "foto.png" and r.files[0].mimeType == "image/png"
+      check r.files[0].url == "https://files.slack.com/F1/foto.png"
+      check r.files[0].sizeBytes == 2048
+
   suite "slack_pure.parseEvent — message events":
 
     test "kind is sekMessage for valid message":

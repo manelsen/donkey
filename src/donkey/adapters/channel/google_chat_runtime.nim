@@ -15,6 +15,7 @@ import ../../core/log
 import ../../core/pipeops
 import ../../core/types
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ./common_runtime
 import ../identity/identity_resolver
 import ./google_chat
@@ -47,25 +48,28 @@ proc drainGoogleChatEvents*(a: var GoogleChatAdapter;
         userId: auth.userId, channel: ckGoogleChat, channelId: target,
         chatId: e.space, rawChannelId: e.sender, messageId: e.id,
         text: e.text, isGroup: e.isGroup)
-      ## E9.2: the first uploaded file is downloaded for the turn (by its
-      ## resource name, through the port's downloadFile); a Drive file, which
-      ## the app cannot read, and the others are named.
-      var unread, drive: seq[string]
+      ## E9.2/E17.4: the first uploaded file is downloaded for the turn (by
+      ## its resource name, through the port's downloadFile), classified; a
+      ## Drive file, which the app cannot read, and the others get the note.
+      var unread: seq[string]
       for f in e.attachments:
         let name = if f.name.len > 0: f.name else: "anexo"
         if f.drive:
-          drive.add name
+          unread.add mediaNote(InboundMedia(kind: mediaKindOf(f.mimeType, f.name),
+                                            name: name, mimeType: f.mimeType),
+                               "arquivo do Drive, que o Donkey não acessa")
         elif msg.mediaUrl.len == 0 and f.resourceName.len > 0:
           msg.mediaUrl = f.resourceName
           msg.mediaFileName = f.name
           msg.mediaMimeType = f.mimeType
+          msg.mediaKind = mediaKindOf(f.mimeType, f.name)
         else:
-          unread.add name
-      for (label, names) in [("Anexos não lidos", unread),
-                             ("Arquivos do Drive, que o Donkey não acessa", drive)]:
-        if names.len > 0:
-          if msg.text.len > 0: msg.text.add "\n\n"
-          msg.text.add "[" & label & ": " & names.join(", ") & "]"
+          unread.add mediaNote(InboundMedia(kind: mediaKindOf(f.mimeType, f.name),
+                                            name: name, mimeType: f.mimeType),
+                               "não baixado: só o primeiro anexo entra no turno")
+      if unread.len > 0:
+        if msg.text.len > 0: msg.text.add "\n\n"
+        msg.text.add unread.join("\n")
       let command = decideCommandRequest(CommandRequest(channel: ckGoogleChat, text: msg.text))
       if command.route == crLocal and
           decideLocalCommandAction(command) == lcaContinueLink:

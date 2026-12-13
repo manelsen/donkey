@@ -15,6 +15,7 @@ import ../../core/log
 import ../../core/pipeops
 import ../../core/types
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ./common_runtime
 import ../identity/identity_resolver
 import ./mattermost
@@ -45,9 +46,9 @@ proc drainMattermostEvents*(a: var MattermostAdapter;
         userId: auth.userId, channel: ckMattermost, channelId: target,
         chatId: post.channelId, rawChannelId: post.userId,
         messageId: post.id, text: post.text, isGroup: post.isGroup)
-      ## E9.1: the first file that fits is downloaded for the turn (by its id,
-      ## through the port's downloadFile); the others, or one too large, are
-      ## named.
+      ## E9.1/E17.4: the first file that fits is downloaded for the turn (by
+      ## its id, through the port's downloadFile), classified; the others, or
+      ## one too large, get the standard note instead of vanishing.
       var unread: seq[string]
       for f in post.files:
         let name = if f.name.len > 0: f.name else: f.id
@@ -55,11 +56,15 @@ proc drainMattermostEvents*(a: var MattermostAdapter;
           msg.mediaUrl = f.id
           msg.mediaFileName = f.name
           msg.mediaMimeType = f.mimeType
+          msg.mediaKind = mediaKindOf(f.mimeType, f.name)
         else:
-          unread.add name
+          unread.add mediaNote(InboundMedia(kind: mediaKindOf(f.mimeType, f.name),
+                                            name: name, mimeType: f.mimeType,
+                                            sizeBytes: f.size),
+                               "não baixado: só o primeiro anexo que cabe entra no turno")
       if unread.len > 0:
         if msg.text.len > 0: msg.text.add "\n\n"
-        msg.text.add "[Anexos não lidos: " & unread.join(", ") & "]"
+        msg.text.add unread.join("\n")
       let command = decideCommandRequest(CommandRequest(channel: ckMattermost, text: msg.text))
       if command.route == crLocal and
           decideLocalCommandAction(command) == lcaContinueLink:

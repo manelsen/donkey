@@ -15,6 +15,7 @@ import donkey/core/log
 import donkey/core/pipeops
 import donkey/core/types
 import donkey/core/security/dm_policy
+import donkey/domain/media/inbound_pure
 import donkey/domain/message
 import donkey/ports/http
 
@@ -215,6 +216,7 @@ proc runMediaTests*() =
       let m = s.turns[0]
       check m.mediaUrl == "file:https://contoso.sharepoint.com/x/a.pdf"
       check m.mediaFileName == "a.pdf" and m.mediaMimeType == "application/pdf"
+      check m.mediaKind == imkDocument
       check "image/png" in m.text
 
     test "the registry and the port: attachments in":

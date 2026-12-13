@@ -4,6 +4,7 @@
 
 import std/[json, os, strutils, unittest]
 import donkey/domain/channels/discord_pure
+import donkey/domain/media/inbound_pure
 import donkey/core/pipeops
 import donkey/core/types
 
@@ -333,6 +334,15 @@ proc runTests*() =
       check r.attachmentUrls == @["https://cdn.discordapp.com/ok.png"]
       check "huge.mov" in r.content
       check "ok.png" notin r.content
+
+    test "a sticker is media too, classified as a sticker (E17.4)":
+      var d = makeMessageCreate("u1", "ch1", "m1", "")
+      d["sticker_items"] = %* [{"id": "999888777", "name": "party", "format_type": 1}]
+      let r = parseDispatch("MESSAGE_CREATE", d)
+      check r.kind == dekMessage
+      check r.hasMedia
+      check r.attachmentUrls == @["https://cdn.discordapp.com/stickers/999888777.png"]
+      check r.attachmentKind == imkSticker
 
     test "a message whose only attachment is over the cap still reaches the agent":
       var d = makeMessageCreate("u1", "ch1", "m1", "")

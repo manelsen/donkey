@@ -11,6 +11,7 @@ import donkey/core/log
 import donkey/core/pipeops
 import donkey/core/types
 import donkey/core/security/dm_policy
+import donkey/domain/media/inbound_pure
 import donkey/domain/message
 import donkey/ports/http
 
@@ -119,6 +120,7 @@ proc runMediaTests*() =
       let m = s.turns[0]
       check m.mediaUrl == "f1aaaaaaaaaaaaaaaaaaaaaaaa"
       check m.mediaFileName == "foto.png" and m.mediaMimeType == "image/png"
+      check m.mediaKind == imkImage
       check m.text.startsWith("olha") and "nota.pdf" in m.text
 
     test "the first file that fits is downloaded, even after one too large":
@@ -133,7 +135,7 @@ proc runMediaTests*() =
       pushPost(p)
       check drainMattermostEvents(a, sm, fallbackFor(s), replyFor(s), rtLog) == 1
       check s.turns[0].mediaUrl == "f2bbbbbbbbbbbbbbbbbbbbbbbb"
-      check "video.mp4" in s.turns[0].text
+      check "[Vídeo recebido: video.mp4" in s.turns[0].text
 
     test "a file over the download limit is named, not downloaded":
       var a = newAdapter()

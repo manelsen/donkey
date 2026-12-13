@@ -414,7 +414,8 @@ proc buildOutboundPorts*(tgAdapter: ptr TelegramAdapter;
                         buttons: seq[seq[(string, string)]]): Result[void, string] {.gcsafe.} =
       slAdapter[].editKeyboard(userId, msgId, text, buttons),
     setMessageReaction: unsupportedSetMessageReaction,
-    downloadFile: unsupportedDownloadFile,
+    downloadFile: proc(fileId: string): Result[FileDownload, string] {.gcsafe.} =
+      slAdapter[].downloadFile(fileId),
   )
 
   # ── DingTalk — capability descriptor says: send, sendReturnId, editMessage,

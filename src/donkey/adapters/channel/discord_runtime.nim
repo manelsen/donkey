@@ -11,6 +11,7 @@ import ../../app/approval_runtime
 import ../../app/session_manager
 import ../../domain/agent_message
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ../../ports/provider
 import ../../app/command_dispatch
 import ../../ports/channel_capability
@@ -519,6 +520,8 @@ proc handleDiscordEvent*(sm: var SessionManager;
       mediaUrl:  event.attachmentUrl,
       mediaFileName: event.attachmentName,
       mediaMimeType: event.attachmentMime,
+      mediaKind:     if event.attachmentKind != imkUnknown: event.attachmentKind
+                     else: mediaKindOf(event.attachmentMime, event.attachmentName),
       quotedText: event.referencedContent,
       bot:       event.bot,   ## the turn answers with that bot's persona
     )
