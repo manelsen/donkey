@@ -66,6 +66,8 @@ type UserPayload* = object
   videoPath*:     string        ## vídeo do turno (E18.4): caminho salvo no paddock
   videoMime*:     string        ## mime do vídeo
   videoDurationSec*: int64      ## duração declarada, 0 = desconhecida
+  isGroup*:       bool          ## a conversa é grupo (E20.5: aprovação vai ao privado)
+  dmTarget*:      string        ## destino DM do dono no canal, quando grupo
   recentContext*: string
   bot*:           string        ## the bot the message came through ("" = default)
 
@@ -165,6 +167,8 @@ proc decodeUserPayload*(payload: string): UserPayload =
     result.videoPath = j.getOrDefault("videoPath").getStr("")
     result.videoMime = j.getOrDefault("videoMime").getStr("")
     result.videoDurationSec = j.getOrDefault("videoDurationSec").getBiggestInt(0)
+    result.isGroup = j.getOrDefault("isGroup").getBool(false)
+    result.dmTarget = j.getOrDefault("dmTarget").getStr("")
     let urls = j.getOrDefault("mediaUrls")
     if urls != nil and urls.kind == JArray:
       for item in urls:
@@ -204,6 +208,8 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
   var mergedVideoPath = ""
   var mergedVideoMime = ""
   var mergedVideoDurationSec = 0'i64
+  var mergedIsGroup = false
+  var mergedDmTarget = "" 
   var pathsUsable = true
 
   proc addAttachment(url, path: string) =
@@ -252,6 +258,9 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
       bot = decoded.bot
     ## O primeiro áudio do turno mergeado vence (E18.1): um turno funde
     ## mensagens, mas nota de voz é uma por mensagem — a primeira transcreve.
+    if decoded.isGroup:
+      mergedIsGroup = true
+      if mergedDmTarget.len == 0: mergedDmTarget = decoded.dmTarget
     if mergedVideoPath.len == 0 and decoded.videoPath.len > 0:
       mergedVideoPath = decoded.videoPath
       mergedVideoMime = decoded.videoMime
@@ -271,7 +280,7 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
     mediaPaths = @[]
   if mediaUrl.len == 0 and mediaUrls.len == 0 and recentContext.len == 0 and
       bot.len == 0 and mergedAudioPath.len == 0 and mergedDocPath.len == 0 and
-      mergedVideoPath.len == 0:
+      mergedVideoPath.len == 0 and not mergedIsGroup:
     return text
   var j = %* {
     "text": text,
@@ -292,6 +301,9 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
     j["videoPath"] = %mergedVideoPath
     j["videoMime"] = %mergedVideoMime
     j["videoDurationSec"] = %mergedVideoDurationSec
+  if mergedIsGroup:
+    j["isGroup"] = %true
+    j["dmTarget"] = %mergedDmTarget
   if bot.len > 0:
     j["bot"] = %bot
   $j

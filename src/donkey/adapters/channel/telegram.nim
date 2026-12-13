@@ -626,7 +626,8 @@ proc send*(a: TelegramAdapter; msg: OutboundMessage): Result[void, string] =
   ## If msg.mediaUrl is set, sends as photo/document (caption = msg.text).
   if a.configError.len > 0:
     return err("TelegramAdapter: " & a.configError)
-  let rawId = a.chatIdFor(msg.userId)
+  let rawId = if msg.directChatId.len > 0: msg.directChatId
+              else: a.chatIdFor(msg.userId)
   if rawId.len == 0: return err("TelegramAdapter.send: no id for " & $msg.userId)
   let chatId = parseBiggestInt(rawId).int64
 

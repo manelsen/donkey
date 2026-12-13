@@ -288,6 +288,17 @@ proc runTests*() =
       check f.calls.len == 1
       check multipartField(f.calls[0].body, "chat_id") == "-100999"
 
+    test "directChatId wins over the remembered group chat (E20.5)":
+      let f = FakeUpload()
+      var a = newAdapter(f)
+      let uid = a.resolver.resolve(ckTelegram, "42")
+      a.chatIds[$uid] = "-100999"
+      let msg = OutboundMessage(userId: uid, text: "legenda", directChatId: "42",
+                                mediaUrl: OggFixture, mediaRoot: getCurrentDir())
+      check a.send(msg).isOk
+      check f.calls.len == 1
+      check multipartField(f.calls[0].body, "chat_id") == "42"
+
     test "the upload follows a DM replyTo even when a group is remembered":
       let f = FakeUpload()
       var a = newAdapter(f)

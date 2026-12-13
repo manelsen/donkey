@@ -137,6 +137,38 @@ proc runTests*() =
       check "ls -la /tmp" in sent.text
       check "/approve abcdefgh" in sent.text
 
+    test "a group request goes to the private chat; the group only gets a notice (E20.5)":
+      let fake = ApprovalStorePort(
+        create: proc(userId: string; channel: string; toolName, summary: string;
+                     ttlMs: int64): Result[ApprovalRequest, string] {.gcsafe, raises: [].} =
+          ok(ApprovalRequest(id: "abcdefgh", userId: userId, channel: channel,
+                             toolName: toolName, summary: summary,
+                             createdAtMs: 0, expiresAtMs: 60_000,
+                             status: apsPending)),
+        status: proc(id: string): Result[ApprovalStatus, string] {.gcsafe, raises: [].} =
+          ok(apsApproved),
+        decide: proc(id, userId: string; approved: bool;
+                     admin: bool): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        listPending: proc(userId: string): Result[seq[ApprovalRequest], string] {.gcsafe, raises: [].} =
+          ok(@[ApprovalRequest(id: "abcdefgh", userId: userId, channel: "telegram",
+                                toolName: "bash", summary: "ls",
+                                createdAtMs: 0, expiresAtMs: 60_000,
+                                status: apsPending)]),
+      )
+      configureApprovalService(fake, @["bash"])
+      defer: resetApprovalService()
+      let outbox = newAsyncQueue[OutboundMessage](4)
+      discard waitFor requestAndWait(currentApprovalService(), UserId("u1"),
+                                     ckTelegram, outbox, "bash", "ls -la",
+                                     approvalLog, isGroup = true, dmTarget = "42")
+      check outbox.len == 2
+      let approval = waitFor outbox.get()
+      check approval.directChatId == "42"
+      check "Executar" in approval.text
+      let notice = waitFor outbox.get()
+      check notice.directChatId == ""
+      check "privado" in notice.text
+
     test "an editor's turn: the request carries the turn's token, to reach its stream (E10.4)":
       let fake = ApprovalStorePort(
         create: proc(userId: string; channel: string; toolName, summary: string;

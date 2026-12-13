@@ -88,6 +88,7 @@ type
     text*:      string
     isHtml*:    bool         ## text is already Telegram-compatible HTML; adapters should not reconvert it
     replyTo*:   string       ## channel-specific id to reply to (optional)
+    directChatId*: string    ## destino direto (DM) quando a conversa é de grupo (E20.5); "" = roteamento normal
     editTargetId*: string    ## channel-specific message id to edit in place (optional)
     replacementSlot*: string ## logical UI slot for reusable/editable messages
     channel*:   ChannelKind
