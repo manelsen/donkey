@@ -138,6 +138,7 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `DONKEY_STT_API_KEY` | Speech-to-text key; falls back to `OPENAI_API_KEY` |
 | `DONKEY_STT_URL` | Transcription endpoint (default: OpenAI `/v1/audio/transcriptions`) |
 | `DONKEY_STT_MODEL` | Transcription model (default: `whisper-1`) |
+| `DONKEY_STT_MAX_MINUTES` | Inbound voice/audio longer than this (declared duration) is noted, not transcribed (default: 20) |
 | `DONKEY_TTS_API_KEY` | Text-to-speech key; falls back to `OPENAI_API_KEY` |
 | `DONKEY_TTS_URL` | Speech endpoint (default: OpenAI `/v1/audio/speech`) |
 | `DONKEY_TTS_MODEL` | Speech model (default: `tts-1`) |

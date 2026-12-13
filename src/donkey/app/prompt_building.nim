@@ -57,6 +57,10 @@ type UserPayload* = object
   mediaUrl*:      string
   mediaUrls*:     seq[string]   ## every attachment of the turn (albums)
   mediaPaths*:    seq[string]   ## disk paths, index-aligned with mediaUrls
+  audioPath*:     string        ## o áudio do turno (E18.1): caminho salvo no paddock
+  audioKind*:     string        ## "voice"/"audio" (mediaKindName)
+  audioDurationSec*: int64      ## duração declarada pelo canal, 0 = desconhecida
+  audioMime*:     string        ## mime do áudio, para a nota pré-transcrição
   recentContext*: string
   bot*:           string        ## the bot the message came through ("" = default)
 
@@ -147,6 +151,10 @@ proc decodeUserPayload*(payload: string): UserPayload =
     result.mediaUrl = j.getOrDefault("mediaUrl").getStr("")
     result.recentContext = j.getOrDefault("recentContext").getStr("")
     result.bot = j.getOrDefault("bot").getStr("")
+    result.audioPath = j.getOrDefault("audioPath").getStr("")
+    result.audioKind = j.getOrDefault("audioKind").getStr("")
+    result.audioDurationSec = j.getOrDefault("audioDurationSec").getBiggestInt(0)
+    result.audioMime = j.getOrDefault("audioMime").getStr("")
     let urls = j.getOrDefault("mediaUrls")
     if urls != nil and urls.kind == JArray:
       for item in urls:
@@ -177,6 +185,10 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
   var mediaPaths: seq[string] = @[]
   var recentContext = ""
   var bot = ""
+  var mergedAudioPath = ""
+  var mergedAudioKind = ""
+  var mergedAudioDurationSec = 0'i64
+  var mergedAudioMime = ""
   var pathsUsable = true
 
   proc addAttachment(url, path: string) =
@@ -223,13 +235,20 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
     ## The last bot written to answers (domain/bots_pure affinity).
     if decoded.bot.len > 0:
       bot = decoded.bot
+    ## O primeiro áudio do turno mergeado vence (E18.1): um turno funde
+    ## mensagens, mas nota de voz é uma por mensagem — a primeira transcreve.
+    if mergedAudioPath.len == 0 and decoded.audioPath.len > 0:
+      mergedAudioPath = decoded.audioPath
+      mergedAudioKind = decoded.audioKind
+      mergedAudioDurationSec = decoded.audioDurationSec
+      mergedAudioMime = decoded.audioMime
   let text = mergedText.join("\n\n")
   if not pathsUsable or mediaUrls.len == 0:
     mediaPaths = @[]
   elif mediaPaths.len != mediaUrls.len:
     mediaPaths = @[]
   if mediaUrl.len == 0 and mediaUrls.len == 0 and recentContext.len == 0 and
-      bot.len == 0:
+      bot.len == 0 and mergedAudioPath.len == 0:
     return text
   var j = %* {
     "text": text,
@@ -238,6 +257,11 @@ proc mergeUserPayloads*(payloads: openArray[string]): string =
     "mediaPaths": mediaPaths,
     "recentContext": recentContext,
   }
+  if mergedAudioPath.len > 0:
+    j["audioPath"] = %mergedAudioPath
+    j["audioKind"] = %mergedAudioKind
+    j["audioDurationSec"] = %mergedAudioDurationSec
+    j["audioMime"] = %mergedAudioMime
   if bot.len > 0:
     j["bot"] = %bot
   $j
