@@ -20,6 +20,7 @@ type
       backend: BrowserBackendKind
       executablePath, profileBaseDir, proxyServer: string
       containerImage, containerRuntime: string
+      checkedProxyPort: int
       port, timeoutMs: int
     of bjInvoke:
       id, name, inputJson, userId: string
@@ -51,6 +52,7 @@ proc browserWorker(state: ptr BrowserWorkerState) {.thread.} =
     backend = config.backend, executablePath = config.executablePath,
     profileBaseDir = config.profileBaseDir, proxyServer = config.proxyServer,
     containerImage = config.containerImage, containerRuntime = config.containerRuntime,
+    checkedProxyPort = config.checkedProxyPort,
     port = config.port, timeoutMs = config.timeoutMs, http = http,
     shouldStop = proc(): bool {.gcsafe, raises: [].} = state[].abort.load())
   defer:
@@ -84,14 +86,16 @@ proc newBrowserExecutor*(backend: BrowserBackendKind; executablePath,
                          profileBaseDir, proxyServer: string; timeoutMs: int;
                          port = DefaultLightpandaPort;
                          containerImage = "";
-                         containerRuntime = "docker"): BrowserExecutor =
+                         containerRuntime = "docker";
+                         checkedProxyPort = 0): BrowserExecutor =
   let state = cast[ptr BrowserWorkerState](allocShared0(sizeof(BrowserWorkerState)))
   state[].jobs.open(2)
   state[].replies.open(1)
   state[].jobs.send(BrowserJob(kind: bjConfigure, backend: backend,
     executablePath: executablePath, profileBaseDir: profileBaseDir,
     proxyServer: proxyServer, port: port, timeoutMs: timeoutMs,
-    containerImage: containerImage, containerRuntime: containerRuntime))
+    containerImage: containerImage, containerRuntime: containerRuntime,
+    checkedProxyPort: checkedProxyPort))
   result = BrowserExecutor(state: state, lock: newAsyncLock())
   try:
     createThread(result.worker, browserWorker, state)

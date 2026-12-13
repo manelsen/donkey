@@ -220,6 +220,53 @@ func declaredInternal(address: HttpAddress; allowlist: seq[string]): bool =
     isHostAllowed(address.hostname, allowlist) or
     isHostAllowed(authority(address), allowlist)
 
+proc resolveChecked(address: var HttpAddress;
+                      allowlist: seq[string]): Result[void, string] =
+  ## Resolve once and check **every** address (the R1 rule): outside a
+  ## declared-internal destination, a name resolving to any private
+  ## address refuses the whole name, without trying any of them.
+  var resolved: seq[TransportAddress]
+  let resolver = currentResolver()
+  if resolver != nil:
+    let lookedUp = resolver(address.hostname, int(address.port))
+    if lookedUp.isErr:
+      return err("name lookup failed for " & address.hostname & ": " &
+                 lookedUp.error)
+    resolved = lookedUp.get()
+  else:
+    try:
+      resolved = resolveTAddress(address.hostname, Port(address.port))
+    except TransportAddressError as e:
+      return err("name lookup failed for " & address.hostname & ": " & e.msg)
+  if resolved.len == 0:
+    return err("name lookup failed for " & address.hostname &
+               ": no addresses")
+  if not declaredInternal(address, allowlist):
+    for candidate in resolved:
+      let ip = candidate.host
+      if blockIfPrivate(ip).isErr:
+        return err("Network egress BLOCKED: '" & address.hostname &
+                   "' resolved to a private address (" & ip & ")")
+  address.addresses = resolved
+  ok()
+
+proc checkedAddresses*(hostname: string; port: int):
+    Result[seq[TransportAddress], string] {.gcsafe.} =
+  ## E25.2: resolve-and-check a destination name for the browser egress
+  ## proxy — the same rule `readyToConnect` applies to provider traffic
+  ## (empty allowlist: only IP literals and `localhost` are self-declared).
+  let authorityHost = if ':' in hostname and not hostname.startsWith("["):
+                        "[" & hostname & "]"
+                      else:
+                        hostname
+  var address = getHttpAddress("http://" & authorityHost & ":" & $port).valueOr:
+    return err("invalid destination: " & $error)
+  if address.addresses.len == 0:
+    let resolved = resolveChecked(address, @[])
+    if resolved.isErr:
+      return err(resolved.error)
+  ok(address.addresses)
+
 proc readyToConnect(address: var HttpAddress; expiresAt: int64;
                     proxied: bool; request: TransportRequest): Result[void, string] =
   ## Resolves the name before connecting, checks **every** resolved address,
@@ -231,29 +278,9 @@ proc readyToConnect(address: var HttpAddress; expiresAt: int64;
   ## resolve para endereço privado recusa a requisição inteira, sem
   ## tentar nenhum dos endereços.
   if not proxied and address.addresses.len == 0:
-    var resolved: seq[TransportAddress]
-    let resolver = currentResolver()
-    if resolver != nil:
-      let lookedUp = resolver(address.hostname, int(address.port))
-      if lookedUp.isErr:
-        return err("name lookup failed for " & address.hostname & ": " &
-                   lookedUp.error)
-      resolved = lookedUp.get()
-    else:
-      try:
-        resolved = resolveTAddress(address.hostname, Port(address.port))
-      except TransportAddressError as e:
-        return err("name lookup failed for " & address.hostname & ": " & e.msg)
-    if resolved.len == 0:
-      return err("name lookup failed for " & address.hostname &
-                 ": no addresses")
-    if not declaredInternal(address, request.allowlist):
-      for candidate in resolved:
-        let ip = candidate.host
-        if blockIfPrivate(ip).isErr:
-          return err("Network egress BLOCKED: '" & address.hostname &
-                     "' resolved to a private address (" & ip & ")")
-    address.addresses = resolved
+    let resolved = resolveChecked(address, request.allowlist)
+    if resolved.isErr:
+      return err(resolved.error)
   if nowNs() >= expiresAt:
     return err(deadlineError(request))
   ok()

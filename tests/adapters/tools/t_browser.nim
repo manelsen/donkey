@@ -470,23 +470,26 @@ proc runTests*() =
       check tr.isError
       check tr.output.contains("not found")
 
-    test "explicit Lightpanda is rejected when a proxy is configured":
+    test "explicit Lightpanda accepts a proxy now (E25.2 --http-proxy)":
       var bt = BrowserTools(backend: bbLightpanda,
+                            executablePath: "/nonexistent/lightpanda",
                             proxyServer: "http://127.0.0.1:3128")
       let call = ToolCall(id: "test", name: "browser_navigate",
                           input: %* {"url": "https://8.8.8.8"})
       let tr = bt.invoke(call).get()
       check tr.isError
-      check tr.output.contains("DONKEY_BROWSER_PROXY")
+      check tr.output.contains("not found")
+      check not tr.output.contains("does not support")
 
-    test "auto skips Lightpanda when a proxy is configured":
+    test "auto resolves Lightpanda with a configured proxy (E25.2)":
       var bt = BrowserTools(backend: bbAuto, lightpandaPath: "/nonexistent/lightpanda",
                             proxyServer: "http://127.0.0.1:3128")
       let call = ToolCall(id: "test", name: "browser_navigate",
                           input: %* {"url": "https://8.8.8.8"})
       let tr = bt.invoke(call).get()
       check tr.isError
-      check tr.output.contains("Lightpanda does not support")
+      check tr.output.contains("not found")
+      check not tr.output.contains("does not support")
 
     test "runtime port routes tool calls with a per-user key":
       let runtime = newBrowserToolRuntime(backend = bbOff)

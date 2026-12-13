@@ -43,9 +43,11 @@ mensagem acima.
 
 - **O navegador** (Lightpanda/Chromium): o app resolve e valida antes de
   entregar a URL, mas o processo do navegador resolve de novo ao conectar.
-  A janela está documentada e sai quando o navegador deixar o processo do
-  daemon (PRD Computador por pessoa, E25). Até lá, `DONKEY_BROWSER_PROXY`
-  ou firewall de egress são a garantia forte.
+  Com `DONKEY_BROWSER_IMAGE` (E25.1) ou `DONKEY_BROWSER_CHECKED_PROXY=1`
+  (E25.2), a saída passa pelo proxy de endereço conferido do daemon — o
+  navegador deixa de resolver nomes (Chromium/Edge; o Lightpanda 1.0.8
+  não honra o `--http-proxy` na navegação e o resultado avisa). Sem
+  isso, `DONKEY_BROWSER_PROXY` ou firewall de egress são a garantia forte.
 - **Conexões permanentes em socket direto** (`std/net`): gateways
   WebSocket (Discord, Slack Socket Mode, QQ oficial, Mattermost), IRC e
   IMAP/SMTP do canal de e-mail resolvem dentro do `connect` do stdlib, uma
