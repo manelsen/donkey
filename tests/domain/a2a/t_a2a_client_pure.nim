@@ -4,6 +4,17 @@ import std/[json, strutils, unittest]
 import donkey/core/pipeops
 import donkey/domain/a2a/a2a_client_pure
 
+const FixtureDir = "tests/fixtures/a2a/"
+
+proc fixtureResponses(file: string): (JsonNode, seq[string]) =
+  ## (cabeçalho, corpos de resposta na ordem) de uma fixture gravada pelo
+  ## SDK oficial (E15.1/R-I3: cada caso aponta para o arquivo gravado).
+  let doc = parseJson(readFile(FixtureDir & file))
+  var bodies: seq[string]
+  for ex in doc["exchanges"]:
+    bodies.add $ex["response"]["body"]
+  (doc, bodies)
+
 proc runTests*() =
   suite "a2a client — the allowed agents":
     test "[[a2a.agents]]: name, url, token_env":
@@ -70,6 +81,57 @@ proc runTests*() =
       let unknown = $(%*{"jsonrpc": "2.0", "id": 1, "error": {"code": -32601, "message": "Method not found"}})
       check parseOutcome(unknown).isErr and isMethodNotFound(unknown)
       check parseOutcome("<html>").isErr
+
+  suite "a2a client — recorded wire (E15.1)":
+    ## As respostas abaixo são gravações do SDK oficial (dev/a2a), não
+    ## JSON escrito à mão a partir da especificação.
+
+    test "v1.0 recorded: finished, failed and direct-message outcomes":
+      let (hdr, hello) = fixtureResponses("v1.0-1.4.1-hello.json")
+      check hdr["sdk"].getStr.contains("a2a-sdk==")
+      check hdr["protocol_version"].getStr == "1.0"
+      let done = parseOutcome(hello[0]).get
+      check done.done and not done.failed and done.text == "echo: hello"
+
+      let (_, fail) = fixtureResponses("v1.0-1.4.1-fail.json")
+      let f = parseOutcome(fail[0]).get
+      check f.done and f.failed and "simulated failure" in f.text
+
+      let (_, direct) = fixtureResponses("v1.0-1.4.1-direct.json")
+      let d = parseOutcome(direct[0]).get
+      check d.done and d.text == "direct reply: direct please"
+
+    test "v1.0 recorded: working, then polling to done":
+      let (_, slow) = fixtureResponses("v1.0-1.4.1-slow.json")
+      check slow.len > 2
+      var outcome = parseOutcome(slow[0]).get
+      check not outcome.done and outcome.taskId.len > 0
+      var answered = ""
+      for body in slow[1 .. ^1]:
+        outcome = parseOutcome(body).get
+        check outcome.taskId == parseOutcome(slow[0]).get.taskId
+        if outcome.done:
+          answered = outcome.text
+          break
+      check answered == "slow reply: slow please"
+
+    test "v0.3 recorded: finished, failed, direct and polling":
+      let (_, hello) = fixtureResponses("v0.3-1.4.1-hello.json")
+      check parseOutcome(hello[0]).get.text == "echo: hello"
+      let (_, fail) = fixtureResponses("v0.3-1.4.1-fail.json")
+      let f = parseOutcome(fail[0]).get
+      check f.done and f.failed and "simulated failure" in f.text
+      let (_, direct) = fixtureResponses("v0.3-1.4.1-direct.json")
+      check parseOutcome(direct[0]).get.text == "direct reply: direct please"
+      let (_, slow) = fixtureResponses("v0.3-1.4.1-slow.json")
+      check not parseOutcome(slow[0]).get.done
+      check parseOutcome(slow[^1]).get.text == "slow reply: slow please"
+
+    test "recorded refusal: a 0.3-only server refuses SendMessage with -32601":
+      let (hdr, refusal) = fixtureResponses("v0.3-0.3.26-refusal.json")
+      check hdr["sdk"].getStr == "a2a-sdk==0.3.26"
+      check parseOutcome(refusal[0]).isErr
+      check isMethodNotFound(refusal[0])
 
   suite "a2a client — the tool":
     test "its schema offers only the configured agents; its description says what each does":

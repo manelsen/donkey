@@ -1,0 +1,43 @@
+{
+  "recorded_at": "2026-12-12T20:59:36.142407+00:00",
+  "sdk": "a2a-sdk==0.3.26",
+  "protocol_version": "0.3",
+  "case": "refusal",
+  "note": "servidor só-0.3 (SDK antigo) recebendo o método 1.0 SendMessage com A2A-Version 1.0: a recusa que dispara o fallback legado do cliente do Donkey",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41242/",
+        "body": {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "method": "SendMessage",
+          "params": {
+            "message": {
+              "messageId": "0d992221-a89f-4eed-8f30-0ffadc4ba3d2",
+              "contextId": "fixture-context",
+              "role": "ROLE_USER",
+              "parts": [
+                {
+                  "text": "hello"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "error": {
+            "code": -32601,
+            "message": "Method not found"
+          },
+          "id": 1,
+          "jsonrpc": "2.0"
+        }
+      }
+    }
+  ]
+}

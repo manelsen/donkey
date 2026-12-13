@@ -142,7 +142,7 @@ class FixtureAgentExecutor(AgentExecutor):
         self.running_tasks.discard(task_id)
 
 
-def build_app(host: str, port: int) -> FastAPI:
+def build_app(host: str, port: int, compat: bool = True) -> FastAPI:
     rpc_url = f'http://{host}:{port}/a2a/jsonrpc'
     agent_card = AgentCard(
         name='A2A Fixture Agent',
@@ -182,14 +182,14 @@ def build_app(host: str, port: int) -> FastAPI:
         jsonrpc_routes=create_jsonrpc_routes(
             request_handler=request_handler,
             rpc_url='/a2a/jsonrpc',
-            enable_v0_3_compat=True,
+            enable_v0_3_compat=compat,
         ),
     )
     return app
 
 
-async def serve(host: str = '127.0.0.1', port: int = 41241) -> None:
-    config = uvicorn.Config(build_app(host, port), host=host, port=port)
+async def serve(host: str = '127.0.0.1', port: int = 41241, compat: bool = True) -> None:
+    config = uvicorn.Config(build_app(host, port, compat), host=host, port=port)
     await uvicorn.Server(config).serve()
 
 
@@ -198,6 +198,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Servidor A2A de exemplo (fixtures)')
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=41241)
+    parser.add_argument('--no-compat', action='store_true',
+                        help='desliga o modo 0.3 (para gravar a recusa do E15.1)')
     args = parser.parse_args()
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(serve(host=args.host, port=args.port))
+        asyncio.run(serve(host=args.host, port=args.port, compat=not args.no_compat))
