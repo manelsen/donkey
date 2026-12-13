@@ -294,6 +294,7 @@ proc startSessionOrchestrator*(plan: EnsureSessionPlan;
                              cfg.webAllowlist, cfg.toolWebPolicy,
                              errorExplainFn = bootstrap.errorExplainFn,
                              asyncCompleteFn = bootstrap.asyncCompleteFn,
+                             readerCompleteFn = bootstrap.readerCompleteFn,
                              subagentWorkspace = bootstrap.subagentWorkspace,
                              fs = fs, env = cfg.env, reminders = reminders,
                              schedules = schedules, backtrail = backtrail,
@@ -392,7 +393,8 @@ proc startSessionIngress*(sm: var SessionManager;
     services.toolClients, services.tools,
     routingHook, services.routeResultHook, services.routeFeedbackHook,
     services.routeCostHook, services.routeProviderCooldownHook,
-    subagentWorkspace = services.subagentWorkspace)
+    subagentWorkspace = services.subagentWorkspace,
+    mediaReader = services.cfg.mediaReader)
   let signature = toolCatalogSignature(
     bootstrap.tools, bootstrap.providerLabel, bootstrap.paddockDir, bootstrap.skillPrompt)
   ## An API turn carries no text the user typed in the conversation, so it can

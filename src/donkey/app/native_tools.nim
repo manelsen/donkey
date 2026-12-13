@@ -144,6 +144,7 @@ type
     attachments*:  AttachmentStorePort  ## where generated files (speech) are kept
     completeFn*:   CompleteFn
     asyncCompleteFn*: AsyncCompleteFn
+    readerComplete*:  AsyncCompleteFn  ## leitor multimodal (E18.4); nil = sem leitor
     http*:         httpPort.HttpRuntimePort
     braveApiKey*:  string
     env*:          Environment  ## the snapshot tool settings are read from

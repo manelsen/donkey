@@ -7,6 +7,7 @@ import std/[os, strutils]
 import chronos
 import ../core/pipeops
 import ../domain/media/inbound_pure
+import ./provider_executor
 import ./tools/audio_tools
 import ../domain/message
 import ../domain/providers/media_pure
@@ -173,6 +174,33 @@ proc withDocumentEssential*(text: string; docPath: string; extracted: string;
   elif excerpt.len > 0:
     docBlock.add "\n\n" & excerpt
   if stripped.len > 0: stripped & "\n\n" & docBlock else: docBlock
+
+const ReaderSystemPrompt* =
+  "Descreva a imagem para alguém que não pode vê-la: o conteúdo, todo o texto visível (transcreva-o), números, cores e o layout relevante. Não invente nada que não esteja na imagem. Responda só com a descrição."
+    ## Prompt fixo do leitor multimodal (E18.4/M3).
+
+proc describeImageWithReader*(reader: AsyncCompleteFn; label: string;
+                              dataUrl: string): Future[Result[CompletionResponse, string]] {.async.} =
+  ## Uma chamada ao leitor sobre uma imagem já em data URL. O chamador
+  ## decide o que fazer da resposta (e soma o custo dela ao turno).
+  if reader == nil or dataUrl.len == 0:
+    return err("reader unavailable")
+  var history: ConversationHistory = @[]
+  history.addUserWithImage(label, dataUrl)
+  try:
+    return await reader(buildPrompt(ReaderSystemPrompt, history, ""))
+  except Exception as e:  ## effect boundary: callee raises are unannotated
+    return err(Result[CompletionResponse, string], "reader failed: " & e.msg)
+
+func withReaderDescriptions*(text: string;
+                             descriptions: seq[(string, string)]): string =
+  ## As descrições do leitor entram no texto do turno (memória as guarda
+  ## junto): `[Imagem <path> — descrição do leitor: <texto>]`.
+  result = text
+  for (label, desc) in descriptions:
+    if desc.strip.len == 0: continue
+    if result.len > 0 and not result.endsWith("\n"): result.add "\n\n"
+    result.add "[Imagem " & label & " — descrição do leitor: " & desc.strip & "]"
 
 proc applyInboundAttachment*(msg: var InboundMessage;
                              download: FileDownload;
