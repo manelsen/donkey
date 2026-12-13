@@ -59,6 +59,8 @@ type
     a2aAgentsError*: string       ## why `[a2a]` was not read; no agent is then callable
     mediaReader*:     string      ## `[media] reader`: "<provider>/<model>" que lê imagens (E18.4); "" = desligado
     mediaReaderError*: string     ## formato de `[media] reader` inválido
+    proactiveEnabled*: bool       ## `[proactive] enabled`: a instância deixa o relógio rodar (P2)
+    proactiveUtcOffsetMin*: int   ## `[proactive] utc_offset_minutes`: fuso padrão da instância
     botProblems*:   seq[string]  ## why the other entries were left out
 
 func defaultConfig*(home: string): DonkeyConfig =

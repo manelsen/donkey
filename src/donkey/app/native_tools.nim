@@ -62,6 +62,7 @@ import ../ports/fs
 import ../core/security/approval
 import ../domain/message
 import ../domain/more_tools
+import ./proactive_runtime
 import ../domain/builtin_tools
 import ../domain/memory/provenance_pure
 import ../domain/memory/session_search_pure
@@ -87,6 +88,7 @@ import ./sandbox
 import ./session_state
 import ./session_manager
 import ./approval_runtime
+import ./preference_commands
 import ../ports/approval
 import ./editor_files
 import ./github_token
@@ -1127,6 +1129,71 @@ proc executeSessionNativeTool(tc: ToolCallRequest;
     if revoked.isErr:
       return handledError(revoked.error)
     return handledText("Permissão `" & key & "` revogada.")
+  of ManageProactiveToolName:
+    ## E22.3: a frase de desligamento chega aqui pela agente ("para de me
+    ## mandar mensagem sozinho") — o mesmo comando do chat, via tool.
+    let action = j{"action"}.getStr.strip
+    let toolValue = j{"value"}.getStr.strip
+    let commandValue = case action
+                       of "enable": "sim"
+                       of "disable": "não"
+                       of "more": "mais"
+                       of "less": "menos"
+                       of "hours": "horario " & toolValue
+                       of "sensitive":
+                         "assuntos " & (if toolValue in ["off", "não", "nao", "false"]: "não"
+                                        else: "livres")
+                       else: ""
+    if commandValue.len == 0:
+      return handledError("manage_proactive: action inválida `" & action & "`")
+    if ctx.memory.storedPreferences == nil or ctx.memory.savePreferences == nil:
+      return handledError("preferências indisponíveis neste canal")
+    let mem = ctx.memory
+    let deps = PreferenceCommandDeps(
+      readPreferences: proc(userId: UserId): Result[string, string] {.gcsafe, raises: [].} =
+        mem.storedPreferences(userId),
+      savePreferences: proc(userId: UserId; entries: seq[(string, string)]):
+          Result[void, string] {.gcsafe, raises: [].} =
+        let current = mem.storedPreferences(userId).valueOr("")
+        var lines: seq[string]
+        for line in current.splitLines:
+          if line.strip.len > 0 and entries.allIt(not line.startsWith(it[0] & " =")):
+            lines.add line
+        for (key, value) in entries:
+          lines.add key & " = \"" & value & "\""
+        mem.savePreferences(userId, lines.join("\n")))
+    let reply = try:
+      deps.runProactiveCommand(ctx.uid, commandValue)
+    except Exception as e:  ## effect boundary: callee raises are unannotated
+      err(Result[string, string], e.msg)
+    if reply.isErr:
+      return handledError(reply.error)
+    return handledText(reply.get)
+  of WatchForToolName:
+    ## E24.1: "me avisa se…" vira item persistido no estado da pessoa; o
+    ## decisor (E24.2) avalia dentro da janela fluida.
+    let action = j{"action"}.getStr.strip
+    case action
+    of "add":
+      let item = addWatchItem(ctx.fs, ctx.paddockDir, j{"text"}.getStr,
+                              int64(epochTime() * 1000))
+      if item.isErr:
+        return handledError(item.error)
+      return handledText("Anotado: vou te avisar se " & item.get().text & ".")
+    of "list":
+      let items = watchItemsOf(ctx.fs, ctx.paddockDir)
+      if items.len == 0:
+        return handledText("Nenhum aviso pendente.")
+      var lines = @["Avisos pendentes:"]
+      for item in items:
+        lines.add "- " & item.text & " (" & item.id & ")"
+      return handledText(lines.join("\n"))
+    of "remove":
+      if removeWatchItem(ctx.fs, ctx.paddockDir, j{"id"}.getStr.strip):
+        return handledText("Aviso removido.")
+      return handledError("watch_for: nenhum aviso com esse id")
+    else:
+      return handledError("watch_for: action inválida `" & action & "`")
   of ManageTasksToolName:
     let tasksCtx = parseManageTasksContext(j).valueOr:
       return handledError(error)

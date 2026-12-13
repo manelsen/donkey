@@ -64,6 +64,10 @@ type
     outboundFailures*:   Counter        # channel -> count
     webhookFailures*:    Counter        # server type -> count
     reminderFailures*:   Counter        # reason -> count
+    proactiveWindowOpen*: int            # avaliações com alguma janela aberta
+    proactiveSent*:      Counter        # kind (fixed|fluid) -> count
+    proactiveAnswered*:  Counter        # kind -> count
+    proactiveIgnored*:   Counter        # kind -> count
 
 var gMetrics: MetricsRegistry
 var gMetricsLock: Lock
@@ -151,6 +155,27 @@ proc recordScheduleRun*(sent: bool) {.gcsafe, raises: [].} =
   withMetrics:
     if not gMetricsReady: return
     if sent: inc gMetrics.scheduleSent else: inc gMetrics.scheduleFailed
+
+proc recordProactiveWindowOpen*() {.gcsafe, raises: [].} =
+  ## Uma avaliação do relógio com alguma janela aberta (E22.4).
+  withMetrics:
+    if not gMetricsReady: return
+    inc gMetrics.proactiveWindowOpen
+
+proc recordProactiveSent*(kind: string) {.gcsafe, raises: [].} =
+  withMetrics:
+    if not gMetricsReady: return
+    gMetrics.proactiveSent.inc(kind, 1)
+
+proc recordProactiveAnswered*(kind: string) {.gcsafe, raises: [].} =
+  withMetrics:
+    if not gMetricsReady: return
+    gMetrics.proactiveAnswered.inc(kind, 1)
+
+proc recordProactiveIgnored*(kind: string) {.gcsafe, raises: [].} =
+  withMetrics:
+    if not gMetricsReady: return
+    gMetrics.proactiveIgnored.inc(kind, 1)
 
 proc recordScheduleMissed*(count: int) {.gcsafe, raises: [].} =
   withMetrics:
@@ -305,6 +330,16 @@ proc renderMetrics*(): string {.gcsafe.} =
            "Messages delivered, per channel")
     for ch, n in gMetrics.outboundSent:
       res.add(&"donkey_outbound_messages_total{{channel=\"{escapeLabel(ch)}\"}} {n}\n")
+
+    family(res, "donkey_proactive_window_open_total", "counter",
+           "Proactivity clock evaluations with an open window")
+    res.add(&"donkey_proactive_window_open_total {gMetrics.proactiveWindowOpen}\n")
+    for (table, familyName) in [(gMetrics.proactiveSent, "donkey_proactive_sent_total"),
+                                (gMetrics.proactiveAnswered, "donkey_proactive_answered_total"),
+                                (gMetrics.proactiveIgnored, "donkey_proactive_ignored_total")]:
+      family(res, familyName, "counter", "Proactive messages per kind and outcome")
+      for kind, n in table:
+        res.add(familyName & "{kind=\"" & escapeLabel(kind) & "\"} " & $n & "\n")
 
     family(res, "donkey_schedule_runs_total", "counter",
            "Scheduled job runs handed to a session, per outcome")
