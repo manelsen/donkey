@@ -7,10 +7,13 @@ import std/[os, strutils]
 import chronos
 import ../core/pipeops
 import ../domain/media/inbound_pure
+import ./tools/audio_tools
 import ../domain/message
 import ../domain/providers/media_pure
 import ../ports/channel
 import ../ports/attachment_store
+import ../ports/fs
+import ../ports/http
 
 type
   InboundAttachment* = object
@@ -126,6 +129,28 @@ proc withTranscript*(text: string; audioPath: string; kind: InboundMediaKind;
       return noted("nenhuma fala reconhecida na transcrição")
     return (if stripped.len > 0: stripped & "\n\n" & transcript else: transcript)
   noted("transcrição falhou: " & heard.error)
+
+proc transcribeForwardedAudio*(msg: var InboundMessage; att: InboundAttachment;
+                               fs: FsRuntimePort; settings: SpeechSettings;
+                               http: HttpRuntimePort): bool =
+  ## E18.2 (M6): áudio encaminhado volta como transcrição, sem turno.
+  ## True = `msg.directReply` pronto (o chamador envia e não abre turno);
+  ## False = turno normal segue com a nota. Sem chave/limite/falha, False.
+  if not msg.isForwarded or msg.mediaKind notin {imkVoice, imkAudio}:
+    return false
+  if settings.sttApiKey.len == 0:
+    return false
+  if settings.sttMaxMinutes > 0 and
+     msg.mediaDurationSec > int64(settings.sttMaxMinutes) * 60:
+    return false
+  let heard = performTranscribe(fs, att.absPath, http,
+                                apiKey = settings.sttApiKey,
+                                endpoint = settings.sttEndpoint,
+                                model = settings.sttModel)
+  if heard.startsWith("Error:") or heard.strip.len == 0:
+    return false
+  msg.directReply = heard.strip
+  true
 
 proc applyInboundAttachment*(msg: var InboundMessage;
                              download: FileDownload;

@@ -1511,6 +1511,7 @@ proc handleTelegramFallback(runtime:      var DaemonRuntime;
 proc processInboundMediaDownload(msg: var InboundMessage;
                                  channelPort: OutboundChannelPort;
                                  paddockDir: string;
+                                 speech: SpeechSettings;
                                  log: Logger) =
   ## Downloads an inbound attachment and stores it inside the paddock.
   ## The channel file_id is never forwarded to the provider.
@@ -1530,6 +1531,9 @@ proc processInboundMediaDownload(msg: var InboundMessage;
     if saveResult.isOk:
       log.info($msg.channel & ": attached " & saveResult.value.relPath &
                " (" & $saveResult.value.size & " bytes)")
+      ## E18.2: áudio encaminhado volta como transcrição, sem turno.
+      discard transcribeForwardedAudio(msg, saveResult.value, newFsAdapter(),
+                                       speech, newStdHttpAdapter().toRuntimePort())
     else:
       log.warn($msg.channel & ": failed to save attachment: " & saveResult.error)
       if msg.text.len > 0:
@@ -1653,7 +1657,14 @@ proc drainTelegramEvents(runtime:      var DaemonRuntime;
     
     # Download media if present
     if msg.mediaUrl.len > 0 and runtime.sm.canAdmitSessionTask(msg.userId, tkUserMsg):
-      processInboundMediaDownload(msg, mediaPort, memory.paddockDir(msg.userId), log)
+      processInboundMediaDownload(msg, mediaPort, memory.paddockDir(msg.userId),
+                                  speechSettings(services.cfg.env), log)
+    if msg.directReply.len > 0:
+      tgAdapter.send(OutboundMessage(userId: msg.userId, channel: ckTelegram,
+                                     text: msg.directReply,
+                                     replyTo: msg.threadId)).isOkOr:
+        log.warn("telegram: forwarded transcript reply failed: " & error)
+      continue
     
     if telegram_runtime.handleTelegramMessage(
       msg, runtime.sm, tgAdapter, runtime.presentationState, memory, completeBuilder,
@@ -1844,8 +1855,17 @@ proc handleGatewayFallback(ctx: DaemonContext;
       resolvedMsg,
       outboundPortForChannel(outboundPorts, resolvedMsg.channel),
       memory.paddockDir(resolvedMsg.userId),
+      speechSettings(cfg.env),
       log,
     )
+  if resolvedMsg.directReply.len > 0:
+    ## E18.2: encaminhado transcrito volta direto, sem turno.
+    let port = outboundPortForChannel(outboundPorts, resolvedMsg.channel)
+    if port.send != nil:
+      discard port.send(OutboundMessage(
+        userId: resolvedMsg.userId, channel: resolvedMsg.channel,
+        text: resolvedMsg.directReply, replyTo: resolvedMsg.channelId))
+    return
   handleDaemonSessionFallback(
     ctx.runtime,
     resolvedMsg,

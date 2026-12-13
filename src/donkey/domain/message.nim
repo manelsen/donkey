@@ -72,6 +72,8 @@ type
     mediaMimeType*: string    ## attachment MIME type when known
     mediaKind*:  InboundMediaKind  ## tipo classificado da mídia (E17.1); imkUnknown = não classificado
     mediaDurationSec*: int64  ## duração de áudio/vídeo quando o canal a declara
+    isForwarded*: bool      ## a pessoa encaminhou esta mensagem (E18.2)
+    directReply*: string    ## resposta direta sem turno (transcrição de encaminhado)
     isGroup*:    bool         ## true for group/supergroup chats
     mediaGroupId*: string     ## album id when the update belongs to one
     threadId*:   string       ## forum topic / thread id when present
