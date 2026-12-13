@@ -15,6 +15,8 @@ type
     status*: proc(id: string): Result[ApprovalStatus, string] {.gcsafe, raises: [].}
     listPending*: proc(userId: string): Result[seq[ApprovalRequest], string] {.gcsafe, raises: [].}
     lookup*: proc(id: string): Result[ApprovalRequest, string] {.gcsafe, raises: [].}
+    markReminded*: proc(id: string; nowMs: int64): Result[void, string] {.gcsafe, raises: [].}
+      ## Marca o lembrete de 3h como enviado (E20.6); nil = store sem lembrete.
 
   StandingApprovalPort* = object
     ## Approvals that stand for a person and a key (an MCP server's sampling):

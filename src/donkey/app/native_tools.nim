@@ -645,6 +645,7 @@ proc githubWrite(ctx: NativeCtx; j: JsonNode): Future[NativeToolResult] {.async.
     of adApproved: discard
     of adDenied: return handledError("A escrita no GitHub foi negada; nada foi publicado.")
     of adTimeout: return handledError("A aprovação expirou; nada foi publicado.")
+    of adPending: return handledText("A escrita no GitHub ainda aguarda confirmação; nada foi publicado ainda. Quando aprovarem, refaço o passo.")
   let wrote = await performGithubWrite(c, token, offLoopIo())
   if wrote.isErr: return handledError(wrote.error)
   return handledText(wrote.get)
@@ -703,11 +704,13 @@ proc delegateToAgent(ctx: NativeCtx; j: JsonNode): Future[NativeToolResult] {.as
   let asked = await requestAndWait(ctx.approval, ctx.uid, ctx.channel, ctx.outbox,
     DelegateToolName & " " & agent.name, summary, ctx.log,
     shouldStop = proc(): bool {.gcsafe, raises: [].} = sessionStopRequested(ctx),
-    bridgeToken = ctx.bridgeToken, always = true)
+    bridgeToken = ctx.bridgeToken, always = true,
+    isGroup = ctx.isGroup, dmTarget = ctx.dmTarget)
   case asked
   of adApproved: discard
   of adDenied: return handledError("O envio ao agente foi negado; nada foi enviado.")
   of adTimeout: return handledError("A aprovação expirou; nada foi enviado.")
+  of adPending: return handledText("O envio ao agente ainda aguarda confirmação; nada foi enviado ainda. Quando aprovarem, refaço o passo.")
   var legacy = false
   var unknownMethod = false
   let messageId = "donkey-" & $ctx.uid & "-" & $epochTime().int64
@@ -1438,6 +1441,8 @@ proc executeNativeTool*(tc:      ToolCallRequest;
         handled: true,
         text: "Error: approval for tool '" & tc.name & "' timed out.",
         resultKind: trkOperationalError)
+    of adPending:
+      return handledText("A ferramenta '" & tc.name & "' ainda aguarda confirmação; nada foi executado ainda. Quando aprovarem, refaço o passo.")
   for category in categories:
     let categoryResult = await executeNativeCategory(tc, ctx, state, history, j, category)
     if categoryResult.handled:

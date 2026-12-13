@@ -685,7 +685,11 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
       heard = await transcribe(userPayload.audioPath)
       haveHeard = true
       if heard.isOk:
-        let reply = tryHandleApprovalInput(turnSetup.uid, heard.get)
+        let reply = try:
+          tryHandleApprovalInput(turnSetup.uid, heard.get)
+        except Exception as e:  ## effect boundary: callee raises are unannotated
+          log.warn("voice approval check failed: " & e.msg)
+          none(string)
         if reply.isSome:
           result.history = addUserTurn(result.history, heard.get.strip, "")
           await globalOutbox.put(OutboundMessage(userId: turnSetup.uid,

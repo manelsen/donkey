@@ -67,6 +67,7 @@ func requestToJson(request: ApprovalRequest): JsonNode =
     "summary":       request.summary,
     "created_at_ms": request.createdAtMs,
     "expires_at_ms": request.expiresAtMs,
+    "reminded_at_ms": request.remindedAtMs,
     "status":        $request.status,
   }
 
@@ -87,6 +88,7 @@ func requestFromJson(node: JsonNode): Option[ApprovalRequest] =
     summary:     node.getOrDefault("summary").getStr(""),
     createdAtMs: node.getOrDefault("created_at_ms").getBiggestInt(0),
     expiresAtMs: node.getOrDefault("expires_at_ms").getBiggestInt(0),
+    remindedAtMs: node.getOrDefault("reminded_at_ms").getBiggestInt(0),
     status:      status.get,
   ))
 
@@ -258,6 +260,16 @@ proc lookup*(store: ApprovalStore; id: string): Result[ApprovalRequest, string] 
       return ok(request)
   err("approval not found: " & id)
 
+proc markReminded*(store: ApprovalStore; id: string; nowMs: int64): Result[void, string] {.raises: [].} =
+  ## O lembrete de 3h foi enviado (E20.6): grava para não repetir a cada tick.
+  store.withApprovalLock(proc(): Result[void, string] {.gcsafe, raises: [].} =
+    var requests = ? store.load(nowMs)
+    for i in 0 ..< requests.len:
+      if requests[i].id == id:
+        requests[i].remindedAtMs = nowMs
+        return store.save(requests)
+    err("approval not found: " & id))
+
 proc toApprovalPort*(store: ApprovalStore): ApprovalStorePort =
   ApprovalStorePort(
     create: proc(userId: string; channel: string; toolName, summary: string;
@@ -272,4 +284,6 @@ proc toApprovalPort*(store: ApprovalStore): ApprovalStorePort =
       store.listPending(userId),
     lookup: proc(id: string): Result[ApprovalRequest, string] {.gcsafe, raises: [].} =
       store.lookup(id),
+    markReminded: proc(id: string; nowMs: int64): Result[void, string] {.gcsafe, raises: [].} =
+      store.markReminded(id, nowMs),
   )
