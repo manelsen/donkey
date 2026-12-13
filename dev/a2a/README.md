@@ -63,6 +63,27 @@ versão anterior do SDK ficam no diretório até você decidir apagá-las —
 o nome do arquivo diz a versão, e os testes apontam para um arquivo
 específico.
 
+## O cliente oficial contra o servidor do Donkey (E15.2)
+
+`verify_server.py` é o caminho inverso: o cliente oficial busca o card
+publicado pelo Donkey, manda um `SendMessage` não-streaming e consulta a
+tarefa com `GetTask`. O servidor é `donkey_test_server.nim` — mínimo de
+propósito (só card + RPC sobre o `handleRpc` real, turno ecoando, sem
+autenticação, loopback); não é um modo de operação do daemon.
+
+```sh
+nim c --mm:orc -u:withPostgres --out:/tmp/donkey-a2a-test-server dev/a2a/donkey_test_server.nim
+/tmp/donkey-a2a-test-server 41261 &
+dev/a2a/.venv/bin/python dev/a2a/verify_server.py --url http://127.0.0.1:41261
+```
+
+O script falha (exit != 0) se o card não parsear no cliente oficial, se a
+tarefa não concluir, ou se o texto ecoado não voltar; as trocas viram
+`tests/fixtures/a2a/server-v1.0-<sdk>-official-client.json`, que o teste
+`t_a2a_server` lê. Conferido em 12/12/2026: card aceito, turno concluído
+— nenhuma divergência de formato entre o card do Donkey e o que o SDK
+oficial espera.
+
 ## Notas de gravação (pegadinhas encontradas)
 
 - O cliente oficial é orientado a streaming (`send_message` devolve um
