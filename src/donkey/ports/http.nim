@@ -26,4 +26,5 @@ type
     delete*: proc(url: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.}
     getNoRedirect*: proc(url: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.}
     postNoRedirect*: proc(url, body: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.}
-    resolveHost*: proc(host: string): Result[string, string] {.gcsafe.}
+      ## Sem `resolveHost`: quem resolve, confere e conecta é o transporte
+      ## (E14.1/E14.2) — nenhum chamador resolve por conta própria.

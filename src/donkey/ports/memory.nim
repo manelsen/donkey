@@ -98,7 +98,7 @@ type
     loadProfile*:    proc(userId: UserId): UserContext {.gcsafe, raises: [].}
       ## Perfil e preferências, com `memoryMd` vazio: o que o turno precisa
       ## quando a recall já trouxe a memória. Nil = backend que não separa;
-      ## quem chama usa `loadProfileOrContext` e paga o dump.
+      ## quem precisa do dump (recall vazia) lê `loadContext`, não este.
     ## Writes report whether they were stored: with a graph configured but
     ## unavailable nothing is written, and the caller must be able to tell.
     saveUserMd*:      proc(userId: UserId; content: string): Result[void, string]
