@@ -2408,6 +2408,9 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
     ## E23.1: o relógio recebe os agendamentos da instância (para os
     ## lembretes de amanhã) e entrega pelo outbox global.
     let schedPort = newScheduleStoreRef(cfg.home / "state").toSchedulePort()
+    let fluidDecider = buildFluidDecider(memory.toRuntimePort(),
+                                         buildProviderBundle,
+                                         cfg.env.get("DONKEY_PROACTIVE_MODEL").strip)
     let proactiveSend = proc(userId: UserId; text: string):
         Result[void, string] {.gcsafe, raises: [].} =
       try:
@@ -2424,6 +2427,7 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
                                 epochMs(), schedules = schedules,
                                 send = proactiveSend,
                                 approvals = currentApprovalStore(),
+                                fluidDecider = fluidDecider,
                                 log = log.child("proactive")))
   if ctx.services.browserRuntime != nil:
     let browserRuntime = ctx.services.browserRuntime

@@ -40,6 +40,7 @@ import ../domain/gateway/identity_pure
 import ../domain/memory/capture_pure
 import ../domain/turn_trace_pure
 import ./turn_traces
+import ./proactive_runtime
 import ./otlp_export
 import ./learned_skills
 import ./background_review
@@ -519,6 +520,8 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
                     readerCompleteFn: AsyncCompleteFn = nil;
                     reviewRt: ReviewRuntime = nil): Future[OrchestratorState] {.async.} =
   result = stateRuntime |> nextTurn
+  ## E24.2: a pessoa falou — a fluida pendente (se havia) foi respondida.
+  discard noteUserSpoke(fs, paddockDir, epochMs())
   var turnSetup = prepareUserTurnSetup(
     globalOutbox, session, memory, completeFn, http, fs, tools, webAllowlist, toolWebPolicy,
     paddockDir, typingFn, log,

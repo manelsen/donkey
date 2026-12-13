@@ -145,6 +145,18 @@ proc removeWatchItem*(fs: FsRuntimePort; paddockDir: string; id: string): bool {
   discard saveProactiveState(fs, paddockDir, state)
   true
 
+proc noteUserSpoke*(fs: FsRuntimePort; paddockDir: string; nowMs: int64): bool
+    {.gcsafe, raises: [].} =
+  ## A pessoa falou: a fluida pendente (se havia) foi respondida — destrava
+  ## a próxima e conta para as métricas e o aprendizado (E24.4). Chamado no
+  ## início do turno pelo orquestrador. False = nada pendente.
+  discard nowMs
+  let state = loadProactiveState(fs, paddockDir).valueOr(ProactiveState())
+  if state.lastFluidAtMs == 0 or state.lastFluidAnswered:
+    return false
+  discard recordProactiveAnswered(fs, paddockDir, pkFluid)
+  true
+
 proc tzNameOf(userMd: string): string =
   ## O valor bruto da linha Timezone do USER.md ("" quando não há).
   for line in userMd.splitLines:
@@ -158,12 +170,25 @@ type ProactiveSendFn* = proc(userId: UserId; text: string):
     Result[void, string] {.gcsafe, raises: [].}
   ## Entrega uma proativa à pessoa (o canal é resolvido por quem chama).
 
+type FluidDecision* = object
+  ## O que o decisor (E24.2) decidiu sobre um item vigiado: a mensagem a
+  ## enviar ("" = nada a avisar agora) e o custo da avaliação em USD.
+  text*:    string
+  costUsd*: float
+
+type FluidDeciderFn* = proc(userId: UserId; watchText: string): FluidDecision
+    {.gcsafe, raises: [].}
+  ## Avalia UM item vigiado: texto pronto para enviar ou vazio. A produção
+  ## injeta o modelo auxiliar barato (session_bootstrap.buildFluidDecider);
+  ## sem decisor injetado, nenhuma fluida sai.
+
 proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
                         paddocksDir: string; instanceEnabled: bool;
                         defaultTzMin: int; nowMs: int64;
                         schedules: seq[ScheduleViewRecord] = @[];
                         send: ProactiveSendFn = nil;
                         approvals: ApprovalStorePort = ApprovalStorePort();
+                        fluidDecider: FluidDeciderFn = nil;
                         log: Logger = newLogger("proactive.runtime")): int {.gcsafe, raises: [].} =
   ## Uma volta do relógio: para cada pessoa, resolve o fuso, vira o dia se
   ## preciso (e persiste), e avalia a janela. Devolve quantas pessoas
@@ -192,6 +217,14 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
     let rolled = state.dayKey != todayKey
     if rolled:
       rollDay(state, todayKey)
+      discard saveProactiveState(fs, paddockDir, state)
+    ## E24.2: fluida de ontem sem resposta virou ignorada (consumida) —
+    ## antes da janela, para ela reabrir nesta volta.
+    if state.lastFluidAtMs > 0 and not state.lastFluidAnswered and
+       nowMs - state.lastFluidAtMs >= 86400_000:
+      state.lastFluidAnswered = true
+      inc state.ignoredFluid
+      recordProactiveIgnored(proactiveKindName(pkFluid))
       discard saveProactiveState(fs, paddockDir, state)
     let proactivePrefs = ProactivePrefs(
       enabled: prefs.proactive,
@@ -278,6 +311,23 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
             text.add ": " & (if note.len > 160: note[0 ..< 160] & "…" else: note)
         text.add ". O resultado está no quadro de tarefas."
         discard announce("agenttask:" & task.id & ":" & $task.doneMs, text)
+      ## E24.2: a fluida roda depois dos fixos, um item por vez, só com a
+      ## janela fluida aberta (teto, custo e espera de resposta já estão
+      ## na janela). O custo da avaliação conta mesmo quando não avisa.
+      if window.fluidOpen and fluidDecider != nil and
+         state.watchItems.len > 0:
+        let item = state.watchItems[0]
+        let decision = fluidDecider(UserId(userId), item.text)
+        state.spentTodayUsd += max(decision.costUsd, 0.0)
+        changed = true
+        let text = decision.text.strip
+        if text.len > 0 and send(UserId(userId), text).isOk:
+          state.watchItems = state.watchItems[1 .. ^1]
+          inc state.sentFluid
+          inc state.fluidSentToday
+          state.lastFluidAtMs = nowMs
+          state.lastFluidAnswered = false
+          recordProactiveSent(proactiveKindName(pkFluid))
       if changed:
         discard saveProactiveState(fs, paddockDir, state)
     inc result

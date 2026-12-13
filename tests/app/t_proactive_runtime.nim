@@ -62,7 +62,7 @@ proc runTests*() =
       createDir(dir / "memory")
       let fs = newFsAdapter()
       var st = ProactiveState(fluidSentToday: 3,
-                              lastFluidAtMs: TueNoonUtcMs - 86400_000,
+                              lastFluidAtMs: TueNoonUtcMs - 7200_000,
                               lastFluidAnswered: false, spentTodayUsd: 0.05)
       st.dayKey = "2027-01-04"
       check saveProactiveState(fs, dir, st).isOk
@@ -308,9 +308,117 @@ proc runWatchTests*() =
       check not removeWatchItem(fs, dir, "w-inexistente")
       check addWatchItem(fs, dir, "   ", TueNoonUtcMs).isErr
 
+proc runFluidTests*() =
+  suite "fluid decider (E24.2)":
+    proc setupWatch(root: string): FsRuntimePort =
+      removeDir(root)
+      createDir(root / "u1" / "memory")
+      result = newFsAdapter()
+      discard addWatchItem(result, root / "u1", "o fornecedor responder", TueNoonUtcMs - 1000)
+
+    test "the decider's message is sent once, item consumed, cost counted":
+      let root = getTempDir() / "donkey_fluid"
+      defer: removeDir(root)
+      let fs = setupWatch(root)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      var calls = 0
+      let decider = proc(userId: UserId; watchText: string): FluidDecision
+          {.gcsafe, raises: [].} =
+        {.cast(gcsafe).}:
+          inc calls
+        FluidDecision(text: "O fornecedor respondeu: pode fechar o pedido.",
+                      costUsd: 0.01)
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                send = sendFn, fluidDecider = decider, log = rtLog)
+      check sent[].len == 1
+      check "fornecedor" in sent[][0][1]
+      let st = loadProactiveState(fs, root / "u1").get()
+      check st.sentFluid == 1 and st.fluidSentToday == 1
+      check st.spentTodayUsd == 0.01
+      check st.watchItems.len == 0
+      ## Segunda volta: item consumido e última fluida sem resposta —
+      ## o decisor nem é chamado.
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs + 60_000,
+                                send = sendFn, fluidDecider = decider, log = rtLog)
+      check calls == 1
+      check sent[].len == 1
+
+    test "decider says nothing: item stays, cost still counts":
+      let root = getTempDir() / "donkey_fluid2"
+      defer: removeDir(root)
+      let fs = setupWatch(root)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      let decider = proc(userId: UserId; watchText: string): FluidDecision
+          {.gcsafe, raises: [].} =
+        FluidDecision(text: "", costUsd: 0.005)
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                send = sendFn, fluidDecider = decider, log = rtLog)
+      check sent[].len == 0
+      let st = loadProactiveState(fs, root / "u1").get()
+      check st.watchItems.len == 1
+      check st.spentTodayUsd == 0.005
+      check st.sentFluid == 0
+
+    test "without a decider nothing fluid happens":
+      let root = getTempDir() / "donkey_fluid3"
+      defer: removeDir(root)
+      let fs = setupWatch(root)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                send = sendFn, log = rtLog)
+      check sent[].len == 0
+      check loadProactiveState(fs, root / "u1").get().watchItems.len == 1
+
+    test "an unanswered fluid older than a day is counted ignored once":
+      let root = getTempDir() / "donkey_fluid4"
+      defer: removeDir(root)
+      let fs = setupWatch(root)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      var st = loadProactiveState(fs, root / "u1").get()
+      st.lastFluidAtMs = TueNoonUtcMs - 25 * 3600_000
+      st.lastFluidAnswered = false
+      st.dayKey = localDayKey(TueNoonUtcMs, 0)
+      discard saveProactiveState(fs, root / "u1", st)
+      let decider = proc(userId: UserId; watchText: string): FluidDecision
+          {.gcsafe, raises: [].} =
+        FluidDecision(text: "", costUsd: 0.0)
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                send = sendFn, fluidDecider = decider, log = rtLog)
+      let after = loadProactiveState(fs, root / "u1").get()
+      check after.ignoredFluid == 1
+      check after.lastFluidAnswered
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs + 60_000,
+                                send = sendFn, fluidDecider = decider, log = rtLog)
+      check loadProactiveState(fs, root / "u1").get().ignoredFluid == 1
+
+    test "noteUserSpoke marks the pending fluid answered":
+      let root = getTempDir() / "donkey_fluid5"
+      defer: removeDir(root)
+      let fs = setupWatch(root)
+      check not noteUserSpoke(fs, root / "u1", TueNoonUtcMs)
+      var st = loadProactiveState(fs, root / "u1").get()
+      st.lastFluidAtMs = TueNoonUtcMs - 3600_000
+      st.lastFluidAnswered = false
+      discard saveProactiveState(fs, root / "u1", st)
+      check noteUserSpoke(fs, root / "u1", TueNoonUtcMs)
+      let after = loadProactiveState(fs, root / "u1").get()
+      check after.answeredFluid == 1 and after.lastFluidAnswered
+      check not noteUserSpoke(fs, root / "u1", TueNoonUtcMs)
+
 when isMainModule:
   runTests()
   runDueTests()
   runApprovalForgotTests()
   runAgentDoneTests()
   runWatchTests()
+  runFluidTests()
