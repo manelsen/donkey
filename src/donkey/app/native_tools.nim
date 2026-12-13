@@ -87,6 +87,7 @@ import ./sandbox
 import ./session_state
 import ./session_manager
 import ./approval_runtime
+import ../ports/approval
 import ./editor_files
 import ./github_token
 import ../domain/gateway/identity_pure   # isApiUserId
@@ -701,11 +702,18 @@ proc delegateToAgent(ctx: NativeCtx; j: JsonNode): Future[NativeToolResult] {.as
   if ctx.approval.isNil:
     return handledError("Delegar a outro agente pede aprovação, e as aprovações não estão " &
                         "configuradas; nada foi enviado.")
-  let asked = await requestAndWait(ctx.approval, ctx.uid, ctx.channel, ctx.outbox,
-    DelegateToolName & " " & agent.name, summary, ctx.log,
-    shouldStop = proc(): bool {.gcsafe, raises: [].} = sessionStopRequested(ctx),
-    bridgeToken = ctx.bridgeToken, always = true,
-    isGroup = ctx.isGroup, dmTarget = ctx.dmTarget)
+  ## E21.2: permissão de pé para este agente dispensa a pergunta (a chave
+  ## é a mesma que o "sim sempre" grava: `a2a:<agente>`).
+  let standing = standingApprovals(ctx.approval)
+  var asked = adApproved
+  if standing.hasStanding and standing.has($ctx.uid, "a2a:" & agent.name):
+    ctx.log.info("delegate stands user=" & $ctx.uid & " agent=" & agent.name)
+  else:
+    asked = await requestAndWait(ctx.approval, ctx.uid, ctx.channel, ctx.outbox,
+      DelegateToolName & " " & agent.name, summary, ctx.log,
+      shouldStop = proc(): bool {.gcsafe, raises: [].} = sessionStopRequested(ctx),
+      bridgeToken = ctx.bridgeToken, always = true,
+      isGroup = ctx.isGroup, dmTarget = ctx.dmTarget)
   case asked
   of adApproved: discard
   of adDenied: return handledError("O envio ao agente foi negado; nada foi enviado.")

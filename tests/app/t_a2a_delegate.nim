@@ -51,7 +51,8 @@ proc task(state: string; text = ""; id = "t1"): string =
   if text.len > 0: t["artifacts"] = %*[{"parts": [{"text": text}]}]
   $(%*{"jsonrpc": "2.0", "id": 1, "result": {"task": t}})
 
-proc prepare(answers: openArray[string]; decision = apsApproved; token = "tok-planner") =
+proc prepare(answers: openArray[string]; decision = apsApproved; token = "tok-planner";
+             standing = StandingApprovalPort()) =
   gSent = @[]
   gSummaries = @[]
   gAnswers = @answers
@@ -68,7 +69,7 @@ proc prepare(answers: openArray[string]; decision = apsApproved; token = "tok-pl
     status: proc(id: string): Result[ApprovalStatus, string] {.gcsafe, raises: [].} = ok(gDecision),
     decide: proc(id, userId: string; approved: bool; admin: bool): Result[void, string] {.gcsafe, raises: [].} = ok(),
     listPending: proc(userId: string): Result[seq[ApprovalRequest], string] {.gcsafe, raises: [].} =
-      ok(newSeq[ApprovalRequest]())), @[])
+      ok(newSeq[ApprovalRequest]())), @[], 300.0, standing)
 
 proc call(input: JsonNode): NativeToolResult =
   let ctx = NativeCtx(uid: UserId("ana"), channel: ckTelegram, fs: newFsAdapter(),
@@ -185,6 +186,18 @@ proc runTests*() =
       let r = call(ask)
       check "ok" in r.text
       check gTimeouts == @[45]
+
+    test "a standing approval for the agent skips the ask (E21.2)":
+      let standing = StandingApprovalPort(
+        has: proc(userId, key: string): bool {.gcsafe, raises: [].} =
+          userId == "ana" and key == "a2a:planner",
+        grant: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        revoke: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        list: proc(userId: string): seq[string] {.gcsafe, raises: [].} = @[])
+      prepare([task("TASK_STATE_COMPLETED", "feito")], standing = standing)
+      let r = call(ask)
+      check "feito" in r.text
+      check gSummaries.len == 0   ## ninguém perguntou: a permissão já estava de pé
 
     test "a failed task is reported as such":
       prepare([task("TASK_STATE_FAILED", "sem quartos")])
