@@ -5,7 +5,7 @@
 ## file-backed store is injected through `ApprovalStorePort`.
 
 import ../config/environment
-import std/[options, os, parseutils, strutils]
+import std/[options, os, parseutils, strutils, tables]
 import chronos
 import chronos/asyncsync
 import ../core/log
@@ -28,6 +28,19 @@ type
     standing:  StandingApprovalPort   ## approvals that stand (E5.2)
 
 var gApprovalService* {.threadvar.}: ApprovalService
+
+var gAwaiting {.threadvar.}: Table[string, bool]
+  ## Ids com um turno esperando em `awaitDecision` agora (thread do laço):
+  ## uma decisão fora daí é tardia e dispara o hook abaixo (E20.6).
+
+type LateApprovalHook* = proc(userId: UserId; channel: ChannelKind; text: string) {.gcsafe.}
+  ## Chamado quando um pedido é aprovado DEPOIS que o turno seguiu sem ele:
+  ## o daemon injeta a autorização como mensagem nova à agente, que refaz o passo.
+
+var gLateApprovalHook {.threadvar.}: LateApprovalHook
+
+proc setLateApprovalHook*(hook: LateApprovalHook) {.gcsafe.} =
+  gLateApprovalHook = hook
   ## Configured at startup on the main thread, which then runs the daemon loop
   ## where turns read it: thread-local to that loop, gcsafe without a cast.
 
@@ -102,6 +115,11 @@ func approvalInputSummary*(inputJson: string): string =
   if result.len > MaxApprovalSummaryChars:
     result = ""
 
+func expiryText(request: ApprovalRequest): string =
+  ## O prazo do pedido como a pessoa o diria: "300s", "24h".
+  let secs = (request.expiresAtMs - request.createdAtMs) div 1000
+  if secs >= 3600: $(secs div 3600) & "h" else: $secs & "s"
+
 proc approvalMessage*(request: ApprovalRequest; pendingIndex = 0;
                         pendingTotal = 0): string =
   ## E20.4 (A4/A-I2): começa pela frase do código (≤140 chars, sem emoji no
@@ -120,7 +138,7 @@ proc approvalMessage*(request: ApprovalRequest; pendingIndex = 0;
   "*Ferramenta:* `" & codeSpanText(request.toolName) & "` · *ID:* `" &
   codeSpanText(request.id) & "`\n" &
   "Use `/approve " & request.id & "` ou `/deny " & request.id & "`.\n" &
-  "Expira em " & $((request.expiresAtMs - request.createdAtMs) div 1000) & "s."
+  "Expira em " & expiryText(request) & "."
 
 func approvalKeyboard*(request: ApprovalRequest): seq[seq[(string, string)]] =
   @[@[
@@ -188,9 +206,11 @@ proc awaitDecision(service: ApprovalService; request: ApprovalRequest;
       log.warn("approval status failed: " & status.error)
     await sleepAsync(chronos.milliseconds(500))
 
-  discard service.store.decide(request.id, "", false, admin = true)
-  log.warn("approval timed out id=" & request.id)
-  return adTimeout
+  ## A5(b): passado o prazo curto, o turno segue SEM negar — o pedido fica
+  ## pendente até o seu TTL (24h no store) e um sim tardio vira autorização
+  ## nova à agente (hook abaixo). Quem decide o teto é o relógio do store.
+  log.info("approval still pending id=" & request.id)
+  return adPending
 
 
 proc requestAndWait*(service: ApprovalService;
@@ -218,7 +238,7 @@ proc requestAndWait*(service: ApprovalService;
   if shouldStop != nil and shouldStop():
     return adDenied
   let created = service.store.create(
-    $userId, $channel, toolName, summary, service.timeoutMs)
+    $userId, $channel, toolName, summary, ApprovalPendingMs)
   if created.isErr:
     log.warn("approval create failed: " & created.error)
     return adDenied
@@ -249,7 +269,11 @@ proc requestAndWait*(service: ApprovalService;
       bridgeToken: bridgeToken,
     ))
 
-  return await awaitDecision(service, request, userId, log, shouldStop)
+  gAwaiting[request.id] = true
+  try:
+    return await awaitDecision(service, request, userId, log, shouldStop)
+  finally:
+    gAwaiting.del(request.id)
 
 func standingApprovalMessage(title: string; request: ApprovalRequest): string =
   ## E20.4: a mesma primeira frase do código — aqui, o título humano do
@@ -258,7 +282,7 @@ func standingApprovalMessage(title: string; request: ApprovalRequest): string =
   escapeMarkdownInline(request.summary) & "\n\n" &
   "*Sempre* deixa de perguntar para este caso; revogue com " &
   "`donkey ctl approval standing revoke`.\n" &
-  "Expira em " & $((request.expiresAtMs - request.createdAtMs) div 1000) & "s."
+  "Expira em " & expiryText(request) & "."
 
 func standingApprovalKeyboard(request: ApprovalRequest): seq[seq[(string, string)]] =
   @[@[
@@ -285,7 +309,7 @@ proc requestStandingApproval*(service: ApprovalService;
   if service.standing.hasStanding and service.standing.has($userId, key):
     log.info("approval stands user=" & $userId & " key=" & key)
     return adApproved
-  let created = service.store.create($userId, $channel, key, summary, service.timeoutMs)
+  let created = service.store.create($userId, $channel, key, summary, ApprovalPendingMs)
   if created.isErr:
     log.warn("approval create failed: " & created.error)
     return adDenied
@@ -298,7 +322,66 @@ proc requestStandingApproval*(service: ApprovalService;
   if isGroup and dmTarget.len > 0:
     await outbox.put(OutboundMessage(userId: userId, channel: channel,
       text: "Pedi sua confirmação no privado."))
-  return await awaitDecision(service, request, userId, log, shouldStop)
+  gAwaiting[request.id] = true
+  try:
+    return await awaitDecision(service, request, userId, log, shouldStop)
+  finally:
+    gAwaiting.del(request.id)
+
+proc pendingIndexOf(service: ApprovalService; userId: UserId; id: string): int {.gcsafe.} =
+  if service.store.listPending == nil: return 1
+  let pending = service.store.listPending($userId).valueOr: return 1
+  for i, r in pending:
+    if r.id == id: return i + 1
+  1
+
+proc afterApprovalDecided(service: ApprovalService; userId: UserId; id: string;
+                          approved: bool; index: int) {.gcsafe.} =
+  ## E20.6: aprovação tardia (o turno já seguiu) vira mensagem nova à agente
+  ## pelo hook — "[Aprovação #N] aprovada" — para o passo ser refeito com as
+  ## checagens de hoje, nunca reaproveitando o resultado antigo.
+  if not approved or gLateApprovalHook == nil: return
+  if gAwaiting.hasKey(id): return
+  if service.store.lookup == nil: return
+  let request = service.store.lookup(id).valueOr: return
+  var channel = ckCli
+  try:
+    channel = parseEnum[ChannelKind](request.channel)
+  except CatchableError:
+    discard
+  try:
+    gLateApprovalHook(userId, channel,
+      "[Aprovação #" & $index & "] aprovada: " & approvalFirstLine(request) &
+      "\nRefaça o passo aprovado se ainda fizer sentido; se não fizer mais, avise a pessoa.")
+  except Exception:  ## effect boundary: callee raises are unannotated
+    discard   ## a aprovação já valeu; o hook é só o aviso à agente
+
+proc remindDueApprovals*(service: ApprovalService;
+                         outbox: AsyncQueue[OutboundMessage];
+                         nowMs: int64): int {.gcsafe, raises: [].} =
+  ## E20.6: lembrete único às 3h para pedidos pendentes parados (A5b).
+  ## Marca antes de enviar: sem a marcação do store, não lembra de novo.
+  if service == nil or service.store.listPending == nil or
+     service.store.markReminded == nil:
+    return 0
+  let pending = service.store.listPending("").valueOr: return 0
+  for request in pending:
+    if request.remindedAtMs > 0: continue
+    if nowMs - request.createdAtMs < ApprovalReminderMs: continue
+    var channel = ckCli
+    try:
+      channel = parseEnum[ChannelKind](request.channel)
+    except CatchableError:
+      discard
+    try:
+      outbox.putNoWait(OutboundMessage(userId: UserId(request.userId),
+        channel: channel,
+        text: approvalFirstLine(request) &
+              "\nAinda esperando a sua confirmação — responda sim ou não."))
+    except CatchableError:
+      continue   ## fila cheia: tenta de novo no próximo tick, sem marcar
+    if service.store.markReminded(request.id, nowMs).isErr: continue
+    inc result
 
 proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcsafe.} =
   ## Handles `/approve`, `/deny`, `/poll` and inline callback data. Returns
@@ -312,9 +395,11 @@ proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcs
   let command = parseApprovalCommand(value)
   if command.isSome:
     let (id, approved) = command.get
+    let decidedIndex = pendingIndexOf(service, userId, id)
     let res = service.store.decide(id, $userId, approved, admin = false)
     if res.isErr:
       return some("Erro: " & res.error)
+    afterApprovalDecided(service, userId, id, approved, decidedIndex)
     return some(if approved: "✅ Aprovado." else: "❌ Negado.")
   ## Um "sim"/"não" solto (E20.2, A1/A2): decide o único pendente; com
   ## vários e sem número, lista numerada; com número, decide o nº N. Sem
@@ -340,6 +425,8 @@ proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcs
     let decided = service.store.decide(target.id, $userId, approved, admin = false)
     if decided.isErr:
       return some("Erro: " & decided.error)
+    afterApprovalDecided(service, userId, target.id, approved,
+                         if reply.number > 0: reply.number else: 1)
     if not approved:
       return some("❌ Negado.")
     if reply.always or reply.hours > 0:
@@ -355,9 +442,11 @@ proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcs
   let always = parseAlwaysCallback(value)
   if always.isSome:
     let id = always.get
+    let decidedIndex = pendingIndexOf(service, userId, id)
     let res = service.store.decide(id, $userId, true, admin = false)
     if res.isErr:
       return some("Erro: " & res.error)
+    afterApprovalDecided(service, userId, id, true, decidedIndex)
     if not service.standing.hasStanding or service.store.lookup == nil:
       return some("✅ Aprovado desta vez; aprovações permanentes não estão disponíveis.")
     let request = service.store.lookup(id).valueOr:
@@ -368,8 +457,10 @@ proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcs
   let callback = parseApprovalCallback(value)
   if callback.isSome:
     let (id, approved) = callback.get
+    let decidedIndex = pendingIndexOf(service, userId, id)
     let res = service.store.decide(id, $userId, approved, admin = false)
     if res.isErr:
       return some("Erro: " & res.error)
+    afterApprovalDecided(service, userId, id, approved, decidedIndex)
     return some(if approved: "✅ Aprovado." else: "❌ Negado.")
   none(string)

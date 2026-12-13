@@ -446,6 +446,12 @@ proc executeToolCallUntimed(globalOutbox: AsyncQueue[OutboundMessage];
         text: "Error: approval for tool '" & tc.name & "' timed out.",
         resultKind: trkOperationalError,
       )
+    of adPending:
+      return ToolCallResult(
+        text: "Approval for tool '" & tc.name &
+              "' is still pending; nothing was executed yet. " &
+              "When the person approves, the step will be redone.",
+      )
 
   let toolResult = await invokeToolAgent(
     toolInbox, toolOut, msgId, round, callIndex, tc, $uid, nativeCtx.userInterrupt,

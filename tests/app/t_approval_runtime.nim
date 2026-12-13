@@ -360,6 +360,55 @@ proc runSimNaoTests*() =
       {.cast(gcsafe).}:
         check granted == @[("u1", "bash")]
 
+proc runPendingTests*() =
+  suite "waiting without blocking the turn (E20.6)":
+    test "short wait returns pending, request stays alive for a late sim":
+      removeDir(ApprovalRuntimeTmp / "pending")
+      let store = newApprovalStore(ApprovalRuntimeTmp / "pending" / "approvals.json")
+      configureApprovalService(store.toApprovalPort(), @["bash"], timeoutSec = 0.05)
+      defer: resetApprovalService()
+      let outbox = newAsyncQueue[OutboundMessage](4)
+      let decision = waitFor requestAndWait(currentApprovalService(), UserId("u1"),
+                                            ckTelegram, outbox, "bash", "ls",
+                                            approvalLog)
+      check decision == adPending
+      let pending = store.toApprovalPort().listPending("u1")
+      check pending.isOk and pending.get().len == 1
+      var hookText = ""
+      var hookSeen = false
+      setLateApprovalHook(proc(userId: UserId; channel: ChannelKind; text: string)
+                              {.gcsafe.} =
+        {.cast(gcsafe).}:
+          hookText = text
+          hookSeen = true)
+      defer: setLateApprovalHook(nil)
+      let reply = tryHandleApprovalInput(UserId("u1"), "sim")
+      check reply.isSome and "Aprovado" in reply.get()
+      check store.toApprovalPort().status(pending.get()[0].id).get() == apsApproved
+      {.cast(gcsafe).}:
+        check hookSeen
+        check hookText.startsWith("[Aprovação #1] aprovada")
+
+    test "reminder at 3h once, silence after 24h expiry":
+      removeDir(ApprovalRuntimeTmp / "remind")
+      let store = newApprovalStore(ApprovalRuntimeTmp / "remind" / "approvals.json")
+      configureApprovalService(store.toApprovalPort(), @["bash"])
+      defer: resetApprovalService()
+      let now = epochMs()
+      let old = store.create("u1", "telegram", "bash", "velho",
+                             ApprovalPendingMs, now - 4 * 3600_000).get()
+      let older = store.create("u1", "telegram", "bash", "expirado",
+                               ApprovalPendingMs, now - 25 * 3600_000).get()
+      discard older
+      let outbox = newAsyncQueue[OutboundMessage](4)
+      check remindDueApprovals(currentApprovalService(), outbox, now) == 1
+      check outbox.len == 1
+      check remindDueApprovals(currentApprovalService(), outbox, now) == 0
+      check outbox.len == 1
+      let again = newApprovalStore(ApprovalRuntimeTmp / "remind" / "approvals.json")
+      check again.toApprovalPort().lookup(old.id).get().remindedAtMs > 0
+
 when isMainModule:
   runTests()
   runSimNaoTests()
+  runPendingTests()

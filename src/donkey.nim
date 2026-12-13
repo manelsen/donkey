@@ -2369,6 +2369,15 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
   elif restoredSessions.value > 0:
     log.info("restored " & $restoredSessions.value & " sessions from registry")
   activateDaemonBootstrap(ctx, cfg, memory, log)
+  ## E20.6: aprovação tardia (o turno já seguiu) volta como mensagem nova à
+  ## agente, que refaz o passo com as checagens de hoje.
+  let hookCtx = addr ctx
+  let hookCfg = addr cfg
+  let hookMemory = addr memory
+  setLateApprovalHook(proc(userId: UserId; channel: ChannelKind; text: string) {.gcsafe.} =
+    let synthetic = InboundMessage(userId: userId, channel: channel, text: text)
+    handleDaemonSessionFallback(hookCtx[].runtime, synthetic,
+      buildDaemonSessionServices(hookCtx[], hookCfg[], hookMemory[], log)))
   let sessionServices = buildDaemonSessionServices(ctx, cfg, memory, log)
   ## `[[bots]]` entries left out, and why (domain/bots_pure).
   for problem in cfg.botProblems & ctx.adapters.tgBotProblems &
@@ -2388,6 +2397,10 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
 
   ## Heartbeat: periodic maintenance (reminders go out on the daemon tick)
   var hbReg = newHeartbeatRegistry()
+  ## E20.6: lembrete único das aprovações paradas (3h; o pedido vive 24h).
+  hbReg.registerTask("approval-reminders", proc() {.gcsafe.} =
+    discard remindDueApprovals(currentApprovalService(),
+                               ctx.runtime.globalOutbox, epochMs()))
   if ctx.services.browserRuntime != nil:
     let browserRuntime = ctx.services.browserRuntime
     ## Independent of DONKEY_HEARTBEAT_CRON: idle browsers must be reaped

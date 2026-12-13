@@ -22,12 +22,18 @@ type
     summary*:     string
     createdAtMs*: int64
     expiresAtMs*: int64
+    remindedAtMs*: int64  ## lembrete de 3h já enviado (E20.6); 0 = ainda não
     status*:      ApprovalStatus
 
   ApprovalDecision* = enum
     adApproved
     adDenied
     adTimeout
+    adPending     ## o turno seguiu sem resposta; o pedido continua vivo (E20.6)
+
+const
+  ApprovalPendingMs* = 24 * 3600 * 1000'i64  ## quanto um pedido espera a pessoa (A5b)
+  ApprovalReminderMs* = 3 * 3600 * 1000'i64  ## lembrete único depois disto
 
 const
   ApprovalIdLength* = 8

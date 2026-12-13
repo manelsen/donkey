@@ -78,7 +78,10 @@ proc samplingHandler*(serverName, identity: string; deps: SamplingDeps): Samplin
     if decision != adApproved:
       giveBack()
       recordToolCall("sampling:" & serverName, float(epochMs() - started), ok = false)
-      return err("the person declined the sampling request")
+      return err(if decision == adPending:
+                   "the sampling approval is still pending; retry when approved"
+                 else:
+                   "the person declined the sampling request")
     let complete =
       try: deps.completeFor(UserId(call.userId))
       except Exception as e:  ## effect boundary: callee raises are unannotated
