@@ -432,7 +432,70 @@ proc runPendingTests*() =
       let again = newApprovalStore(ApprovalRuntimeTmp / "remind" / "approvals.json")
       check again.toApprovalPort().lookup(old.id).get().remindedAtMs > 0
 
+proc runStandingCasesTests*() =
+  suite "which cases admit standing (E21.2)":
+    test "requestAndWait consults standing before creating a request":
+      var creates = 0
+      let fake = ApprovalStorePort(
+        create: proc(userId: string; channel: string; toolName, summary: string;
+                     ttlMs: int64): Result[ApprovalRequest, string] {.gcsafe, raises: [].} =
+          {.cast(gcsafe).}: inc creates
+          ok(ApprovalRequest(id: "abcdefgh", userId: userId, channel: channel,
+                             toolName: toolName, summary: summary,
+                             createdAtMs: 0, expiresAtMs: 60_000, status: apsPending)),
+        status: proc(id: string): Result[ApprovalStatus, string] {.gcsafe, raises: [].} =
+          ok(apsPending),
+        decide: proc(id, userId: string; approved: bool;
+                     admin: bool): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        listPending: proc(userId: string): Result[seq[ApprovalRequest], string] {.gcsafe, raises: [].} =
+          ok(newSeq[ApprovalRequest]()),
+      )
+      let standing = StandingApprovalPort(
+        has: proc(userId, key: string): bool {.gcsafe, raises: [].} =
+          userId == "u1" and key == "bash",
+        grant: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        revoke: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        list: proc(userId: string): seq[string] {.gcsafe, raises: [].} = @[])
+      configureApprovalService(fake, @["bash"], 0.05, standing)
+      defer: resetApprovalService()
+      let outbox = newAsyncQueue[OutboundMessage](4)
+      let decision = waitFor requestAndWait(currentApprovalService(), UserId("u1"),
+                                            ckTelegram, outbox, "bash", "ls",
+                                            approvalLog)
+      check decision == adApproved
+      {.cast(gcsafe).}:
+        check creates == 0
+      check outbox.len == 0
+
+    test "sim sempre on a delegate request grants the a2a key; on github, nothing (A-I5)":
+      removeDir(ApprovalRuntimeTmp / "cases")
+      let store = newApprovalStore(ApprovalRuntimeTmp / "cases" / "approvals.json")
+      var granted: seq[(string, string)]
+      let standing = StandingApprovalPort(
+        has: proc(userId, key: string): bool {.gcsafe, raises: [].} = false,
+        grant: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} =
+          {.cast(gcsafe).}: granted.add (userId, key)
+          ok(),
+        revoke: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        list: proc(userId: string): seq[string] {.gcsafe, raises: [].} = @[])
+      configureApprovalService(store.toApprovalPort(), @["bash"], 300.0, standing)
+      defer: resetApprovalService()
+      discard store.create("u1", "telegram", "delegate_to_agent planner", "delegar",
+                           60_000, epochMs())
+      let r1 = tryHandleApprovalInput(UserId("u1"), "sim sempre")
+      check r1.isSome and "Aprovado" in r1.get()
+      {.cast(gcsafe).}:
+        check granted == @[("u1", "a2a:planner")]
+        granted = @[]
+      discard store.create("u1", "telegram", "github comment", "comentar",
+                           60_000, epochMs())
+      let r2 = tryHandleApprovalInput(UserId("u1"), "sim sempre")
+      check r2.isSome and "desta vez" in r2.get()
+      {.cast(gcsafe).}:
+        check granted.len == 0
+
 when isMainModule:
   runTests()
   runSimNaoTests()
   runPendingTests()
+  runStandingCasesTests()

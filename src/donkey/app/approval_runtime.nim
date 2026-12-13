@@ -235,6 +235,13 @@ proc requestAndWait*(service: ApprovalService;
     return (if always: adDenied else: adApproved)
   if not always and not requiresApproval(service, toolName):
     return adApproved
+  ## E21.2: permissão de pé para esta ferramenta dispensa a pergunta (o
+  ## chamador que sempre pergunta — GitHub em `ask`, delegate — consulta a
+  ## sua chave explicitamente, e o `always` aqui nunca é burlado).
+  if not always and service.standing.hasStanding and
+     service.standing.has($userId, toolName):
+    log.info("approval stands user=" & $userId & " tool=" & toolName)
+    return adApproved
   if shouldStop != nil and shouldStop():
     return adDenied
   let created = service.store.create(
@@ -274,6 +281,14 @@ proc requestAndWait*(service: ApprovalService;
     return await awaitDecision(service, request, userId, log, shouldStop)
   finally:
     gAwaiting.del(request.id)
+
+func standingKeyFor*(request: ApprovalRequest): string =
+  ## A chave da permissão permanente de um pedido (A8): a ferramenta, ou
+  ## `a2a:<agente>` para delegações — é a chave que a consulta usa depois.
+  if request.toolName.startsWith("delegate_to_agent "):
+    "a2a:" & request.toolName[len("delegate_to_agent ") .. ^1]
+  else:
+    request.toolName
 
 func standingApprovalMessage(title: string; request: ApprovalRequest): string =
   ## E20.4: a mesma primeira frase do código — aqui, o título humano do
@@ -432,15 +447,15 @@ proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcs
     if reply.always or reply.hours > 0:
       ## A-I5 (antecipado): a escrita do GitHub em política `ask` nunca vira
       ## permissão — a regra completa de chaves é o E21.2.
-      if target.toolName == "github":
+      if target.toolName == "github" or target.toolName.startsWith("github "):
         return some("✅ Aprovado desta vez.")
       if service.standing.hasStanding:
         if reply.hours > 0 and service.standing.grantExpiring != nil:
-          discard service.standing.grantExpiring($userId, target.toolName,
+          discard service.standing.grantExpiring($userId, standingKeyFor(target),
               epochMs() + int64(reply.hours) * 3600_000)
           return some("✅ Aprovado, e não pergunto mais neste caso por " &
                       $reply.hours & (if reply.hours == 1: " hora." else: " horas."))
-        discard service.standing.grant($userId, target.toolName)
+        discard service.standing.grant($userId, standingKeyFor(target))
         return some("✅ Aprovado, e não pergunto mais neste caso.")
       return some("✅ Aprovado desta vez; aprovações permanentes não estão disponíveis.")
     return some("✅ Aprovado.")
@@ -456,7 +471,10 @@ proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcs
       return some("✅ Aprovado desta vez; aprovações permanentes não estão disponíveis.")
     let request = service.store.lookup(id).valueOr:
       return some("✅ Aprovado desta vez; não foi possível guardar para sempre: " & error)
-    service.standing.grant($userId, request.toolName).isOkOr:
+    ## A-I5: a escrita do GitHub em política `ask` nunca vira permissão.
+    if request.toolName.startsWith("github"):
+      return some("✅ Aprovado desta vez.")
+    service.standing.grant($userId, standingKeyFor(request)).isOkOr:
       return some("✅ Aprovado desta vez; não foi possível guardar para sempre: " & error)
     return some("✅ Aprovado, e não pergunto mais neste caso.")
   let callback = parseApprovalCallback(value)
