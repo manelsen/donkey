@@ -91,7 +91,7 @@ proc drainWeComEvents*(wcAdapter: var WeComAdapter;
 
   var (hasEvent, event) = wcAdapter.tryRecvEvent()
   while hasEvent:
-    if event.msgType == "text" and (event.content |> strip).len > 0:
+    if (event.content |> strip).len > 0:
       let auth = authorizeInbound(sm, wcAdapter.resolver.identityGate(), ckWeCom,
                                   event.fromUser, event.content)
       if not auth.allowed:

@@ -14,6 +14,8 @@ const
 
 type NtfyMessage* = object
   id*, text*: string
+  attachmentName*, attachmentMime*: string  ## anexo da mensagem, se houver (E17.5)
+  attachmentSize*: int64
 
 func validNtfyTopic*(topic: string): bool =
   topic.len in 1 .. 64 and topic.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '_', '-'})
@@ -43,8 +45,13 @@ proc parseNtfyLines*(body: string): seq[NtfyMessage] =
         if t.getStr == NtfyOwnTag: own = true
       if own: continue
       let text = j{"message"}.getStr
-      if text.strip.len == 0: continue
-      result.add NtfyMessage(id: j{"id"}.getStr, text: text)
+      let att = j{"attachment"}
+      let attName = att.getOrDefault("name").getStr("")
+      if text.strip.len == 0 and attName.len == 0: continue
+      result.add NtfyMessage(id: j{"id"}.getStr, text: text,
+                             attachmentName: attName,
+                             attachmentMime: att.getOrDefault("type").getStr(""),
+                             attachmentSize: att.getOrDefault("size").getBiggestInt(0))
     except CatchableError:
       discard
 

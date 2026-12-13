@@ -21,6 +21,7 @@ import ../../core/log
 import ../../core/pipeops
 import ../../domain/message
 import ../../domain/channels/qq_pure
+import ../../domain/media/inbound_pure
 import ../http/std_http
 import ../identity/identity_resolver
 import ../../app/metrics
@@ -64,6 +65,50 @@ proc authHeaders(a: QQAdapter): seq[(string, string)] =
   else: @[("Authorization", "Bearer " & a.accessToken),
           ("Content-Type", "application/json")]
 
+proc cqMediaNotes*(raw: string): string =
+  ## Segmentos de mídia do OneBot (`[CQ:image,file=…]`) viram a nota padrão
+  ## do E17.5 no lugar do código cru: o canal não baixa anexos (ainda), e a
+  ## nota diz isso com tipo e nome quando o segmento os traz.
+  var result = ""
+  var notes: seq[string]
+  var rest = raw
+  while true:
+    let at = rest.find("[CQ:")
+    if at < 0:
+      result.add rest
+      break
+    let close = rest.find(']', at)
+    if close < 0:
+      result.add rest
+      break
+    result.add rest[0 ..< at]
+    let seg = rest[at + 4 ..< close]
+    let comma = seg.find(',')
+    let segType = if comma >= 0: seg[0 ..< comma] else: seg
+    let kind = case segType
+               of "image": imkImage
+               of "record": imkVoice
+               of "video": imkVideo
+               of "file": imkDocument
+               else: imkUnknown
+    if kind != imkUnknown:
+      var fname = ""
+      let fileAt = seg.find("file=")
+      if fileAt >= 0:
+        var f = seg[fileAt + 5 .. ^1]
+        let endAt = f.find(',')
+        if endAt >= 0: f = f[0 ..< endAt]
+        fname = f.strip(chars = {' '})
+      notes.add mediaNote(InboundMedia(kind: kind, name: fname),
+                          "não baixado: o canal ainda não baixa anexos")
+    else:
+      result.add rest[at .. close]
+    rest = rest[close + 1 .. ^1]
+  if notes.len > 0:
+    if result.strip.len > 0 and not result.endsWith("\n"): result.add "\n"
+    result.add notes.join("\n")
+  result
+
 proc parseEventJson*(payload: string): Result[QQEvent, string] =
   try:
     let parsed = parseJson(payload)
@@ -78,7 +123,7 @@ proc parseEventJson*(payload: string): Result[QQEvent, string] =
       userId: userId,
       groupId: $parsed.getOrDefault("group_id").getBiggestInt(),
       messageId: $parsed.getOrDefault("message_id").getBiggestInt(),
-      content: parsed.getOrDefault("raw_message").getStr(""),
+      content: cqMediaNotes(parsed.getOrDefault("raw_message").getStr("")),
     ))
   except CatchableError as e:
     err(e.msg)

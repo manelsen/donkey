@@ -177,6 +177,21 @@ proc runTests*() =
       let r = EmailParseResult(kind: emkHtml)
       check not r.hasAttachment
 
+    test "multipart attachment is parsed and noted in the turn (E17.5)":
+      let raw = "From: a@b.com\r\nSubject: oi\r\nMIME-Version: 1.0\r\n" &
+        "Content-Type: multipart/mixed; boundary=\"BB\"\r\n\r\n" &
+        "--BB\r\nContent-Type: text/plain\r\n\r\ncorpo do e-mail\r\n" &
+        "--BB\r\nContent-Type: application/pdf; name=\"boleto.pdf\"\r\n" &
+        "Content-Disposition: attachment; filename=\"boleto.pdf\"\r\n\r\nJVBERi0xLjQ=\r\n--BB--\r\n"
+      let r = parseEmail(raw)
+      check r.attachments.len == 1
+      check r.attachments[0].name == "boleto.pdf"
+      check r.attachments[0].mimeType == "application/pdf"
+      check r.hasAttachment
+      let msg = r.toInbound(UserId("u"))
+      check "[Documento recebido: boleto.pdf" in msg.text
+      check "não baixado" in msg.text
+
     test "true for unknown kind (future multipart support)":
       let r = EmailParseResult(kind: emkUnknown)
       check r.hasAttachment

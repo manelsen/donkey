@@ -11,6 +11,7 @@ import std/[json, unittest]
 import donkey/core/pipeops
 import donkey/core/types
 import donkey/domain/channels/matrix_pure
+import donkey/domain/media/inbound_pure
 import donkey/domain/message
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -163,6 +164,7 @@ proc runTests*() =
       let msg = r.toInbound(UserId("u"))
       check msg.channelId == "$imgev:server"
       check msg.mediaUrl == "mxc://server/xyz"
+      check msg.mediaKind == imkImage
       check msg.text == ""
 
     test "channelId is event_id (unique per event)":

@@ -26,6 +26,7 @@
 import std/[json, strutils]
 import ../../core/pipeops
 import ../../domain/message
+import ../media/inbound_pure
 
 # ── Domain types ──────────────────────────────────────────────────────────────
 
@@ -149,6 +150,12 @@ func toInbound*(r: DtParseResult; userId: UserId): InboundMessage =
     channelId: r.messageId,
     text:      r.text,
     mediaUrl:  r.downloadCode,
+    mediaKind: (case r.kind
+                of dtkImage: imkImage
+                of dtkAudio: imkAudio
+                of dtkVideo: imkVideo
+                of dtkFile: imkDocument
+                else: imkUnknown),
   )
 
 func hasMedia*(r: DtParseResult): bool =

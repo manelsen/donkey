@@ -28,6 +28,7 @@
 import std/json
 import ../../core/pipeops
 import ../../domain/message
+import ../media/inbound_pure
 
 # ── Domain types ──────────────────────────────────────────────────────────────
 
@@ -115,6 +116,12 @@ func toInbound*(r: MxParseResult; userId: UserId): InboundMessage =
     channelId: r.eventId,
     text:      r.text,
     mediaUrl:  r.mediaUrl,
+    mediaKind: (case r.kind
+                of mxkImage: imkImage
+                of mxkAudio: imkAudio
+                of mxkVideo: imkVideo
+                of mxkFile: imkDocument
+                else: imkUnknown),
   )
 
 func hasMedia*(r: MxParseResult): bool =

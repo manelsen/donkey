@@ -152,7 +152,7 @@ proc runTests*() =
       check e.senderId == "U4af4980629a1c5f5b1a1f0e7b7a1e111"
       check e.chatId == "C1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6"
       check e.messageId == "468789577898262541"
-      check e.text == ""
+      check "Figurinha" in e.text and "não baixado" in e.text   ## E17.5: nota, não silêncio
 
   # ── Standby mode ──────────────────────────────────────────────────────────────
 
@@ -210,7 +210,7 @@ proc runTests*() =
         check res.get()[0].text == "hi"
         check not res.get()[0].isRedelivery
 
-    test "stray text on a non-text message stays empty":
+    test "stray text on a non-text message is replaced by the note (E17.5)":
       let res = parseLineWebhook("""{"events":[{
       "type":"message","mode":"active","webhookEventId":"evt-stray",
       "source":{"type":"group","groupId":"C1","userId":"U1"},
@@ -218,7 +218,8 @@ proc runTests*() =
       check res.isOk
       let e = res.get()[0]
       check e.contentKind == lckNonText
-      check e.text == ""
+      check "must not leak" notin e.text
+      check "Imagem recebida" in e.text
       check e.messageId == "m-img"
 
     test "message event without message.type is lckUnknown, not text":

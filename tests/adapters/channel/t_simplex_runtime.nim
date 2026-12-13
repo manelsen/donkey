@@ -69,7 +69,7 @@ proc runTests*() =
 
 proc runUnreadTests*() =
   suite "simplex runtime — not text":
-    test "an image or a file is answered with a note, not a turn":
+    test "an image becomes a noted turn, not a local answer (E17.5)":
       while tryRecvSimplex()[0]: discard
       var a = newAdapter()
       var sm: SessionManager
@@ -78,7 +78,8 @@ proc runUnreadTests*() =
       pushSimplex(SimplexInbound(contactId: 5, name: "ana", unreadKind: "image", itemId: "43"))
       pushSimplex(SimplexInbound(contactId: 5, name: "ana", unreadKind: "image", itemId: "43"))
       check drainSimplexEvents(a, sm, fallbackFor(s), replyFor(s), rtLog) == 1   ## once
-      check s.turns.len == 0 and s.replies.len == 1 and "texto" in s.replies[0].text
+      check s.turns.len == 1 and s.replies.len == 0
+      check "[Imagem recebida" in s.turns[0].text and "não baixado" in s.turns[0].text
 
 when isMainModule:
   runTests()

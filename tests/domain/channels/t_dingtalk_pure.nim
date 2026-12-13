@@ -4,6 +4,7 @@
 import std/[json, unittest]
 import donkey/core/pipeops
 import donkey/domain/channels/dingtalk_pure
+import donkey/domain/media/inbound_pure
 import donkey/core/types
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -180,6 +181,7 @@ proc runTests*() =
                                "{\"downloadCode\":\"dc_img\"}") |> parseEvent
       let msg = r.toInbound(UserId("user-42"))
       check msg.mediaUrl == "dc_img"
+      check msg.mediaKind == imkImage
       check msg.text == ""
 
     test "maps file message — downloadCode goes to mediaUrl":
@@ -187,6 +189,7 @@ proc runTests*() =
                                "{\"downloadCode\":\"dc_file\"}") |> parseEvent
       let msg = r.toInbound(UserId("user-42"))
       check msg.mediaUrl == "dc_file"
+      check msg.mediaKind == imkDocument
 
     test "maps group text — channelId is msgId":
       let r = makeTextPayload("sender_002", "msg_grp", "greet",

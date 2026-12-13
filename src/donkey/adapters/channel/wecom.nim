@@ -26,6 +26,7 @@ import ../../core/pipeops
 import ../../core/security/webhook_auth
 import ../../domain/message
 import ../../domain/channels/wechat_pure
+import ../../domain/media/inbound_pure
 import ../http/std_http
 import ../identity/identity_resolver
 import ../../app/metrics
@@ -171,19 +172,42 @@ proc seenRecently(msgId: string; nowMs: int64): bool {.gcsafe.} =
     gWeComSeenNext = (gWeComSeenNext + 1) mod DedupSlots
   false
 
+func wecomMediaKind(kind: WcMsgKind): InboundMediaKind =
+  case kind
+  of wckImage: imkImage
+  of wckVoice: imkVoice
+  of wckVideo: imkVideo
+  of wckFile: imkDocument
+  else: imkUnknown
+
 proc acceptWeComXml*(body: string) {.gcsafe.} =
-  ## Queues a signed callback's text message for the daemon loop. Non-text
-  ## messages, empty text and WeCom's retries of a message already queued are
-  ## dropped.
+  ## Queues a signed callback's message for the daemon loop. Text goes as
+  ## text; image/voice/video/file (E17.5) go as the standard note — the
+  ## channel does not download them yet, and the note says so. Empty text
+  ## and retries already queued are dropped.
   if body.len == 0: return
   let r = parseXmlMsg(body)
-  if r.kind != wckText: return
-  let text = r.text.strip()
-  if text.len == 0: return
+  var msgType = "text"
+  var text = ""
+  case r.kind
+  of wckText:
+    text = r.text.strip()
+    if text.len == 0: return
+  of wckImage, wckVoice, wckVideo, wckFile:
+    msgType = case r.kind
+              of wckImage: "image"
+              of wckVoice: "voice"
+              of wckVideo: "video"
+              else: "file"
+    let noteName = if r.picUrl.len > 0: r.picUrl else: r.mediaId
+    text = mediaNote(InboundMedia(kind: wecomMediaKind(r.kind), name: noteName),
+                     "não baixado: o canal ainda não baixa anexos")
+  else:
+    return
   if r.msgId.len > 0 and seenRecently(r.msgId, epochMs()):
     return
   gWeComEvents.push(WeComEvent(
-    msgType:  "text",
+    msgType:  msgType,
     fromUser: r.rawId,
     msgId:    r.msgId,
     content:  text,

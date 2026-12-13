@@ -14,11 +14,19 @@ import ../../core/log
 import ../../core/pipeops
 import ../../core/types
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ./common_runtime
 import ../identity/identity_resolver
 import ./simplex
 
-const NotTextText* = "Pelo SimpleX eu só leio texto; mande a mensagem escrita."
+func simplexKind(unreadKind: string): InboundMediaKind =
+  case unreadKind
+  of "image": imkImage
+  of "voice": imkVoice
+  of "audio": imkAudio
+  of "video": imkVideo
+  of "file": imkDocument
+  else: imkUnknown
 
 proc drainSimplexEvents*(a: var SimplexAdapter;
                          sm: var SessionManager;
@@ -45,13 +53,15 @@ proc drainSimplexEvents*(a: var SimplexAdapter;
         else:
           enqueueReply(reply).isOkOr:
             log.error("simplex: enqueue local reply failed: " & error)
+      ## E17.5: não-texto vira nota NO turno (antes era resposta local e o
+      ## turno nunca via o que chegou).
+      var msgText = m.text
       if m.unreadKind.len > 0:
-        answer(NotTextText)
-        inc result
-        break next
+        msgText = mediaNote(InboundMedia(kind: simplexKind(m.unreadKind)),
+                            "não baixado: o canal ainda não baixa anexos")
       sm.recordChannel(auth.userId, ckSimplex, sender, persist = false)
       let msg = InboundMessage(userId: auth.userId, channel: ckSimplex, channelId: sender,
-                               rawChannelId: sender, messageId: m.itemId, text: m.text)
+                               rawChannelId: sender, messageId: m.itemId, text: msgText)
       let command = decideCommandRequest(CommandRequest(channel: ckSimplex, text: msg.text))
       if command.route == crLocal and decideLocalCommandAction(command) == lcaContinueLink:
         let linked = a.linkCodes.peek(command.value).isSome and

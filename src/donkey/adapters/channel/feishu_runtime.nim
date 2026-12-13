@@ -5,6 +5,7 @@ import ../../core/log
 import ../../core/pipeops
 import ../../app/session_manager
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ../identity/identity_resolver
 import ../../app/inbound_gate
 import ../../app/approval_runtime
@@ -51,6 +52,13 @@ proc drainFeishuEvents*(fsAdapter: var FeishuAdapter;
         channelId: event.msgId,
         text:      event.content,
         mediaUrl:  event.fileKey,
+        mediaKind: (case event.msgType
+                    of "image": imkImage
+                    of "audio": imkAudio
+                    of "video": imkVideo
+                    of "sticker": imkSticker
+                    of "file": imkDocument
+                    else: imkUnknown),
       )
       if event.msgType == "text" and (event.content |> strip).len > 0:
         let command = decideCommandRequest(CommandRequest(channel: ckFeishu, text: event.content))

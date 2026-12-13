@@ -30,6 +30,7 @@
 import std/[json, strutils]
 import ../../core/pipeops
 import ../../domain/message
+import ../media/inbound_pure
 
 # ── Domain types ──────────────────────────────────────────────────────────────
 
@@ -105,6 +106,31 @@ func chatIdFor(sourceKind: LineSourceKind; source: JsonNode): string =
 
 # ── Public pure API ───────────────────────────────────────────────────────────
 
+func lineMediaNote(messageType: string; message: JsonNode): string =
+  ## E17.5: não-texto conhecido vira a nota padrão (nunca download aqui:
+  ## o canal ainda não baixa anexos, e a nota diz isso).
+  case messageType
+  of "location":
+    var detail = $message.getOrDefault("latitude").getFloat &
+                 ", " & $message.getOrDefault("longitude").getFloat
+    let title = message.getOrDefault("title").getStr("")
+    let address = message.getOrDefault("address").getStr("")
+    if title.len > 0 or address.len > 0:
+      detail.add " (" & title &
+        (if address.len > 0: (if title.len > 0: ", " else: "") & address else: "") & ")"
+    mediaNote(InboundMedia(kind: imkLocation, detail: detail))
+  of "image", "audio", "video", "file", "sticker":
+    let kind = case messageType
+               of "image": imkImage
+               of "audio": imkAudio
+               of "video": imkVideo
+               of "sticker": imkSticker
+               else: imkDocument
+    mediaNote(InboundMedia(kind: kind),
+              "não baixado: o canal ainda não baixa anexos")
+  else:
+    ""
+
 func parseWebhook*(payload: JsonNode): seq[LineParseResult] =
   ## Parses a LINE webhook payload. Never fails: `events` empty/missing/non-array
   ## and a nil/non-object payload all yield `@[]` (the console "Verify" button
@@ -131,7 +157,10 @@ func parseWebhook*(payload: JsonNode): seq[LineParseResult] =
     let modeStr     = event |>-> getStr("mode")
     let mode        = if modeStr == "standby": lmStandby else: lmActive
     let redelivery  = getBool("isRedelivery", false, delivery)
-    let text = if contentKind == lckText: msgText else: ""
+    let text =
+      if contentKind == lckText: msgText
+      elif contentKind == lckNonText: lineMediaNote(messageType, message)
+      else: ""
     let messageId = if contentKind == lckUnknown: "" else: msgId
     result.add LineParseResult(
       senderId:     source |>-> getStr("userId"),

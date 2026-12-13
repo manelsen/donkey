@@ -74,7 +74,7 @@ proc runTests*() =
 
 proc runUnreadTests*() =
   suite "bluebubbles runtime — attachments":
-    test "only an attachment gets a note; text with attachments is a turn that names them":
+    test "attachment-only is a noted turn; text with attachments names them (E17.5)":
       while tryRecvBlue()[0]: discard
       var a = newAdapter()
       var sm: SessionManager
@@ -83,8 +83,9 @@ proc runUnreadTests*() =
       pushBlue(BlueInbound(guid: "m-43", address: "+5511", chatGuid: "iMessage;-;+5511", attachments: 1))
       pushBlue(BlueInbound(guid: "m-44", address: "+5511", chatGuid: "iMessage;-;+5511", text: "veja", attachments: 2))
       check drainBlueBubblesEvents(a, sm, fallbackFor(s), replyFor(s), rtLog) == 2
-      check s.replies.len == 1 and "texto" in s.replies[0].text   ## only an attachment: a note
-      check s.turns.len == 1 and "veja" in s.turns[0].text and "não lid" in s.turns[0].text
+      check s.turns.len == 2 and s.replies.len == 0
+      check "não baixado" in s.turns[0].text   ## only an attachment: noted turn
+      check "veja" in s.turns[1].text and "não lid" in s.turns[1].text
 
 when isMainModule:
   runTests()
