@@ -201,7 +201,9 @@ proc requestAndWait*(service: ApprovalService;
                      log: Logger;
                      shouldStop: proc(): bool {.gcsafe, raises: [].} = nil;
                      bridgeToken: uint64 = 0;
-                     always = false):
+                     always = false;
+                     isGroup = false;
+                     dmTarget = ""):
                      Future[ApprovalDecision] {.async.} =
   ## Creates a pending request, notifies the user and polls until a decision
   ## or timeout. Only channel adapters and `ctl` can decide; the requester can
@@ -236,7 +238,16 @@ proc requestAndWait*(service: ApprovalService;
     text: approvalMessage(request, pendingIndex, pendingTotal),
     keyboard: approvalKeyboard(request),
     bridgeToken: bridgeToken,   ## an editor's turn: asked in its stream (E10.4)
+    directChatId: (if isGroup: dmTarget else: ""),
   ))
+  if isGroup and dmTarget.len > 0:
+    ## A6: no grupo fica só o aviso; o pedido em si foi ao privado acima.
+    await outbox.put(OutboundMessage(
+      userId: userId,
+      channel: channel,
+      text: "Pedi sua confirmação no privado.",
+      bridgeToken: bridgeToken,
+    ))
 
   return await awaitDecision(service, request, userId, log, shouldStop)
 
@@ -262,7 +273,9 @@ proc requestStandingApproval*(service: ApprovalService;
                               outbox: AsyncQueue[OutboundMessage];
                               key, title, summary: string;
                               log: Logger;
-                              shouldStop: proc(): bool {.gcsafe, raises: [].} = nil):
+                              shouldStop: proc(): bool {.gcsafe, raises: [].} = nil;
+                              isGroup = false;
+                              dmTarget = ""):
                               Future[ApprovalDecision] {.async.} =
   ## Always asks, whatever the tool list, unless an approval stands for this
   ## person and `key`: once, always (it then stands) or deny. Without an
@@ -280,7 +293,11 @@ proc requestStandingApproval*(service: ApprovalService;
   log.info("approval requested id=" & request.id & " key=" & key & " user=" & $userId)
   await outbox.put(OutboundMessage(userId: userId, channel: channel,
     text: standingApprovalMessage(title, request),
-    keyboard: standingApprovalKeyboard(request)))
+    keyboard: standingApprovalKeyboard(request),
+    directChatId: (if isGroup: dmTarget else: "")))
+  if isGroup and dmTarget.len > 0:
+    await outbox.put(OutboundMessage(userId: userId, channel: channel,
+      text: "Pedi sua confirmação no privado."))
   return await awaitDecision(service, request, userId, log, shouldStop)
 
 proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcsafe.} =

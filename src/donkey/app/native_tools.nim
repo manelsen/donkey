@@ -145,6 +145,8 @@ type
     completeFn*:   CompleteFn
     asyncCompleteFn*: AsyncCompleteFn
     readerComplete*:  AsyncCompleteFn  ## leitor multimodal (E18.4); nil = sem leitor
+    isGroup*:       bool     ## a conversa é de grupo (a aprovação vai ao privado, E20.5)
+    dmTarget*:      string   ## destino DM do dono no canal, quando há grupo
     http*:         httpPort.HttpRuntimePort
     braveApiKey*:  string
     env*:          Environment  ## the snapshot tool settings are read from
@@ -637,7 +639,8 @@ proc githubWrite(ctx: NativeCtx; j: JsonNode): Future[NativeToolResult] {.async.
     let asked = await requestAndWait(ctx.approval, ctx.uid, ctx.channel, ctx.outbox,
       "github " & c.action, summary, ctx.log,
       shouldStop = proc(): bool {.gcsafe, raises: [].} = sessionStopRequested(ctx),
-      bridgeToken = ctx.bridgeToken, always = true)
+      bridgeToken = ctx.bridgeToken, always = true,
+      isGroup = ctx.isGroup, dmTarget = ctx.dmTarget)
     case asked
     of adApproved: discard
     of adDenied: return handledError("A escrita no GitHub foi negada; nada foi publicado.")
@@ -1420,7 +1423,8 @@ proc executeNativeTool*(tc:      ToolCallRequest;
       ctx.approval, ctx.uid, ctx.channel, ctx.outbox, tc.name,
       summary, ctx.log,
       shouldStop = proc(): bool {.gcsafe, raises: [].} = sessionStopRequested(ctx),
-      bridgeToken = ctx.bridgeToken)
+      bridgeToken = ctx.bridgeToken,
+      isGroup = ctx.isGroup, dmTarget = ctx.dmTarget)
     case decision
     of adApproved:
       discard

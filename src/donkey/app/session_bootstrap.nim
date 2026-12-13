@@ -470,11 +470,20 @@ func encodeSessionPayload*(msg: InboundMessage;
   ## A reply carries what it replies to (domain/reply_context_pure).
   let text = withReplyContext(msg.text, msg.quotedText)
   if msg.mediaUrl.len == 0 and recentContext.len == 0 and msg.bot.len == 0 and
-     audioPath.len == 0 and docPath.len == 0 and videoPath.len == 0:
+     audioPath.len == 0 and docPath.len == 0 and videoPath.len == 0 and
+     not msg.isGroup:
     return text
   var j = %* {"text": text, "mediaUrl": msg.mediaUrl,
               "mediaPaths": mediaPaths,
               "mediaGroupId": msg.mediaGroupId, "recentContext": recentContext}
+  ## E20.5: pedido nascido em grupo vai ao privado — o payload carrega o
+  ## grupo e o destino DM (canais em que o id cru do remetente É o destino:
+  ## Telegram, onde o chat privado tem o id numérico da pessoa).
+  let dmTarget =
+    if msg.isGroup and msg.channel == ckTelegram: msg.rawChannelId else: ""
+  if msg.isGroup:
+    j["isGroup"] = %true
+    j["dmTarget"] = %dmTarget
   if audioPath.len > 0:
     j["audioPath"] = %audioPath
     j["audioKind"] = %mediaKindName(msg.mediaKind)

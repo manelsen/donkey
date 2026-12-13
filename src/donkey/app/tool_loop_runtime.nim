@@ -431,7 +431,8 @@ proc executeToolCallUntimed(globalOutbox: AsyncQueue[OutboundMessage];
     let decision = await requestAndWait(
       nativeCtx.approval, uid, channel, nativeCtx.outbox, tc.name, summary, log,
       shouldStop = proc(): bool {.gcsafe, raises: [].} = sessionStopRequested(nativeCtx),
-      bridgeToken = bridgeToken)
+      bridgeToken = bridgeToken,
+      isGroup = nativeCtx.isGroup, dmTarget = nativeCtx.dmTarget)
     case decision
     of adApproved:
       discard
