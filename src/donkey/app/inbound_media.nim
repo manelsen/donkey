@@ -4,6 +4,7 @@
 ## chooses the marker, updates the message and clears the channel file_id.
 
 import std/[os, strutils]
+import chronos
 import ../core/pipeops
 import ../domain/media/inbound_pure
 import ../domain/message
@@ -82,6 +83,49 @@ func unreadReasonFor(kind: InboundMediaKind): string =
   of imkDocument: "conteúdo não lido ainda; use fs_read para ler"
   of imkSticker: "não lida como imagem"
   else: ""
+
+proc stripAttachmentNotes*(text: string; relPath: string): string =
+  ## Tira as linhas-nota/marcador deste anexo (formato `[....: <path> ...]`),
+  ## para o turno reescrevê-las com o que foi lido — sem apagar a legenda.
+  var kept: seq[string]
+  for line in text.splitLines():
+    if line.startsWith("[") and relPath in line and line.endsWith("]"):
+      continue
+    kept.add line
+  while kept.len > 0 and kept[^1].strip.len == 0:
+    kept.setLen(kept.len - 1)
+  kept.join("\n")
+
+type TranscribeFn* = proc(path: string): Future[Result[string, string]] {.async.}
+  ## Transcreve o arquivo salvo (caminho relativo ao paddock, já resolvido
+  ## pelo chamador): ok(texto) ou err(motivo curto). Nil = STT não configurado.
+
+proc withTranscript*(text: string; audioPath: string; kind: InboundMediaKind;
+                     durationSec: int64; mimeType: string; maxMinutes: int;
+                     transcribe: TranscribeFn): Future[string] {.async.} =
+  ## E18.1 (M-I2/M-I4/M7): voz/áudio vira texto antes do turno. Sucesso troca
+  ## a nota pela transcrição (a legenda da pessoa fica); limite, falha e
+  ## transcrição vazia viram nota com o motivo — nunca silêncio. Sem STT
+  ## configurado (`transcribe` nil) ou sem ser áudio, o texto não muda.
+  if kind notin {imkVoice, imkAudio} or audioPath.len == 0:
+    return text
+  let stripped = stripAttachmentNotes(text, audioPath)
+  proc noted(reason: string): string =
+    var t = stripped
+    if t.len > 0: t.add "\n\n"
+    t & mediaNote(InboundMedia(kind: kind, name: audioPath, mimeType: mimeType,
+                               durationSec: durationSec), reason)
+  if maxMinutes > 0 and durationSec > int64(maxMinutes) * 60:
+    return noted("áudio passou do limite de transcrição de " & $maxMinutes & " minutos")
+  if transcribe == nil:
+    return text
+  let heard = await transcribe(audioPath)
+  if heard.isOk:
+    let transcript = heard.get.strip
+    if transcript.len == 0:
+      return noted("nenhuma fala reconhecida na transcrição")
+    return (if stripped.len > 0: stripped & "\n\n" & transcript else: transcript)
+  noted("transcrição falhou: " & heard.error)
 
 proc applyInboundAttachment*(msg: var InboundMessage;
                              download: FileDownload;

@@ -11,6 +11,13 @@ proc checkNote(note: string): bool =
     not (note.len > 0 and ord(note[0]) > 0x2500)
 
 proc runTests*() =
+  suite "media kind names":
+    test "round-trip kind <-> name":
+      for kind in [imkImage, imkVoice, imkAudio, imkVideo, imkDocument,
+                   imkSticker, imkLocation, imkContact, imkPoll, imkReaction]:
+        check mediaKindFromName(mediaKindName(kind)) == kind
+      check mediaKindFromName("whatever") == imkUnknown
+      check mediaKindFromName("") == imkUnknown
   suite "media kind":
     test "mime decide o tipo; voiceNote separa voz de áudio":
       check mediaKindOf("image/png", "foto.png") == imkImage

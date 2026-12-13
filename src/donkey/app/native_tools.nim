@@ -365,7 +365,7 @@ proc webToolResult(o: WebToolOutput): NativeToolResult {.gcsafe, raises: [].} =
   if o.structured: NativeToolResult(handled: true, text: o.text, resultKind: o.kind)
   else: handledOutcome(o.text)
 
-proc runSpeech(job: SpeechJob; ctx: NativeCtx): Future[SpeechOutput] {.async.} =
+proc runSpeech*(job: SpeechJob; ctx: NativeCtx): Future[SpeechOutput] {.async.} =
   ## Off the loop through the installed runner, like the web tools; in
   ## place, through ctx's ports, when nothing is installed (tests).
   var job = job

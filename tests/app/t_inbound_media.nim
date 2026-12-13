@@ -1,4 +1,5 @@
-import std/[os, strutils, unittest]
+import std/[json, os, strutils, unittest]
+import chronos
 import results
 import donkey/app/inbound_media
 import donkey/adapters/filesystem/attachment_store
@@ -60,6 +61,46 @@ proc runTests*() =
       check msg.text.contains("[Áudio de voz recebido: attachments/voice.ogg")
       check "34 s" in msg.text
       check "ainda não transcrito" in msg.text
+
+    test "transcription replaces the note with the recorded transcript (M-I2)":
+      var msg = InboundMessage(text: "ouve isso", mediaUrl: "tg-voice-id",
+                               mediaKind: imkVoice, mediaDurationSec: 34)
+      discard applyInboundAttachment(
+        msg, downloadOf("voice.ogg", "audio/ogg", "ogg-bytes"),
+        TestRoot, newAttachmentStore())
+      check "ainda não transcrito" in msg.text
+      let fixture = parseJson(readFile("tests/fixtures/stt/curto.ogg.json"))
+      let recorded = fixture["response"]["text"].getStr
+      check recorded.len > 0
+      var calls = 0
+      proc fakeTranscribe(path: string): Future[Result[string, string]] {.async.} =
+        inc calls
+        ok(recorded)
+      let outText = waitFor withTranscript(msg.text, "attachments/voice.ogg",
+                                           imkVoice, 34, "audio/ogg", 20,
+                                           fakeTranscribe)
+      check calls == 1
+      check recorded in outText
+      check "ainda não transcrito" notin outText   ## a nota sai, o texto fica
+      check "ouve isso" in outText               ## a legenda, se houver, fica
+
+    test "transcription failure and limit become notes, never silence (M-I4)":
+      var calls = 0
+      proc failingTranscribe(path: string): Future[Result[string, string]] {.async.} =
+        inc calls
+        err("boom detalhado do STT")
+      let failed = waitFor withTranscript(
+        "[Áudio de voz recebido: attachments/voice.ogg (audio/ogg, 34 s) — ainda não transcrito; use transcribe_audio para ouvir]",
+        "attachments/voice.ogg", imkVoice, 34, "audio/ogg", 20, failingTranscribe)
+      check calls == 1
+      check "transcrição falhou" in failed and "boom detalhado" in failed
+      check "ainda não transcrito" notin failed
+
+      let limited = waitFor withTranscript(
+        "[Áudio de voz recebido: attachments/voice.ogg (audio/ogg, 21 min) — ainda não transcrito]",
+        "attachments/voice.ogg", imkVoice, 21 * 60, "audio/ogg", 20, failingTranscribe)
+      check calls == 1   ## o limite nem chama o STT
+      check "limite" in limited
 
     test "a streamed attachment is saved without losing its inline image":
       let source = TestRoot / "download.tmp"

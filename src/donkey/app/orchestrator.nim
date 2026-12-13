@@ -76,6 +76,9 @@ import ./tool_agent
 import ./session_state
 import ./channel_prefs_parse
 import ./native_tools
+import ./inbound_media
+import ./tools/audio_tools
+import ../domain/media/inbound_pure
 import ./approval_runtime
 import ./editor_files
 import ./credential_runtime
@@ -651,6 +654,21 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
         result.history = compacted.get
       else:
         log.warn($turnSetup.uid & ": " & compacted.error)
+  ## E18.1: voz/áudio vira texto antes do turno entrar no histórico
+  ## (M-I2: a transcrição fica no transcript e na memória do turno), fora
+  ## do laço pelo runner de fala; limite/falha viram nota (M-I4/M7).
+  if userPayload.audioPath.len > 0:
+    let speech = speechSettings(turnSetup.nativeCtx.env)
+    var transcribe: TranscribeFn = nil
+    if speech.sttApiKey.len > 0:
+      let ctx = turnSetup.nativeCtx
+      transcribe = proc(path: string): Future[Result[string, string]] {.async.} =
+        let heard = await runSpeech(SpeechJob(kind: sjTranscribe,
+            path: ctx.paddockDir / path, settings: speech), ctx)
+        if heard.ok: ok(heard.text) else: err(heard.error)
+    userPayload.text = await withTranscript(userPayload.text, userPayload.audioPath,
+        mediaKindFromName(userPayload.audioKind), userPayload.audioDurationSec,
+        userPayload.audioMime, speech.sttMaxMinutes, transcribe)
   var history =
     if attachmentUrls.len > 0:
       addUserTurnWithImages(result.history, userPayload.text, attachmentUrls,

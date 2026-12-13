@@ -17,6 +17,7 @@ import ./credential_runtime
 export credential_runtime.detectProviderAvailability
 import ../domain/agent_message
 import ../domain/message
+import ../domain/media/inbound_pure
 import ../domain/reply_context_pure
 import ../domain/channels/telegram_pure
 import ../domain/builtin_tools
@@ -447,13 +448,26 @@ func encodeSessionPayload*(msg: InboundMessage;
   var mediaPaths: seq[string] = @[]
   if msg.mediaUrl.len > 0 and msg.mediaFileName.startsWith(AttachmentDirName & "/"):
     mediaPaths.add(msg.mediaFileName)
+  ## E18.1: o áudio salvo viaja com caminho/tipo/duração para o turno
+  ## transcrever antes de responder (a nota já está no texto).
+  let audioPath =
+    if msg.mediaKind in {imkVoice, imkAudio} and
+       msg.mediaFileName.startsWith(AttachmentDirName & "/"):
+      msg.mediaFileName
+    else: ""
   ## A reply carries what it replies to (domain/reply_context_pure).
   let text = withReplyContext(msg.text, msg.quotedText)
-  if msg.mediaUrl.len == 0 and recentContext.len == 0 and msg.bot.len == 0:
+  if msg.mediaUrl.len == 0 and recentContext.len == 0 and msg.bot.len == 0 and
+     audioPath.len == 0:
     return text
   var j = %* {"text": text, "mediaUrl": msg.mediaUrl,
               "mediaPaths": mediaPaths,
               "mediaGroupId": msg.mediaGroupId, "recentContext": recentContext}
+  if audioPath.len > 0:
+    j["audioPath"] = %audioPath
+    j["audioKind"] = %mediaKindName(msg.mediaKind)
+    j["audioDurationSec"] = %msg.mediaDurationSec
+    j["audioMime"] = %msg.mediaMimeType
   if msg.bot.len > 0:
     j["bot"] = %msg.bot   ## whose persona answers (domain/bots_pure)
   $j

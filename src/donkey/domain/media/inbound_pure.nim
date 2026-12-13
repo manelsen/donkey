@@ -8,6 +8,7 @@
 
 import std/strutils
 
+
 type
   InboundMediaKind* = enum
     imkUnknown
@@ -32,6 +33,36 @@ type
     detail*:      string
       ## O dado nos tipos sem arquivo (endereço/coords, nome+telefone,
       ## pergunta+opções) e, nos demais, nenhum texto extra.
+
+func mediaKindName*(kind: InboundMediaKind): string =
+  ## Nome estável do tipo (payload de turno, logs): o inverso de
+  ## `mediaKindFromName`.
+  case kind
+  of imkImage: "image"
+  of imkVoice: "voice"
+  of imkAudio: "audio"
+  of imkVideo: "video"
+  of imkDocument: "document"
+  of imkSticker: "sticker"
+  of imkLocation: "location"
+  of imkContact: "contact"
+  of imkPoll: "poll"
+  of imkReaction: "reaction"
+  of imkUnknown: ""
+
+func mediaKindFromName*(name: string): InboundMediaKind =
+  case name.strip.toLowerAscii
+  of "image": imkImage
+  of "voice": imkVoice
+  of "audio": imkAudio
+  of "video": imkVideo
+  of "document": imkDocument
+  of "sticker": imkSticker
+  of "location": imkLocation
+  of "contact": imkContact
+  of "poll": imkPoll
+  of "reaction": imkReaction
+  else: imkUnknown
 
 func mediaKindOf*(mimeType: string; fileName: string;
                   voiceNote = false): InboundMediaKind =

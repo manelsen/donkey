@@ -28,9 +28,13 @@ const
 
 var gSpeechSeq = 0
 
+const DefaultSttMaxMinutes* = 20
+  ## M7: áudio além disto não é transcrito — vira nota com o motivo.
+
 type SpeechSettings* = object
   ## Speech endpoints and keys, read once from the environment snapshot.
   sttApiKey*, sttEndpoint*, sttModel*: string
+  sttMaxMinutes*: int  ## DONKEY_STT_MAX_MINUTES (padrão 20)
   ttsApiKey*, ttsEndpoint*, ttsModel*, ttsVoice*: string
 
 func speechSettings*(env: Environment): SpeechSettings =
@@ -41,6 +45,13 @@ func speechSettings*(env: Environment): SpeechSettings =
     sttApiKey: env.stripped("DONKEY_STT_API_KEY", openAiKey),
     sttEndpoint: env.stripped("DONKEY_STT_URL", SttDefaultEndpoint),
     sttModel: env.stripped("DONKEY_STT_MODEL", SttDefaultModel),
+    sttMaxMinutes: block:
+      let raw = env.stripped("DONKEY_STT_MAX_MINUTES")
+      try:
+        let parsed = parseInt(raw)
+        if parsed > 0: parsed else: DefaultSttMaxMinutes
+      except ValueError:
+        DefaultSttMaxMinutes,
     ttsApiKey: env.stripped("DONKEY_TTS_API_KEY", openAiKey),
     ttsEndpoint: env.stripped("DONKEY_TTS_URL", TtsDefaultEndpoint),
     ttsModel: env.stripped("DONKEY_TTS_MODEL", TtsDefaultModel),
