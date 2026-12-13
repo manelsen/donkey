@@ -1,0 +1,56 @@
+{
+  "recorded_at": "2026-12-12T22:22:08.526370+00:00",
+  "sdk": "a2a-sdk==1.4.1",
+  "protocol_version": "0.3",
+  "case": "direct",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:41241/a2a/jsonrpc",
+        "body": {
+          "method": "message/send",
+          "params": {
+            "configuration": {
+              "blocking": true
+            },
+            "message": {
+              "contextId": "fixture-context",
+              "kind": "message",
+              "messageId": "fb6f33ae-ef08-41cc-ac30-a847539752d2",
+              "parts": [
+                {
+                  "kind": "text",
+                  "text": "direct please"
+                }
+              ],
+              "role": "user"
+            }
+          },
+          "id": "3f376a97-9cf6-469e-a8d8-dec9417cfc6c",
+          "jsonrpc": "2.0"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "3f376a97-9cf6-469e-a8d8-dec9417cfc6c",
+          "jsonrpc": "2.0",
+          "result": {
+            "contextId": "fixture-context",
+            "kind": "message",
+            "messageId": "9711d275-a5d3-4859-8418-2035d5bce900-direct",
+            "parts": [
+              {
+                "kind": "text",
+                "text": "direct reply: direct please"
+              }
+            ],
+            "role": "agent",
+            "taskId": "9711d275-a5d3-4859-8418-2035d5bce900"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -10,10 +10,15 @@
 import std/[json, strutils, uri]
 import ../../core/pipeops
 
+const
+  DefaultA2aTimeoutSec* = 120  ## prazo de uma chamada a um agente, se ele não declarar o seu
+  MaxA2aTimeoutSec* = 600      ## teto: acima disto o carregamento recusa a configuração
+
 type
   A2aAgent* = object
     name*, url*, tokenEnv*, description*: string
     host*: string        ## the only host a call to it may reach
+    timeoutSec*: int     ## `timeout_sec` do agente (R5); 0 = prazo padrão do caminho
 
   RemoteOutcome* = object
     done*: bool          ## nothing more will come (a terminal state, a message,
@@ -50,7 +55,16 @@ proc parseA2aAgents*(section: JsonNode): Result[seq[A2aAgent], string] =
     let tokenEnv = entry{"token_env"}.getStr.strip
     if tokenEnv.len == 0:
       return err("[[a2a.agents]] " & name & ": token_env names the variable with its token")
+    let timeoutNode = entry{"timeout_sec"}
+    if not timeoutNode.isNil and timeoutNode.kind != JInt:
+      return err("[[a2a.agents]] " & name & ": timeout_sec must be an integer number of seconds")
+    let declaredTimeout = if timeoutNode.isNil: 0 else: timeoutNode.getInt
+    if declaredTimeout < 0 or declaredTimeout > MaxA2aTimeoutSec:
+      return err("[[a2a.agents]] " & name & ": timeout_sec must be between 1 and " &
+                 $MaxA2aTimeoutSec)
+    let timeoutSec = if declaredTimeout == 0: DefaultA2aTimeoutSec else: declaredTimeout
     agents.add A2aAgent(name: name, url: url, tokenEnv: tokenEnv, host: parsed.hostname,
+                        timeoutSec: timeoutSec,
                         description: entry{"description"}.getStr.strip)
   ok(agents)
 

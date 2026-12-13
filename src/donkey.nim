@@ -147,6 +147,7 @@ import donkey/domain/gateway/identity_pure
 import donkey/app/heartbeat
 import donkey/app/reminders
 import donkey/app/attachment_retention
+import donkey/app/sessions_prune
 import donkey/app/scheduler_wiring
 import donkey/app/metrics_server
 import donkey/app/outbound_runtime
@@ -454,23 +455,28 @@ proc offLoopHttpGet(url: string; headers: seq[HttpHeader]; allowHosts: seq[strin
   except CatchableError as e:
     return err(e.msg)
 
-proc offLoopHttpPost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+proc offLoopHttpPost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string];
+                      timeoutSec: int):
     Future[Result[HttpResponse, string]] {.async: (raises: []).} =
-  ## An export (OTLP) on the blocking executor, from plain data.
+  ## An export (OTLP) — or an A2A call with the agent's own deadline
+  ## (E15.3) — on the blocking executor, from plain data.
   try:
     return await runOffLoop(httpPostJob, HttpPostJob(url: url, body: body, headers: headers,
-      allowHosts: allowHosts, timeoutSec: OffLoopHttpTimeoutSec))
+      allowHosts: allowHosts,
+      timeoutSec: if timeoutSec > 0: timeoutSec else: OffLoopHttpTimeoutSec))
   except CancelledError:
     return err("cancelled")
   except CatchableError as e:
     return err(e.msg)
 
-proc offLoopHttpPatch(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+proc offLoopHttpPatch(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string];
+                       timeoutSec: int):
     Future[Result[HttpResponse, string]] {.async: (raises: []).} =
   ## A GitHub write (closing an issue) on the blocking executor.
   try:
     return await runOffLoop(httpPostJob, HttpPostJob(patch: true, url: url, body: body,
-      headers: headers, allowHosts: allowHosts, timeoutSec: OffLoopHttpTimeoutSec))
+      headers: headers, allowHosts: allowHosts,
+      timeoutSec: if timeoutSec > 0: timeoutSec else: OffLoopHttpTimeoutSec))
   except CancelledError:
     return err("cancelled")
   except CatchableError as e:
@@ -2382,6 +2388,21 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
                                         " attachments older than " & $days & " days"),
         intervalSec = 3600, name = "attachment-retention")
       log.info("attachment retention: " & $days & " days")
+  block:
+    ## Session transcripts: off unless the operator sets a number of days
+    ## (E36.2). pruneSessions keeps each person's newest session, always.
+    let sessionDays = sessionRetentionDays(cfg.env)
+    if sessionDays > 0:
+      let paddocksDir = cfg.paddocks
+      startPeriodicTask(proc() {.gcsafe.} =
+        let removed = pruneAllSessions(newFsAdapter(), paddocksDir,
+                                       getTime().toUnix(), sessionDays,
+                                       newLogger("sessions"))
+        if removed > 0:
+          newLogger("sessions").info("retention: removed " & $removed &
+                                     " sessions older than " & $sessionDays & " days"),
+        intervalSec = 3600, name = "session-retention")
+      log.info("session retention: " & $sessionDays & " days")
   if ctx.runtime.stateStore != nil:
     let compactionSec = ctx.runtime.stateStore.ledgerCompactIntervalSec()
     if compactionSec > 0:

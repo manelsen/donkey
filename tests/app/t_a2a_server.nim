@@ -1,6 +1,6 @@
 ## E13.4: the A2A server's methods, with a fake turn.
 
-import std/[json, unittest]
+import std/[json, strutils, unittest]
 import chronos
 import donkey/core/pipeops
 import donkey/core/types
@@ -78,6 +78,40 @@ proc runTests*() =
       check replyText(504, late).error == "agent turn timed out"
       check replyText(502, "not json").isErr
       check replyText(200, """{"choices":[]}""").isErr
+
+  suite "a2a server — recorded official-client wire (E15.2)":
+    ## Pedidos gravados do cliente oficial (dev/a2a/verify_server.py)
+    ## contra este servidor, reaproveitados como entrada.
+    proc fixtureDoc(file: string): JsonNode =
+      parseJson(readFile("tests/fixtures/a2a/" & file))
+
+    proc fixtureExchanges(file: string): JsonNode =
+      fixtureDoc(file)["exchanges"]
+
+    test "the recorded card is the card this server builds":
+      let doc = fixtureDoc("server-v1.0-1.4.1-official-client.json")
+      check doc["sdk"].getStr.contains("a2a-sdk==")
+      let card = doc["exchanges"][0]["response"]["body"]
+      check card["name"].getStr == "Donkey"
+      check card["supportedInterfaces"][0]["protocolVersion"].getStr == "1.0"
+      check card["supportedInterfaces"][0]["protocolBinding"].getStr == "JSONRPC"
+
+    test "the official client's recorded SendMessage and GetTask run here":
+      let srv = newA2aServer(echoTurn, nextId,
+                             proc(): string = "2026-12-12T00:00:00Z")
+      let exchanges = fixtureExchanges("server-v1.0-1.4.1-official-client.json")
+      let sentBody = $exchanges[1]["request"]["body"]
+      let r = srv.call(UserId("ana"), sentBody)
+      let task = r["result"]["task"]
+      check task["status"]["state"].getStr == "TASK_STATE_COMPLETED"
+      check task["artifacts"][0]["parts"][0]["text"].getStr == "ana leu: hello"
+      ## O GetTask gravado referencia o id da gravação; o encontrado aqui é
+      ## outro contador — o corpo gravado entra com o id trocado.
+      var getBody = exchanges[2]["request"]["body"]
+      getBody["params"]["id"] = %task["id"].getStr
+      let got = srv.call(UserId("ana"), $getBody)
+      check got["result"]["id"].getStr == task["id"].getStr
+      check got["result"]["status"]["state"].getStr == "TASK_STATE_COMPLETED"
 
 when isMainModule:
   runTests()
