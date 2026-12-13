@@ -20,9 +20,12 @@ type
   AsyncHttpGet* = proc(url: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
       Future[Result[HttpResponse, string]] {.async: (raises: []), gcsafe.}
     ## A GET that may only reach `allowHosts`.
-  AsyncHttpPost* = proc(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+  AsyncHttpPost* = proc(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string];
+                        timeoutSec: int):
       Future[Result[HttpResponse, string]] {.async: (raises: []), gcsafe.}
-    ## A POST that may only reach `allowHosts`.
+    ## A POST that may only reach `allowHosts`, with the caller's deadline
+    ## (`timeoutSec <= 0` = o prazo padrão do caminho). Quem tem prazo
+    ## próprio — um agente A2A lento, E15.3 — declara o seu aqui.
   AsyncHttpPatch* = AsyncHttpPost
     ## A PATCH that may only reach `allowHosts` (closing a GitHub issue).
   AsyncProcessRun* = proc(spec: ProcessSpec): Future[Result[ProcessOutput, string]]

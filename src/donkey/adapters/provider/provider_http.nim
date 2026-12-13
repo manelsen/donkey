@@ -12,22 +12,44 @@
 ##     name and body (`apiError`).
 ## Tests inject a fake port through the adapter's `http` field.
 
-import std/[httpcore, streams]
+import std/[httpcore, streams, strutils, uri]
 import ../../core/pipeops
 import ../../ports/http
 import ../http/std_http
 
 const ProviderHttpTimeoutSec* = 120
 
-proc providerHttpAdapter*(): StdHttpAdapter =
+proc providerHttpAdapter*(allowlist: seq[string] = @[]): StdHttpAdapter =
   newStdHttpAdapter(timeout = ProviderHttpTimeoutSec, maxRetries = 3,
+                    allowlist = allowlist,
                     circuitBreaker = true, retryNonIdempotent = false,
                     returnServerError = true)
+
+func declaredProviderHost*(url: string): string =
+  ## O host de um endpoint em texto claro (http://): neste código, cleartext
+  ## só para endpoint local declarado (Ollama, NIM local) — é esse host que
+  ## entra na allowlist, e a allowlist é a declaração de destino interno
+  ## que o transporte aceita resolvendo para endereço privado (E14.1).
+  ## Endpoint https (remoto) não declara nada.
+  if not url.toLowerAscii.startsWith("http://"):
+    return ""
+  try: parseUri(url).hostname
+  except CatchableError: ""
 
 proc transport*(http: HttpRuntimePort): HttpRuntimePort =
   ## The injected port, or the production transport when none was set.
   if http.postNoRedirect != nil: http
   else: providerHttpAdapter().toRuntimePort()
+
+proc transportForUrl*(http: HttpRuntimePort; url: string): HttpRuntimePort =
+  ## Como `transport`, mas o fallback de produção declara o host de um
+  ## endpoint local em texto claro na allowlist (ver `declaredProviderHost`).
+  if http.postNoRedirect != nil:
+    return http
+  let host = declaredProviderHost(url)
+  if host.len > 0:
+    return providerHttpAdapter(@[host]).toRuntimePort()
+  providerHttpAdapter().toRuntimePort()
 
 func apiError*(apiName: string; status: int; body: string): string =
   ## Same text the callers classify on ("MiniMax API error 400 Bad Request: …").
@@ -36,7 +58,7 @@ func apiError*(apiName: string; status: int; body: string): string =
 proc postProvider*(http: HttpRuntimePort; apiName, url, body: string;
                    headers: seq[HttpHeader]): Result[string, string] {.gcsafe.} =
   ## POSTs a provider request and returns the body of a 2xx response.
-  let resp = ? transport(http).postNoRedirect(url, body, headers)
+  let resp = ? transportForUrl(http, url).postNoRedirect(url, body, headers)
   if resp.status < 200 or resp.status >= 300:
     return err(apiError(apiName, resp.status, resp.body))
   ok(resp.body)

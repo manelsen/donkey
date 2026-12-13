@@ -891,14 +891,24 @@ proc dispatchCtl*(cfg: DonkeyConfig;
     return 0
 
   # ── editors (E10.2) ──
-  if args[1] == "editor" and args.len >= 3 and args[2] in ["list", "revoke"]:
+  if args[1] == "editor" and args.len >= 3 and args[2] in ["list", "revoke", "confirm"]:
     let editors = newEditorRegistry(newFsAdapter(), cfg.home / "state" / "editors.json",
       proc(n: int): Result[seq[byte], string] {.gcsafe, raises: [].} =
         err("ctl does not pair editors"),
-      proc(): int64 {.gcsafe, raises: [].} = 0)
+      proc(): int64 {.gcsafe, raises: [].} = epochMs())
     if editors.isErr: echo editors.error; return 1
     if args[2] == "list":
       echo editors.get.editorTable()
+      return 0
+    if args[2] == "confirm":
+      ## E15.4/R6: o operador confirma um pareamento pendente sem canal;
+      ## a confirmação fica no log de auditoria (quem, quando, para quem).
+      if args.len < 5: echo "usage: donkey ctl editor confirm <code> <uuid>"; return 1
+      let envUser = cfg.env.get("USER")
+      let operator = if envUser.len > 0: envUser else: "ctl"
+      let confirmed = editors.get.confirmPairingByOperator(args[3], UserId(args[4]), operator)
+      if confirmed.isErr: echo confirmed.error; return 1
+      echo "confirmed: " & confirmed.get & " now pairs as " & args[4]
       return 0
     if args.len < 4: echo "usage: donkey ctl editor revoke <id>"; return 1
     let revoked = editors.get.revokeEditor(args[3])

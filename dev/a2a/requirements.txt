@@ -1,0 +1,20 @@
+# Ambiente isolado do gravador A2A (PRD Rede, E15.0 — decisão R4).
+# Versões pinadas do SDK oficial e das dependências que ele usa aqui;
+# pin mais novo do SDK = regravar as fixtures (o nome do arquivo carrega
+# a versão: v<protocolo>-<sdk>-<caso>.json).
+a2a-sdk[http-server]==1.4.1
+fastapi==0.168.0
+httpx==0.29.0
+uvicorn==0.56.0
+starlette==1.10.0
+sse-starlette==3.7.2
+protobuf==7.37.0
+anyio==4.16.0
+httpcore==1.0.9
+h11==0.16.0
+click==8.5.1
+annotated-types==0.8.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+idna==3.22
+certifi==2026.11.20

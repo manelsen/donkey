@@ -31,6 +31,7 @@ Commands:
   ctl user allow <uuid>         Restore user access
   ctl editor list              List paired editors (E10: donkey acp)
   ctl editor revoke <id>        Revoke an editor's credential
+  ctl editor confirm <code> <uuid>  Confirm a pending editor pairing for a user (audited)
   ctl pair list                 List pending DM pairing requests
   ctl pair approve <code>       Approve a pairing request and allow the user
   ctl pair reject <code>        Discard a pairing request

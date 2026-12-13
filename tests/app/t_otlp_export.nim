@@ -15,7 +15,7 @@ type Seen = ref object
   posts: seq[(string, string, seq[HttpHeader], seq[string])]
 
 proc io(s: Seen; status = 200): OffLoopIo =
-  OffLoopIo(httpPost: proc(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+  OffLoopIo(httpPost: proc(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]; timeoutSec: int):
       Future[Result[HttpResponse, string]] {.async: (raises: []), gcsafe.} =
     {.cast(gcsafe).}:
       s.posts.add (url, body, headers, allowHosts)

@@ -608,16 +608,18 @@ Other agents reach Donkey through the [Agent2Agent protocol](https://a2a-protoco
   url = "https://planner.example/a2a"    # its JSON-RPC endpoint (https; http only on loopback)
   token_env = "A2A_PLANNER_TOKEN"        # donkey ctl secret set A2A_PLANNER_TOKEN
   description = "Plans trips"            # shown to the model
+  timeout_sec = 300                      # optional: this agent's per-call deadline (default 120, max 600)
   ```
 
   The model then has `delegate_to_agent(agent, task)`, offered only with
   these agents. Every call asks the person, showing the agent and the whole
   task; it is sent as shown, to that agent's host only, and the answer comes
-  back (a task still running is asked about again, for up to 3 minutes). A
-  v1.0 agent gets `SendMessage`; one that answers "method not found" (or
-  HTTP 400, 404, 405) gets v0.3's `message/send`. Each request has 30
-  seconds: an agent that holds `SendMessage` longer, instead of answering a
-  running task, times out.
+  back (a task still running is asked about again, within the agent's own
+  deadline). A v1.0 agent gets `SendMessage`; one that answers "method not
+  found" (or HTTP 400, 404, 405) gets v0.3's `message/send`. Each request
+  has the agent's `timeout_sec` (default 120 s, at most 600 — a value above
+  that refuses the whole config at load): a slow agent that holds
+  `SendMessage` has that long, instead of the old shared 30 seconds.
 
 ---
 

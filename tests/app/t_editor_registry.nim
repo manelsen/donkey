@@ -57,6 +57,28 @@ proc runTests*() =
                                     proc(): int64 {.gcsafe.} = clock).get
       check third.personFor(token).isErr
 
+    test "the operator confirms from another instance; the daemon collects; audit has it all":
+      let (daemon, path) = registry("operator")
+      let started = daemon.beginPairing("Zed").get
+      ## Outra instância, como o processo `donkey ctl`:
+      let ctl = newEditorRegistry(newFsAdapter(), path, fakeRandom,
+                                  proc(): int64 {.gcsafe.} = clock).get
+      check ctl.confirmPairingByOperator(started.code, UserId("u-ana"), "manelsen").get == "Zed"
+      ## A auditoria diz quem confirmou, quando e para quem:
+      let auditPath = path[0 ..< path.rfind('/')] / "editor-audit.log"
+      check fileExists(auditPath)
+      let audit = readFile(auditPath)
+      check "manelsen" in audit and "u-ana" in audit and started.code in audit
+      check $clock in audit
+      ## O daemon coleta normalmente depois da confirmação do operador:
+      let done = daemon.collectPairing(started.secret).get
+      check done.state == epsConfirmed
+      check daemon.personFor(done.token).get == UserId("u-ana")
+      ## Código desconhecido: recusado e sem nova linha na auditoria:
+      let before = readFile(auditPath)
+      check ctl.confirmPairingByOperator("ZZZZZZ", UserId("u-ana"), "manelsen").isErr
+      check readFile(auditPath) == before
+
     test "a broken editors file is an error, never an empty registry that overwrites it":
       let dir = getTempDir() / "donkey_editor_registry_broken"
       removeDir(dir); createDir(dir / "state")

@@ -3,7 +3,7 @@
 ## editor collects its credential with a long secret only it holds. Nothing
 ## crosses the network that can be guessed.
 
-import std/[strutils, unittest]
+import std/[json, strutils, unittest]
 import donkey/core/pipeops
 import donkey/core/types
 import donkey/domain/acp/editor_pairing_pure
@@ -46,6 +46,27 @@ proc runTests*() =
       var p = EditorPairings()
       check p.begin("s1", "AAAAAA", "Zed", T0).isOk
       check p.begin("s2", "AAAAAA", "Zed", T0).isErr
+
+    test "encode/decode round-trips without the raw secret (E15.4)":
+      var p = EditorPairings()
+      check p.begin("secret-1", "K7QP2M", "Zed", T0).isOk
+      check p.confirm("K7QP2M", UserId("u-ana"), T0 + 1).isOk
+      let encoded = encodePairings(p)
+      check "secret-1" notin encoded   ## só o hash vai para o disco
+      let decoded = decodePairings(encoded)
+      check decoded.isOk
+      var restored = decoded.get
+      let done = restored.collect("secret-1", T0 + 2000)
+      check done.state == epsConfirmed and done.userId == UserId("u-ana")
+
+    test "peek names a confirmable pairing without confirming it":
+      var p = EditorPairings()
+      check p.begin("s", "AAAAAA", "Zed", T0).isOk
+      check p.peekPairing("aaaaaa", T0).get == "Zed"
+      check p.collect("s", T0).state == epsPending   ## nada foi confirmado
+      check p.confirm("AAAAAA", UserId("u"), T0).isOk
+      check p.peekPairing("AAAAAA", T0).isErr        ## já confirmado
+      check p.peekPairing("BBBBBB", T0).isErr
 
     test "the code the person types: six unambiguous characters":
       let code = pairingCode([0'u8, 1, 2, 3, 200, 255])

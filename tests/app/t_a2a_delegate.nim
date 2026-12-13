@@ -21,12 +21,15 @@ import donkey/domain/a2a/a2a_client_pure
 import donkey/ports/http
 
 var gSent {.threadvar.}: seq[(string, string, string, seq[string])]  ## url, body, auth, allowHosts
+var gTimeouts {.threadvar.}: seq[int]
 var gAnswers {.threadvar.}: seq[string]
 var gDecision {.threadvar.}: ApprovalStatus
 var gSummaries {.threadvar.}: seq[string]
 
-proc fakePost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string]):
+proc fakePost(url, body: string; headers: seq[HttpHeader]; allowHosts: seq[string];
+                timeoutSec: int):
     Future[Result[HttpResponse, string]] {.async: (raises: []).} =
+  gTimeouts.add timeoutSec
   var auth = ""
   for (k, v) in headers:
     if k == "Authorization": auth = v
@@ -75,6 +78,13 @@ proc call(input: JsonNode): NativeToolResult =
                             ctx, newSessionState(), @[])
 
 let ask = %*{"agent": "planner", "task": "reserve um hotel em Lisboa"}
+
+proc recordedResponses(file: string): seq[string] =
+  ## Corpos de resposta de uma fixture gravada pelo SDK oficial (E15.1).
+  let doc = parseJson(readFile("tests/fixtures/a2a/" & file))
+  result = @[]
+  for ex in doc["exchanges"]:
+    result.add $ex["response"]["body"]
 
 proc runTests*() =
   suite "delegate_to_agent (E13.4)":
@@ -133,6 +143,48 @@ proc runTests*() =
       check "pronto" in r.text and gSent.len == 2
       let poll = parseJson(gSent[1][1])
       check poll["method"].getStr == "GetTask" and poll["params"]["id"].getStr == "t1"
+
+    test "recorded v1.0 slow exchange: working answers are polled to done":
+      let slow = recordedResponses("v1.0-1.4.1-slow.json")
+      prepare([slow[0], slow[1], slow[^1]])
+      let r = call(ask)
+      check "slow reply: slow please" in r.text
+      check gSent.len == 3
+      check parseJson(gSent[1][1])["method"].getStr == "GetTask"
+      check parseJson(gSent[2][1])["method"].getStr == "GetTask"
+      check parseJson(gSent[1][1])["params"]["id"].getStr ==
+            parseOutcome(slow[0]).get.taskId
+
+    test "recorded refusal then recorded v0.3 answer: legacy fallback":
+      let refusal = recordedResponses("v0.3-0.3.26-refusal.json")
+      let hello = recordedResponses("v0.3-1.4.1-hello.json")
+      prepare([refusal[0], hello[0]])
+      let r = call(ask)
+      check "echo: hello" in r.text
+      check gSent.len == 2
+      check parseJson(gSent[0][1])["method"].getStr == "SendMessage"
+      check parseJson(gSent[1][1])["method"].getStr == "message/send"
+      check gSummaries.len == 1   ## uma aprovação, dois fios
+
+    test "recorded refusal then recorded v0.3 slow exchange: polled with tasks/get":
+      let refusal = recordedResponses("v0.3-0.3.26-refusal.json")
+      let slow = recordedResponses("v0.3-1.4.1-slow.json")
+      prepare([refusal[0], slow[0], slow[^1]])
+      let r = call(ask)
+      check "slow reply: slow please" in r.text
+      check gSent.len == 3
+      check parseJson(gSent[1][1])["method"].getStr == "message/send"
+      check parseJson(gSent[2][1])["method"].getStr == "tasks/get"
+
+    test "the agent's timeout_sec reaches the post":
+      prepare([task("TASK_STATE_COMPLETED", "ok")])
+      useA2aAgents(@[A2aAgent(name: "planner", url: "https://p.example/a2a",
+                              tokenEnv: "A2A_PLANNER_TOKEN", host: "p.example",
+                              timeoutSec: 45)])
+      gTimeouts = @[]
+      let r = call(ask)
+      check "ok" in r.text
+      check gTimeouts == @[45]
 
     test "a failed task is reported as such":
       prepare([task("TASK_STATE_FAILED", "sem quartos")])

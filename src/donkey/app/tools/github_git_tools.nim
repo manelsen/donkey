@@ -36,7 +36,7 @@ proc performGithubWrite*(c: GithubContext; token: string; io: OffLoopIo):
     return err("Error: writing to GitHub is not available in this process")
   var headers = githubHeaders(token)
   headers.add(("Content-Type", "application/json"))
-  let resp = (await send(req.url, req.body, headers, @["api.github.com"])).valueOr:
+  let resp = (await send(req.url, req.body, headers, @["api.github.com"], 0)).valueOr:
     return err("Error: GitHub request failed: " & error)
   return formatGithubWrite(c, resp.status, resp.body)
 

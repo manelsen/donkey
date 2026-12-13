@@ -59,7 +59,7 @@ proc exportTurnTrace*(env: Environment; trace: TurnTrace; io: OffLoopIo):
   let body = otlpTraceJson(trace, randomHex(16), randomHex(8))
   let headers = @[("Content-Type", "application/json")] &
                 parseOtlpHeaders(env.get("OTEL_EXPORTER_OTLP_HEADERS"))
-  let resp = (await io.httpPost(url, body, headers, @[host])).valueOr:
+  let resp = (await io.httpPost(url, body, headers, @[host], 0)).valueOr:
     return err("OTLP export failed: " & error)
   if resp.status notin 200 .. 299:
     return err("OTLP export answered " & $resp.status)
