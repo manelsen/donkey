@@ -11,6 +11,17 @@ proc checkNote(note: string): bool =
     not (note.len > 0 and ord(note[0]) > 0x2500)
 
 proc runTests*() =
+  suite "response access instructions (E19.3)":
+    test "fixed for everyone; length only changes the size line":
+      let normal = responseAccessInstructions("normal")
+      check "nunca pode depender de a pessoa ver" in normal
+      check "Salvar" in normal
+      check "curto" notin normal and "completo" notin normal
+      check "Seja curto" in responseAccessInstructions("short")
+      let long = responseAccessInstructions("long")
+      check "completo" in long and "imagens" in long and "detalhe" in long
+      check responseAccessInstructions("bogus") == normal
+
   suite "media kind names":
     test "round-trip kind <-> name":
       for kind in [imkImage, imkVoice, imkAudio, imkVideo, imkDocument,

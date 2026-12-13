@@ -555,6 +555,8 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
     obPhase = opDone
 
   var systemBase = buildSystemBase(agentTraits, agentName, toolsSuffix)
+  ## E19.3: acessibilidade fixa para todos + tamanho pedido pela pessoa.
+  systemBase &= "\n\n## Acessibilidade\n" & responseAccessInstructions(prefs.length)
 
   var userPayload = decodeUserPayload(msg.payload)
   ## `/learn [source]` and `/refine` (E7.5) are turns with a prompt of their
@@ -660,6 +662,7 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
   ## E18.1: voz/áudio vira texto antes do turno entrar no histórico
   ## (M-I2: a transcrição fica no transcript e na memória do turno), fora
   ## do laço pelo runner de fala; limite/falha viram nota (M-I4/M7).
+  var audioTranscript = ""
   if userPayload.audioPath.len > 0:
     let speech = speechSettings(turnSetup.nativeCtx.env)
     var transcribe: TranscribeFn = nil
@@ -669,9 +672,34 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
         let heard = await runSpeech(SpeechJob(kind: sjTranscribe,
             path: ctx.paddockDir / path, settings: speech), ctx)
         if heard.ok: ok(heard.text) else: err(heard.error)
-    userPayload.text = await withTranscript(userPayload.text, userPayload.audioPath,
-        mediaKindFromName(userPayload.audioKind), userPayload.audioDurationSec,
-        userPayload.audioMime, speech.sttMaxMinutes, transcribe)
+    ## E19.3: com /transcricao, a transcrição volta direto (sem modelo),
+    ## como o encaminhado do E18.2; limite/falha seguem o caminho da nota.
+    let overLimit = speech.sttMaxMinutes > 0 and
+      userPayload.audioDurationSec > int64(speech.sttMaxMinutes) * 60
+    if prefs.transcript and transcribe != nil and not overLimit:
+      let heard = await transcribe(userPayload.audioPath)
+      if heard.isOk and heard.get.strip.len > 0:
+        audioTranscript = heard.get.strip
+        let stripped = stripAttachmentNotes(userPayload.text, userPayload.audioPath)
+        userPayload.text =
+          if stripped.strip.len > 0: stripped & "\n\n" & audioTranscript
+          else: audioTranscript
+      else:
+        let cached = heard
+        userPayload.text = await withTranscript(userPayload.text, userPayload.audioPath,
+            mediaKindFromName(userPayload.audioKind), userPayload.audioDurationSec,
+            userPayload.audioMime, speech.sttMaxMinutes,
+            proc(path: string): Future[Result[string, string]] {.async.} = cached)
+    else:
+      userPayload.text = await withTranscript(userPayload.text, userPayload.audioPath,
+          mediaKindFromName(userPayload.audioKind), userPayload.audioDurationSec,
+          userPayload.audioMime, speech.sttMaxMinutes, transcribe)
+  if audioTranscript.len > 0:
+    result.history = addUserTurn(result.history, audioTranscript, "")
+    await globalOutbox.put(OutboundMessage(userId: turnSetup.uid,
+        channel: msg.channel, text: audioTranscript, replyTo: msg.replyTo,
+        replyKind: rkFinalAnswer, bridgeToken: msg.bridgeToken))
+    return
   ## E18.3 (M4): documento vira essencial primeiro, depois o texto — a
   ## extração é local (PDF/texto) e o essencial é pedido ao modelo da agente
   ## num prompt fixo; sem camada de texto ou sem modelo, o turno segue com
