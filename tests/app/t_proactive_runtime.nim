@@ -12,6 +12,8 @@ import donkey/domain/proactive_pure
 import donkey/domain/automation/schedule_view
 import donkey/domain/automation/schedule_pure
 import donkey/domain/tasks/task_board_pure
+import donkey/core/security/approval
+import donkey/ports/approval
 import donkey/app/task_board
 import donkey/ports/memory
 
@@ -111,18 +113,18 @@ proc runTests*() =
                               log = rtLog) == 0
       check loadProactiveState(fs, dir).get().fluidSentToday == 3
 
+proc setupBoard(root: string): FsRuntimePort =
+  removeDir(root)
+  createDir(root / "u1" / "memory")
+  result = newFsAdapter()
+  var board = newBoard()
+  let tomorrow = TueNoonUtcMs + 86400_000
+  board = board.addTask("entregar relatório", TueNoonUtcMs, tomorrow).get()[0]
+  board = board.addTask("longe", TueNoonUtcMs, TueNoonUtcMs + 5 * 86400_000).get()[0]
+  discard result.writeFile(root / "u1" / "tasks.json", boardJson(board))
+
 proc runDueTests*() =
   suite "fixed triggers — due tomorrow (E23.1)":
-    proc setupBoard(root: string): FsRuntimePort =
-      removeDir(root)
-      createDir(root / "u1" / "memory")
-      result = newFsAdapter()
-      var board = newBoard()
-      let tomorrow = TueNoonUtcMs + 86400_000
-      board = board.addTask("entregar relatório", TueNoonUtcMs, tomorrow).get()[0]
-      board = board.addTask("longe", TueNoonUtcMs, TueNoonUtcMs + 5 * 86400_000).get()[0]
-      discard result.writeFile(root / "u1" / "tasks.json", boardJson(board))
-
     test "a task due tomorrow is announced once, inside the window":
       let root = getTempDir() / "donkey_proactive_due"
       defer: removeDir(root)
@@ -169,6 +171,76 @@ proc runDueTests*() =
       check sent[].len == 2   ## a tarefa de amanhã e o lembrete das 9h de amanhã
       check "fornecedor" in sent[][1][1]
 
+proc fakeApprovals(requests: ref seq[ApprovalRequest];
+                      marked: ref seq[string]): ApprovalStorePort =
+  result = ApprovalStorePort()
+  result.listPending = proc(userId: string): Result[seq[ApprovalRequest], string]
+      {.gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      ok(requests[])
+  result.markReminded = proc(id: string; nowMs: int64): Result[void, string]
+      {.gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      marked[].add id
+      for i in 0 ..< requests[].len:
+        if requests[][i].id == id:
+          requests[][i].remindedAtMs = nowMs
+    ok()
+
+proc runApprovalForgotTests*() =
+  suite "fixed triggers — forgotten approval (E23.2)":
+    test "a request pending over 3h is announced once and marked reminded":
+      let root = getTempDir() / "donkey_proactive_appr"
+      defer: removeDir(root)
+      let fs = setupBoard(root)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      let requests = new(seq[ApprovalRequest])
+      requests[] = @[ApprovalRequest(
+        id: "a1", userId: "u1", channel: "telegram", toolName: "bash",
+        summary: "rm -rf /tmp/x", createdAtMs: TueNoonUtcMs - 4 * 3600_000,
+        remindedAtMs: 0, status: apsPending)]
+      let marked = new(seq[string])
+      let approvals = fakeApprovals(requests, marked)
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                send = sendFn, approvals = approvals, log = rtLog)
+      block:
+        var hasBash = false
+        for m in sent[]:
+          if "rm -rf" in m[1]: hasBash = true
+        check hasBash
+      check marked[] == @["a1"]   ## o lembrete do A5 não duplica
+      let before = sent[].len
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs + 60_000,
+                                send = sendFn, approvals = approvals, log = rtLog)
+      check sent[].len == before
+
+    test "a fresh request is not announced":
+      let root = getTempDir() / "donkey_proactive_appr2"
+      defer: removeDir(root)
+      let fs = setupBoard(root)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      let requests = new(seq[ApprovalRequest])
+      requests[] = @[ApprovalRequest(
+        id: "a2", userId: "u1", channel: "telegram", toolName: "bash",
+        summary: "ls", createdAtMs: TueNoonUtcMs - 3600_000,
+        remindedAtMs: 0, status: apsPending)]
+      let marked = new(seq[string])
+      let approvals = fakeApprovals(requests, marked)
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                send = sendFn, approvals = approvals, log = rtLog)
+      check marked[].len == 0
+      block:
+        var hasBash = false
+        for m in sent[]:
+          if "rm -rf" in m[1]: hasBash = true
+        check not hasBash
+
 when isMainModule:
   runTests()
   runDueTests()
+  runApprovalForgotTests()

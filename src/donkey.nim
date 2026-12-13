@@ -2422,7 +2422,9 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
       discard evaluateProactive(newFsAdapter(), memory.toRuntimePort(), cfg.paddocks,
                                 cfg.proactiveEnabled, cfg.proactiveUtcOffsetMin,
                                 epochMs(), schedules = schedules,
-                                send = proactiveSend, log = log.child("proactive")))
+                                send = proactiveSend,
+                                approvals = currentApprovalStore(),
+                                log = log.child("proactive")))
   if ctx.services.browserRuntime != nil:
     let browserRuntime = ctx.services.browserRuntime
     ## Independent of DONKEY_HEARTBEAT_CRON: idle browsers must be reaped

@@ -95,6 +95,12 @@ proc resetApprovalService*() =
 proc currentApprovalService*(): ApprovalService {.gcsafe.} =
   gApprovalService
 
+proc currentApprovalStore*(): ApprovalStorePort {.gcsafe, raises: [].} =
+  ## O store do serviço corrente (para o relógio de proatividade, E23.2);
+  ## porta vazia quando não há serviço configurado.
+  let service = currentApprovalService()
+  if service == nil: ApprovalStorePort() else: service.store
+
 proc requiresApproval*(toolName: string): bool =
   gApprovalService != nil and
     ("*" in gApprovalService.tools or toolName in gApprovalService.tools)

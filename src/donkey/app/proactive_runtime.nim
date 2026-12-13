@@ -20,6 +20,8 @@ import ./task_board
 import ../domain/automation/schedule_pure
 import ../domain/automation/schedule_view
 import ../domain/tasks/task_board_pure
+import ../core/security/approval
+import ../ports/approval
 
 const ProactiveStateFile* = "memory/proactive-state.json"
 
@@ -127,6 +129,7 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
                         defaultTzMin: int; nowMs: int64;
                         schedules: seq[ScheduleViewRecord] = @[];
                         send: ProactiveSendFn = nil;
+                        approvals: ApprovalStorePort = ApprovalStorePort();
                         log: Logger = newLogger("proactive.runtime")): int {.gcsafe, raises: [].} =
   ## Uma volta do relógio: para cada pessoa, resolve o fuso, vira o dia se
   ## preciso (e persiste), e avalia a janela. Devolve quantas pessoas
@@ -211,6 +214,19 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
         let firstLine = if payloadLines.len > 0: payloadLines[0].strip else: "" 
         discard announce("sched:" & spec.id & ":" & dueDay,
           "Amanhã tem: " & firstLine & ". Quer que eu te lembre de manhã?")
+      ## E23.2: aprovação parada há mais de 3h vira gatilho fixo (uma vez);
+      ## marcar como lembrada suprime o lembrete do A5(b) — um aviso só.
+      if approvals.listPending != nil and approvals.markReminded != nil:
+        let pending = approvals.listPending(userId).valueOr(@[])
+        for request in pending:
+          if request.remindedAtMs > 0:
+            continue
+          if nowMs - request.createdAtMs < ApprovalReminderMs:
+            continue
+          let text = approvalFirstLine(request) &
+            "\nAinda esperando a sua confirmação — responda sim ou não."
+          if announce("approval:" & request.id, text):
+            discard approvals.markReminded(request.id, nowMs)
       if changed:
         discard saveProactiveState(fs, paddockDir, state)
     inc result
