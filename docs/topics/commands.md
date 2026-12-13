@@ -41,6 +41,8 @@ Donkey supports slash commands with semantic routing. Commands start with `/` an
 | `/curto` | Short answers from now on | `crUi` |
 | `/longo` | Long, detailed answers from now on | `crUi` |
 | `/permissoes` | List your standing permissions; `/permissoes revogar <key>` revokes one | `crUi` |
+| `/proativo` | Your proactivity window (`sim`/`não`, `mais`/`menos`, `horario 8-17`, `assuntos livres`) | `crUi` |
+| `/avisa` | Watch items ("me avisa se…"): `/avisa <texto>` registers, `/avisa` lists, `/avisa remover <n>` removes | `crUi` |
 | `/verbose` | Set verbose level | `crSessionTask` |
 | `/reasoning` | Set reasoning output | `crSessionTask` |
 | `/exec` | Set exec policy | `crSessionTask` |
