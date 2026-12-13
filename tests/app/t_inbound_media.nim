@@ -3,6 +3,7 @@ import results
 import donkey/app/inbound_media
 import donkey/adapters/filesystem/attachment_store
 import donkey/adapters/filesystem/fs_adapter
+import donkey/domain/media/inbound_pure
 import donkey/domain/message
 import donkey/domain/providers/media_pure
 import donkey/ports/attachment_store
@@ -48,6 +49,17 @@ proc runTests*() =
       check "attachments/Memory Export.md" in msg.text
       check "fs_read" in msg.text
       check "telegram-file-id" notin msg.text
+
+    test "a known voice attachment gets the E17 note, not the generic marker":
+      var msg = InboundMessage(text: "ouve isso", mediaUrl: "tg-voice-id",
+                               mediaKind: imkVoice, mediaDurationSec: 34)
+      let res = applyInboundAttachment(
+        msg, downloadOf("voice.ogg", "audio/ogg", "ogg-bytes"),
+        TestRoot, newAttachmentStore())
+      check res.isOk
+      check msg.text.contains("[Áudio de voz recebido: attachments/voice.ogg")
+      check "34 s" in msg.text
+      check "ainda não transcrito" in msg.text
 
     test "a streamed attachment is saved without losing its inline image":
       let source = TestRoot / "download.tmp"

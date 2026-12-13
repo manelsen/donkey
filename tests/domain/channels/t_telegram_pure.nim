@@ -1,8 +1,9 @@
 ## Tests for domain/channels/telegram_pure.nim — pure Telegram update parser.
 ## No I/O or HTTP; all input is constructed directly as JsonNode.
 
-import std/[json, os, unittest]
+import std/[json, os, strutils, unittest]
 import donkey/domain/channels/telegram_pure
+import donkey/domain/media/inbound_pure
 import donkey/core/pipeops
 import donkey/core/types
 
@@ -146,6 +147,45 @@ proc runTests*() =
       check r.mediaFileId == "doc_id"
       check r.mediaFileName == "file.pdf"
       check r.mediaMimeType == "application/pdf"
+
+    test "audio, video, video note, sticker and animation are media too (E17.2)":
+      proc mediaUpd(fieldName: string; fieldValue: JsonNode): JsonNode =
+        var msg = %* {"message_id": 5, "from": {"id": 42, "first_name": "Bob"},
+                      "chat": {"id": 42, "type": "private"}}
+        msg[fieldName] = fieldValue
+        %* {"update_id": 77, "message": msg}
+      let audio = parseUpdate(mediaUpd("audio", %*{"file_id": "a1", "duration": 200,
+        "mime_type": "audio/mpeg", "file_name": "song.mp3"}))
+      check audio.hasMedia and audio.mediaKind == imkAudio
+      check audio.mediaDurationSec == 200 and audio.mediaMimeType == "audio/mpeg"
+      let video = parseUpdate(mediaUpd("video", %*{"file_id": "v1", "duration": 65,
+        "mime_type": "video/mp4"}))
+      check video.hasMedia and video.mediaKind == imkVideo and video.mediaDurationSec == 65
+      let note = parseUpdate(mediaUpd("video_note", %*{"file_id": "vn1", "duration": 12}))
+      check note.hasMedia and note.mediaKind == imkVideo
+      let sticker = parseUpdate(mediaUpd("sticker", %*{"file_id": "s1"}))
+      check sticker.hasMedia and sticker.mediaKind == imkSticker
+      let anim = parseUpdate(mediaUpd("animation", %*{"file_id": "g1", "mime_type": "image/gif"}))
+      check anim.hasMedia and anim.mediaKind == imkImage
+
+    test "location, contact and poll become a note instead of vanishing (E17.2)":
+      proc plainUpd(fieldName: string; fieldValue: JsonNode): JsonNode =
+        var msg = %* {"message_id": 6, "from": {"id": 42, "first_name": "Bob"},
+                      "chat": {"id": 42, "type": "private"}}
+        msg[fieldName] = fieldValue
+        %* {"update_id": 78, "message": msg}
+      let loc = parseUpdate(plainUpd("location", %*{"latitude": -23.5505,
+        "longitude": -46.6333, "venue": {"title": "Parque", "address": "Av. Paulista"}}))
+      check loc.kind == tukMessage
+      check "Localização" in loc.text and "Av. Paulista" in loc.text
+      let con = parseUpdate(plainUpd("contact", %*{"first_name": "Maria",
+        "last_name": "Silva", "phone_number": "+5511999990000"}))
+      check con.kind == tukMessage
+      check "Contato" in con.text and "Maria Silva" in con.text and "99999" in con.text
+      let poll = parseUpdate(plainUpd("poll", %*{"question": "Almoço amanhã?",
+        "options": [{"text": "pizza"}, {"text": "sushi"}]}))
+      check poll.kind == tukMessage
+      check "Enquete" in poll.text and "pizza" in poll.text
 
     test "voice: hasMedia is true":
       let upd = makeMediaUpdate(13, 1004, "voice")

@@ -5,6 +5,7 @@
 
 import std/[os, strutils]
 import ../core/pipeops
+import ../domain/media/inbound_pure
 import ../domain/message
 import ../domain/providers/media_pure
 import ../ports/channel
@@ -72,6 +73,16 @@ func attachmentMarker(relPath, mime: string; size: int64;
     "[Anexo: " & relPath & " (" & mime & ", " & $size &
       " bytes). Use fs_read ou text_read para ler o conteúdo.]"
 
+func unreadReasonFor(kind: InboundMediaKind): string =
+  ## Por que a nota do E17.1 diz que não foi lido — e o caminho de leitura
+  ## que existe hoje (a transcrição pré-turno é o E18).
+  case kind
+  of imkVoice, imkAudio: "ainda não transcrito; use transcribe_audio para ouvir"
+  of imkVideo: "ainda não consigo assistir ao vídeo"
+  of imkDocument: "conteúdo não lido ainda; use fs_read para ler"
+  of imkSticker: "não lida como imagem"
+  else: ""
+
 proc applyInboundAttachment*(msg: var InboundMessage;
                              download: FileDownload;
                              paddockDir: string;
@@ -120,7 +131,18 @@ proc applyInboundAttachment*(msg: var InboundMessage;
     msg.text.add("\n")
   ## Saving knows the path, not the final turn composition. The inline claim is
   ## written by the turn builder for the images it actually inlines.
-  msg.text.add(attachmentMarker(relPath, mimeType, size, image, visionSupported))
+  ## Tipo classificado pelo canal (E17.2+): a nota padrão do inbound_pure
+  ## substitui o marcador genérico — exceto imagem, que mantém o marcador
+  ## de visão (inline ou formato não suportado) de antes.
+  let marker =
+    if msg.mediaKind notin {imkUnknown, imkImage}:
+      mediaNote(InboundMedia(kind: msg.mediaKind, name: relPath,
+                             mimeType: mimeType, sizeBytes: size,
+                             durationSec: msg.mediaDurationSec),
+                unreadReasonFor(msg.mediaKind))
+    else:
+      attachmentMarker(relPath, mimeType, size, image, visionSupported)
+  msg.text.add(marker)
   msg.mediaUrl = mediaUrl
   if image and mediaUrl.len > 0:
     ## The payload needs the disk path next to the inline data URL. The original
