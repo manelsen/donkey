@@ -59,6 +59,15 @@ type
       ## O motivo pelo qual a porta mais fechada fechou (fixos têm
       ## precedência de leitura: se os fixos estão fechados, é este).
 
+func decisionCostUsd*(tokens: int; per1mUsd: float): float =
+  ## Estimativa do custo de uma avaliação do decisor (E24.3): tokens
+  ## (entrada+saída) x taxa configurada por 1M de tokens. Taxa 0 = sem
+  ## estimativa (o teto então nunca fecha pela janela — configuração do
+  ## operador, registrada como 0).
+  if tokens <= 0 or per1mUsd <= 0:
+    return 0.0
+  float(tokens) * per1mUsd / 1_000_000.0
+
 const
   DefaultFluidCap* = 3
   DefaultCostCapUsd* = 0.05

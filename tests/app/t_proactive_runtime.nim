@@ -401,6 +401,33 @@ proc runFluidTests*() =
                                 send = sendFn, fluidDecider = decider, log = rtLog)
       check loadProactiveState(fs, root / "u1").get().ignoredFluid == 1
 
+    test "the cost cap closes the fluid window before any model call":
+      let root = getTempDir() / "donkey_fluid6"
+      defer: removeDir(root)
+      let fs = setupWatch(root)
+      var st = loadProactiveState(fs, root / "u1").get()
+      st.spentTodayUsd = 0.05   ## o teto padrão (DefaultCostCapUsd)
+      st.dayKey = localDayKey(TueNoonUtcMs, 0)
+      discard saveProactiveState(fs, root / "u1", st)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      var calls = 0
+      let decider = proc(userId: UserId; watchText: string): FluidDecision
+          {.gcsafe, raises: [].} =
+        {.cast(gcsafe).}:
+          inc calls
+        FluidDecision(text: "oi", costUsd: 0.01)
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                send = sendFn, fluidDecider = decider, log = rtLog)
+      check calls == 0
+      check sent[].len == 0
+
+    test "decision cost estimate is tokens times the configured rate":
+      check decisionCostUsd(1000, 2.0) == 0.002
+      check decisionCostUsd(0, 2.0) == 0.0
+      check decisionCostUsd(500, 0.0) == 0.0
+
     test "noteUserSpoke marks the pending fluid answered":
       let root = getTempDir() / "donkey_fluid5"
       defer: removeDir(root)

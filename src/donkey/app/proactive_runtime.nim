@@ -189,6 +189,7 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
                         send: ProactiveSendFn = nil;
                         approvals: ApprovalStorePort = ApprovalStorePort();
                         fluidDecider: FluidDeciderFn = nil;
+                        costCapUsd: float = DefaultCostCapUsd;
                         log: Logger = newLogger("proactive.runtime")): int {.gcsafe, raises: [].} =
   ## Uma volta do relógio: para cada pessoa, resolve o fuso, vira o dia se
   ## preciso (e persiste), e avalia a janela. Devolve quantas pessoas
@@ -235,7 +236,7 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
       sensitiveFree: prefs.proactiveSensitiveFree)
     let window = proactiveWindow(nowMs, tzMin, proactivePrefs, state,
                                  isWhatsAppCloud = false, lastUserMsgAtMs = 0,
-                                 costCapUsd = DefaultCostCapUsd)
+                                 costCapUsd = costCapUsd)
     if window.fixedOpen or window.fluidOpen:
       recordProactiveWindowOpen()
     log.debug("proactive " & userId & ": fixed=" & $window.fixedOpen &

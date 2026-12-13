@@ -125,6 +125,7 @@ import donkey/adapters/secrets/vault
 import donkey/app/approval_runtime
 import donkey/app/proactive_runtime
 import donkey/domain/message
+import donkey/domain/proactive_pure
 import donkey/domain/agent_message
 import donkey/domain/providers/descriptors
 import donkey/ports/provider
@@ -2410,7 +2411,10 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
     let schedPort = newScheduleStoreRef(cfg.home / "state").toSchedulePort()
     let fluidDecider = buildFluidDecider(memory.toRuntimePort(),
                                          buildProviderBundle,
-                                         cfg.env.get("DONKEY_PROACTIVE_MODEL").strip)
+                                         cfg.env.get("DONKEY_PROACTIVE_MODEL").strip,
+                                         envFloatValue(cfg.env, "DONKEY_PROACTIVE_COST_PER_1M_USD", 2.0))
+    let proactiveCostCap = envFloatValue(cfg.env, "DONKEY_PROACTIVE_COST_CAP_USD",
+                                       DefaultCostCapUsd)
     let proactiveSend = proc(userId: UserId; text: string):
         Result[void, string] {.gcsafe, raises: [].} =
       try:
@@ -2428,6 +2432,7 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
                                 send = proactiveSend,
                                 approvals = currentApprovalStore(),
                                 fluidDecider = fluidDecider,
+                                costCapUsd = proactiveCostCap,
                                 log = log.child("proactive")))
   if ctx.services.browserRuntime != nil:
     let browserRuntime = ctx.services.browserRuntime

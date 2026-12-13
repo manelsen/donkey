@@ -11,6 +11,7 @@ import ../core/pipeops
 import ../core/providers/smart_routing
 import ./channel_prefs_parse
 import ./proactive_runtime
+import ../domain/proactive_pure
 import ../core/providers/credential_pool
 import ../domain/providers/descriptors
 import ../domain/a2a/a2a_client_pure
@@ -816,7 +817,8 @@ const FluidDeciderSystemPrompt* =
 
 proc buildFluidDecider*(memory: MemoryRuntimePort;
                         providerRuntimeBuilder: ProviderRuntimeBuilder;
-                        auxModel: string): FluidDeciderFn {.gcsafe.} =
+                        auxModel: string;
+                        costPer1mUsd: float = 0.0): FluidDeciderFn {.gcsafe.} =
   ## E24.2: o decisor de produção — modelo auxiliar barato (auxModel =
   ## "provider/modelo" de DONKEY_PROACTIVE_MODEL; vazio = a rota da
   ## pessoa) avaliando UM item vigiado com o contexto dela. Síncrono
@@ -860,8 +862,10 @@ proc buildFluidDecider*(memory: MemoryRuntimePort;
     if resp.isErr:
       return FluidDecision()
     let text = resp.get().text.strip
+    let cost = decisionCostUsd(resp.get().inputTokens + resp.get().outputTokens,
+                               costPer1mUsd)
     FluidDecision(text: if text.toLowerAscii == "nada": "" else: text,
-                  costUsd: 0.0)
+                  costUsd: cost)
 
 proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
                             providerRuntimeBuilder: ProviderRuntimeBuilder;
