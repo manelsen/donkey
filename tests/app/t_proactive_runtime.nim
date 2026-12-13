@@ -442,6 +442,80 @@ proc runFluidTests*() =
       check after.answeredFluid == 1 and after.lastFluidAnswered
       check not noteUserSpoke(fs, root / "u1", TueNoonUtcMs)
 
+proc runLearningTests*() =
+  suite "learning cap (E24.4)":
+    test "effective cap moves one step after three in a row":
+      var st = ProactiveState()
+      check effectiveFluidCap(3, st) == 3
+      st.answeredStreak = 3
+      check effectiveFluidCap(3, st) == 4
+      check effectiveFluidCap(4, st) == 4
+      st.answeredStreak = 2
+      check effectiveFluidCap(3, st) == 3
+      st.answeredStreak = 0
+      st.ignoredStreak = 3
+      check effectiveFluidCap(3, st) == 2
+      check effectiveFluidCap(1, st) == 1
+      st.ignoredStreak = 2
+      check effectiveFluidCap(2, st) == 2
+
+    test "three ignored fluids in a row lower today's cap below the base":
+      let root = getTempDir() / "donkey_fluid_learn"
+      defer: removeDir(root)
+      removeDir(root)
+      createDir(root / "u1" / "memory")
+      let fs = newFsAdapter()
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      var calls = 0
+      let decider = proc(userId: UserId; watchText: string): FluidDecision
+          {.gcsafe, raises: [].} =
+        {.cast(gcsafe).}:
+          inc calls
+        FluidDecision(text: "oi", costUsd: 0.0)
+      ## Três fluidas ignoradas em sequência (cada uma: pendente há >24h).
+      for i in 0 ..< 3:
+        var st = loadProactiveState(fs, root / "u1").get()
+        st.lastFluidAtMs = TueNoonUtcMs - 25 * 3600_000
+        st.lastFluidAnswered = false
+        st.dayKey = localDayKey(TueNoonUtcMs, 0)
+        discard saveProactiveState(fs, root / "u1", st)
+        discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                  defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                  send = sendFn, fluidDecider = decider,
+                                  log = rtLog)
+      let learned = loadProactiveState(fs, root / "u1").get()
+      check learned.ignoredFluid == 3
+      check learned.ignoredStreak == 3
+      ## Com 2 fluidas hoje (abaixo do teto base 3, no teto aprendido 2) o
+      ## decisor nem é chamado.
+      var st2 = learned
+      st2.fluidSentToday = 2
+      discard saveProactiveState(fs, root / "u1", st2)
+      discard addWatchItem(fs, root / "u1", "algo novo", TueNoonUtcMs)
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs + 60_000,
+                                send = sendFn, fluidDecider = decider, log = rtLog)
+      check calls == 0
+      check sent[].len == 0
+
+    test "answered fluids build the streak that raises the cap":
+      let root = getTempDir() / "donkey_fluid_learn2"
+      defer: removeDir(root)
+      removeDir(root)
+      createDir(root / "u1" / "memory")
+      let fs = newFsAdapter()
+      for i in 0 ..< 3:
+        var st = loadProactiveState(fs, root / "u1").get()
+        st.lastFluidAtMs = TueNoonUtcMs - 3600_000
+        st.lastFluidAnswered = false
+        discard saveProactiveState(fs, root / "u1", st)
+        check noteUserSpoke(fs, root / "u1", TueNoonUtcMs)
+      let st = loadProactiveState(fs, root / "u1").get()
+      check st.answeredStreak == 3
+      check st.ignoredStreak == 0
+      check effectiveFluidCap(3, st) == 4
+
 when isMainModule:
   runTests()
   runDueTests()
@@ -449,3 +523,4 @@ when isMainModule:
   runAgentDoneTests()
   runWatchTests()
   runFluidTests()
+  runLearningTests()

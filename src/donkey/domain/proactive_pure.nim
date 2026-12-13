@@ -41,6 +41,8 @@ type
     lastFluidAnswered*: bool    ## a pessoa respondeu desde a última fluida
     spentTodayUsd*:     float   ## custo proativo de hoje (P8)
     watchItems*:        seq[WatchItem]  ## itens "me avisa se…" aguardando (E24.1)
+    answeredStreak*:    int     ## fluidas respondidas em sequência (E24.4)
+    ignoredStreak*:     int     ## fluidas ignoradas em sequência (E24.4)
 
   ProactiveCloseReason* = enum
     pwrOpen
@@ -71,8 +73,19 @@ func decisionCostUsd*(tokens: int; per1mUsd: float): float =
 const
   DefaultFluidCap* = 3
   DefaultCostCapUsd* = 0.05
+
   TzUnknown* = -999999
     ## Sentinela de fuso não resolvido (nenhum offset real chega perto dele).
+
+func effectiveFluidCap*(baseCap: int; state: ProactiveState): int =
+  ## E24.4/P3: três fluidas boas seguidas sobem o teto um degrau; três
+  ## ignoradas descem. Sempre entre 1 e 4 (o teto da pessoa é o centro).
+  let base = if baseCap in 1 .. 4: baseCap else: DefaultFluidCap
+  let adjusted = base +
+    (if state.answeredStreak >= 3: 1
+     elif state.ignoredStreak >= 3: -1
+     else: 0)
+  max(1, min(4, adjusted))
 
 func defaultProactivePrefs*(): ProactivePrefs =
   ProactivePrefs(enabled: false, workStartHour: 9, workEndHour: 18,

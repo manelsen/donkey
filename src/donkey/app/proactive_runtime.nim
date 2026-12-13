@@ -46,6 +46,8 @@ proc loadProactiveState*(fs: FsRuntimePort; paddockDir: string): Result[Proactiv
       lastFluidAtMs: j{"last_fluid_ms"}.getBiggestInt(0),
       lastFluidAnswered: j{"last_answered"}.getBool(false),
       spentTodayUsd: j{"spent_usd"}.getFloat(0.0),
+      answeredStreak: j{"answered_streak"}.getInt(0),
+      ignoredStreak: j{"ignored_streak"}.getInt(0),
       watchItems: (block:
         var items: seq[WatchItem]
         for node in j{"watch_items"}:
@@ -67,6 +69,8 @@ proc saveProactiveState*(fs: FsRuntimePort; paddockDir: string;
     "answered_fluid": state.answeredFluid,
     "ignored_fluid": state.ignoredFluid,
     "fixed_sent": state.fixedSentKeys,
+    "answered_streak": state.answeredStreak,
+    "ignored_streak": state.ignoredStreak,
     "watch_items": state.watchItems.mapIt(%* {"id": it.id, "text": it.text,
                                               "created_ms": it.createdMs}),
     "fluid_today": state.fluidSentToday,
@@ -108,6 +112,8 @@ proc recordProactiveAnswered*(fs: FsRuntimePort; paddockDir: string;
   if kind == pkFluid:
     state.lastFluidAnswered = true
     inc state.answeredFluid
+    inc state.answeredStreak
+    state.ignoredStreak = 0
   recordProactiveAnswered(proactiveKindName(kind))
   saveProactiveState(fs, paddockDir, state).isOk
 
@@ -225,6 +231,8 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
        nowMs - state.lastFluidAtMs >= 86400_000:
       state.lastFluidAnswered = true
       inc state.ignoredFluid
+      inc state.ignoredStreak
+      state.answeredStreak = 0
       recordProactiveIgnored(proactiveKindName(pkFluid))
       discard saveProactiveState(fs, paddockDir, state)
     let proactivePrefs = ProactivePrefs(
@@ -232,7 +240,7 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
       workStartHour: prefs.proactiveStartHour,
       workEndHour: prefs.proactiveEndHour,
       weekdaysOnly: true,
-      fluidCap: prefs.proactiveCap,
+      fluidCap: effectiveFluidCap(prefs.proactiveCap, state),
       sensitiveFree: prefs.proactiveSensitiveFree)
     let window = proactiveWindow(nowMs, tzMin, proactivePrefs, state,
                                  isWhatsAppCloud = false, lastUserMsgAtMs = 0,
