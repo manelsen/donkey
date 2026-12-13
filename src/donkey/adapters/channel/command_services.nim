@@ -18,6 +18,8 @@ import ../../adapters/memory/channel_prefs_store
 import ../../domain/message
 import ../../ports/command_services
 import ../../ports/provider
+import ../../ports/approval
+import ../../app/approval_runtime
 import ../../app/skill_runtime
 import ../filesystem/fs_adapter
 import ../../app/credential_runtime
@@ -29,7 +31,8 @@ when defined(withPostgres) or defined(withSqlite):
   import ../../adapters/memory/magma_memory_adapter
 
 proc preferenceCommandDeps*(memory: MdFileAdapter;
-                            modelCatalogLoader: ModelCatalogLoader = nil): PreferenceCommandDeps =
+                            modelCatalogLoader: ModelCatalogLoader = nil;
+                            standing = StandingApprovalPort()): PreferenceCommandDeps =
   ## The store and the catalog the /models, /think and /budget policy needs.
   PreferenceCommandDeps(
     readPreferences: proc(userId: UserId): Result[string, string] {.gcsafe.} =
@@ -37,6 +40,7 @@ proc preferenceCommandDeps*(memory: MdFileAdapter;
     savePreferences: proc(userId: UserId;
                           entries: seq[(string, string)]): Result[void, string] {.gcsafe.} =
       memory.saveChannelPreferences(userId, entries),
+    standing: standing,
     catalogLoader: modelCatalogLoader,
     menu: currentModelMenu(),
     availability: detectProviderAvailability(),
@@ -381,14 +385,25 @@ proc newCommandServices*(memory: MdFileAdapter;
     budget: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
       guarded: preferenceCommandDeps(memory).runBudgetCommand(userId, value),
     voice: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
-      guarded: preferenceCommandDeps(memory).runMediaPrefCommand(userId, mpkVoice, value),
+      guarded: preferenceCommandDeps(memory, standing =
+        standingApprovals(currentApprovalService()))
+        .runMediaPrefCommand(userId, mpkVoice, value),
     transcript: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
-      guarded: preferenceCommandDeps(memory)
+      guarded: preferenceCommandDeps(memory, standing =
+        standingApprovals(currentApprovalService()))
         .runMediaPrefCommand(userId, mpkTranscript, value),
     short: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
-      guarded: preferenceCommandDeps(memory).runMediaPrefCommand(userId, mpkShort, value),
+      guarded: preferenceCommandDeps(memory, standing =
+        standingApprovals(currentApprovalService()))
+        .runMediaPrefCommand(userId, mpkShort, value),
     long: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
-      guarded: preferenceCommandDeps(memory).runMediaPrefCommand(userId, mpkLong, value),
+      guarded: preferenceCommandDeps(memory, standing =
+        standingApprovals(currentApprovalService()))
+        .runMediaPrefCommand(userId, mpkLong, value),
+    permissions: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
+      guarded: preferenceCommandDeps(memory, standing =
+        standingApprovals(currentApprovalService()))
+        .runPermissionsCommand(userId, value),
     channelPrefs: proc(userId: UserId): Result[ChannelPrefs, string] {.gcsafe.} =
       guarded: memory.loadChannelPrefs(userId),
     savePreference: proc(userId: UserId; key, value: string): Result[void, string] {.gcsafe.} =

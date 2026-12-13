@@ -595,6 +595,19 @@ const
     "\"text\":{\"type\":\"string\",\"description\":\"Note to append for action=note\"}" &
     "},\"required\":[\"action\"]}"
 
+# ── revoke_permission (E21.3) ────────────────────────────────────────────────
+const
+  RevokePermissionToolName* = "revoke_permission"
+  RevokePermissionToolDescription* =
+    "Revoke one of the user's standing permissions (a key like bash, fs_write " &
+    "or a2a:<agent>), when the person asks you to stop allowing something. " &
+    "This tool only revokes — nothing grants a permission through a tool; " &
+    "the person grants by answering an approval request (sim sempre / sim 1 hora)."
+  RevokePermissionToolSchema* =
+    "{\"type\":\"object\",\"properties\":{" &
+    "\"key\":{\"type\":\"string\",\"description\":\"The standing permission key to revoke (e.g. bash); list with /permissoes first\"}}," &
+    "\"required\":[\"key\"]}"
+
 # ── manage_tasks ──────────────────────────────────────────────────────────────
 const
   ManageTasksToolName* = "manage_tasks"

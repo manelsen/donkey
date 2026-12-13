@@ -9,6 +9,7 @@ import donkey/core/commands/preference_commands
 import donkey/app/channel_prefs_parse
 import donkey/app/preference_commands
 import donkey/ports/provider
+import donkey/ports/approval
 
 var gStore {.threadvar.}: Table[string, string]
 var gReadError {.threadvar.}: string
@@ -43,10 +44,12 @@ proc emptyCatalog(provider: string): Result[ModelCatalogResult, string] {.gcsafe
 proc failingCatalog(provider: string): Result[ModelCatalogResult, string] {.gcsafe.} =
   err("catalog down")
 
-proc deps(loader: ModelCatalogLoader = nil): PreferenceCommandDeps =
+proc deps(loader: ModelCatalogLoader = nil;
+            standing = StandingApprovalPort()): PreferenceCommandDeps =
   PreferenceCommandDeps(
     readPreferences: readPrefs,
     savePreferences: savePrefs,
+    standing: standing,
     catalogLoader: loader,
     menu: @[(provider: "openrouter", models: @["a/one"]),
             (provider: "anthropic", models: @["claude-x"])],
@@ -188,6 +191,42 @@ proc runMediaPrefTests*() =
       check mine.voice and mine.length == "long"
       check not theirs.voice and theirs.length == "normal"
 
+proc runPermissionsTests*() =
+  suite "/permissoes (E21.3)":
+    proc standingWith(entries: seq[tuple[key: string, expiresAtMs: int64]];
+                      revoked: ref seq[(string, string)]): StandingApprovalPort =
+      result = StandingApprovalPort(
+        has: proc(userId, key: string): bool {.gcsafe, raises: [].} = false,
+        grant: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        revoke: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} =
+          {.cast(gcsafe).}: revoked[].add (userId, key)
+          ok(),
+        list: proc(userId: string): seq[string] {.gcsafe, raises: [].} =
+          entries.mapIt(it[0]),
+        listTimed: proc(userId: string): seq[tuple[key: string, expiresAtMs: int64]] {.gcsafe, raises: [].} =
+          entries)
+
+    test "lists own permissions with deadlines; revokes by key":
+      reset()
+      let revoked = new(seq[(string, string)])
+      let until = 1800000000000'i64
+      let d = deps(standing = standingWith(@[("bash", until), ("sempre", 0'i64)], revoked))
+      let listed = d.runPermissionsCommand(user, "")
+      check listed.isOk
+      check "bash" in listed.get() and "sempre" in listed.get()
+      check "sem prazo" in listed.get()
+      let done = d.runPermissionsCommand(user, "revogar bash")
+      check done.isOk and "revogada" in done.get().toLowerAscii
+      {.cast(gcsafe).}:
+        check revoked[] == @[("u1", "bash")]
+
+    test "no standing store: honest unavailable answer":
+      reset()
+      let r = deps().runPermissionsCommand(user, "")
+      check r.isErr and "não estão disponíveis" in r.error
+
 when isMainModule:
   runTests()
   runMediaPrefTests()
+  runPermissionsTests()
+  runPermissionsTests()
