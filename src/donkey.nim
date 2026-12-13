@@ -103,6 +103,7 @@ import donkey/domain/tools/mcp_sampling_pure
 import donkey/adapters/tool/mcp_http_client
 import donkey/adapters/tool/mcp_oauth
 import donkey/adapters/tools/browser_executor
+import donkey/adapters/tools/checked_proxy
 import donkey/domain/tools/browser_pure
 import donkey/adapters/state/runtime_store
 import donkey/adapters/state/schedule_store
@@ -219,6 +220,7 @@ type DaemonToolBundle = object
   clients: seq[ToolRuntimePort]
   tools:   seq[ToolDescription]
   browserRuntime: BrowserExecutor
+  browserCheckedProxy: CheckedProxy  ## E25.2: mantido vivo enquanto o daemon roda
   mcpStdio: seq[McpClient]   ## listed asynchronously at startup (E5.0)
   mcpHttp:  seq[McpHttpClient]
   skills:   SkillClients     ## one client per skill, shared by sessions
@@ -369,6 +371,7 @@ type DaemonServices = object
   toolClients:      seq[ToolRuntimePort]
   tools:            seq[ToolDescription]
   browserRuntime:   BrowserExecutor
+  browserCheckedProxy: CheckedProxy
   mcpStdio:         seq[McpClient]
   mcpHttp:          seq[McpHttpClient]
   skills:           SkillClients
@@ -612,6 +615,20 @@ proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
       except ValueError:
         log.warn("browser: invalid DONKEY_BROWSER_TIMEOUT_MS='" &
                  rawBrowserTimeout & "'; using " & $BrowserDefaultTimeoutMs)
+    ## E25.2: a saída conferida liga com o container (C1) ou por env
+    ## explícita; em container o proxy também ouve além do loopback,
+    ## com pares limitados a loopback/ponte Docker (checked_proxy).
+    let browserImage = cfg.env.get("DONKEY_BROWSER_IMAGE").strip
+    let wantCheckedProxy = browserImage.len > 0 or
+      cfg.env.get("DONKEY_BROWSER_CHECKED_PROXY").strip == "1"
+    var checkedProxyPort = 0
+    if wantCheckedProxy:
+      let started = startCheckedProxy(bindAll = browserImage.len > 0)
+      if started.isErr:
+        log.warn("browser checked proxy disabled: " & started.error)
+      else:
+        result.browserCheckedProxy = started.get()
+        checkedProxyPort = started.get().port
     let browserRuntime =
       try:
         newBrowserExecutor(
@@ -619,7 +636,8 @@ proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
           executablePath = cfg.env.get("DONKEY_BROWSER_PATH"),
           profileBaseDir = cfg.env.get("DONKEY_BROWSER_PROFILE_DIR"),
           proxyServer = cfg.env.get("DONKEY_BROWSER_PROXY"),
-          containerImage = cfg.env.get("DONKEY_BROWSER_IMAGE").strip,
+          containerImage = browserImage,
+          checkedProxyPort = checkedProxyPort,
           containerRuntime = (if cfg.env.get("DONKEY_BROWSER_RUNTIME").strip.len > 0:
                                 cfg.env.get("DONKEY_BROWSER_RUNTIME").strip
                               else: "docker"),
@@ -708,6 +726,7 @@ proc initDaemonServices(cfg: DonkeyConfig;
   result.toolClients = toolBundle.clients
   result.tools = toolBundle.tools
   result.browserRuntime = toolBundle.browserRuntime
+  result.browserCheckedProxy = toolBundle.browserCheckedProxy
   result.mcpStdio = toolBundle.mcpStdio
   result.mcpHttp = toolBundle.mcpHttp
   result.skills = toolBundle.skills

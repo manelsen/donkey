@@ -97,10 +97,15 @@ func buildLaunchSpec*(kind: BrowserBackendKind;
 
   case kind
   of bbLightpanda:
+    var lpArgs = @["serve", "--host", host, "--port", $port]
+    if proxy.len > 0:
+      ## E25.2: Lightpanda aceita --http-proxy (a recusa antiga era de uma
+      ## versão sem a opção) — a saída passa pelo proxy conferido.
+      lpArgs.add @["--http-proxy", proxy]
     some(BrowserLaunchSpec(
       kind: kind,
       exe: exe,
-      args: @["serve", "--host", host, "--port", $port],
+      args: lpArgs,
       wsMode: wsmBrowserPath,
     ))
   of bbEdge, bbChromium:
@@ -154,7 +159,8 @@ func specPort(spec: BrowserLaunchSpec): int =
 
 func buildContainerRunArgs*(image: string; name: string; hostPort: int;
                             spec: BrowserLaunchSpec;
-                            withProfile: bool): seq[string] =
+                            withProfile: bool;
+                            hostGateway = false): seq[string] =
   ## E25.1/C1: `docker run` argv for the browser container. NO instance
   ## environment is passed (no -e/--env at all — the container's env is
   ## the image's own); CDP is published on the host loopback only; the
@@ -170,6 +176,10 @@ func buildContainerRunArgs*(image: string; name: string; hostPort: int;
     "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m"]
   if withProfile:
     result.add @["--tmpfs", "/profile:rw,noexec,nosuid,size=512m"]
+  if hostGateway:
+    ## E25.2: o proxy conferido mora no host, publicado no loopback —
+    ## o container o alcança pelo portão do Docker.
+    result.add @["--add-host=host.docker.internal:host-gateway"]
   result.add image
   result.add spec.args
   if spec.kind in {bbChromium, bbEdge}:

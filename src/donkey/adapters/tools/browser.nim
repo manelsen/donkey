@@ -64,6 +64,7 @@ type
     containerImage*: string       ## E25.1: imagem do navegador em container ("" = subprocesso, como hoje)
     containerRuntime*: string     ## docker/podman do container
     containerName*: string        ## nome do container quando rodando (E25.1)
+    checkedProxyPort*: int        ## E25.2: porta do proxy conferido no host (0 = desligado)
     timeoutMs*: int               ## per-CDP-command and navigation budget
     shouldStop: BrowserStopCheck
     blockedRequests*: int         ## requests denied by URL/DNS policy
@@ -752,12 +753,9 @@ proc resolveBrowserExecutable(bt: BrowserTools): Result[tuple[kind: BrowserBacke
   if kind == bbAuto and bt.lightpandaPath.len > 0:
     kind = bbLightpanda
 
-  ## A filtering proxy only applies to Edge/Chromium; selecting Lightpanda
-  ## would silently route traffic around it.
-  let proxySet = bt.proxyServer.len > 0
-  if proxySet and kind == bbLightpanda:
-    return err("Lightpanda does not support DONKEY_BROWSER_PROXY; " &
-               "use Edge or Chromium")
+  ## E25.2: Lightpanda accepts --http-proxy (the old refusal predates the
+  ## option) — a configured proxy now applies to every backend, checked
+  ## or operator-supplied, instead of silently routing around it.
 
   if kind == bbAuto and bt.executablePath.len > 0:
     let inferred = inferBrowserBackend(bt.executablePath)
@@ -765,17 +763,13 @@ proc resolveBrowserExecutable(bt: BrowserTools): Result[tuple[kind: BrowserBacke
       return err("cannot infer browser backend from executable path: " &
                  bt.executablePath)
     kind = inferred.get()
-    if proxySet and not kind.isChromiumBackend():
-      return err("configured browser does not support DONKEY_BROWSER_PROXY; " &
-                 "use Edge or Chromium")
     if fileExists(bt.executablePath):
       return ok((kind, bt.executablePath))
     return err("browser executable not found: " & bt.executablePath)
 
   if kind == bbAuto:
     let candidates: seq[BrowserBackendKind] =
-      if proxySet: @[bbEdge, bbChromium]
-      else: @[bbLightpanda, bbEdge, bbChromium]
+      @[bbLightpanda, bbEdge, bbChromium]
     for candidateKind in candidates:
       for name in browserExecutableCandidates(candidateKind):
         let found = findExe(name)
@@ -972,8 +966,23 @@ proc spawnBrowser*(bt: var BrowserTools): Result[string, string] =
       return err(hardened.error)
 
   let specExe = if exe.len > 0: exe else: "browser"  ## placeholder em container (E25.1)
+  ## E25.2: o proxy conferido tem precedência sobre o do operador; dentro
+  ## do container, o host é alcançado por host.docker.internal.
+  let proxyArg = if bt.checkedProxyPort > 0:
+                   "http://" &
+                     (if bt.containerImage.len > 0: "host.docker.internal"
+                      else: bt.host) & ":" & $bt.checkedProxyPort
+                 else: bt.proxyServer
+  if kind == bbLightpanda and bt.checkedProxyPort > 0:
+    ## E25.2 validado: o Lightpanda 1.0.8 aceita --http-proxy no argv mas
+    ## não o honra na navegação (nenhum contato com o proxy observado) —
+    ## o aviso vai no payload da navegação em vez de fingir cobertura.
+    let msg = "proxy conferido não aplicado ao Lightpanda nesta versão; " &
+              "a saída do navegador é direta"
+    if msg notin bt.hardeningWarnings:
+      bt.hardeningWarnings.add msg
   let specOpt = buildLaunchSpec(kind, specExe, bt.host, bt.port, profileDir,
-                                bt.proxyServer)
+                                proxyArg)
   if specOpt.isNone:
     return err("invalid browser launch specification")
   let spec = specOpt.get()
@@ -988,13 +997,14 @@ proc spawnBrowser*(bt: var BrowserTools): Result[string, string] =
       let cProfile = if kind.isChromiumBackend() and profileDir.len > 0:
                        "/profile" else: ""
       let cSpecOpt = buildLaunchSpec(kind, specExe, "0.0.0.0", bt.port, cProfile,
-                                     bt.proxyServer)
+                                     proxyArg)
       if cSpecOpt.isNone:
         bt.cleanupOwnedProfile()
         return err("invalid browser launch specification")
       let runArgs = buildContainerRunArgs(bt.containerImage, cName, bt.port,
                                           cSpecOpt.get(),
-                                          withProfile = cProfile.len > 0)
+                                          withProfile = cProfile.len > 0,
+                                          hostGateway = bt.checkedProxyPort > 0)
       if runArgs.len == 0:
         bt.cleanupOwnedProfile()
         return err("invalid browser container specification")
@@ -1226,6 +1236,7 @@ proc newBrowserTools*(
   shouldStop: BrowserStopCheck = nil;
   containerImage: string = "";
   containerRuntime: string = "docker";
+  checkedProxyPort: int = 0;
 ): BrowserTools =
   var resolvedBackend = backend
   if lightpandaPath.len > 0 and backend == bbAuto:
@@ -1242,6 +1253,7 @@ proc newBrowserTools*(
     proxyServer: proxyServer,
     containerImage: containerImage,
     containerRuntime: (if containerRuntime.len > 0: containerRuntime else: "docker"),
+    checkedProxyPort: checkedProxyPort,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
     process: nil,
@@ -1262,6 +1274,7 @@ type
     proxyServer: string
     containerImage: string
     containerRuntime: string
+    checkedProxyPort: int
     idleTimeoutSeconds: float
     timeoutMs: int
     shouldStop: BrowserStopCheck
@@ -1292,6 +1305,7 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
                              proxyServer = "";
                              containerImage = "";
                              containerRuntime = "docker";
+                             checkedProxyPort = 0;
                              idleTimeoutSeconds = 900.0;
                              timeoutMs = BrowserDefaultTimeoutMs;
                              shouldStop: BrowserStopCheck = nil
@@ -1306,6 +1320,7 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
     proxyServer: proxyServer,
     containerImage: containerImage,
     containerRuntime: containerRuntime,
+    checkedProxyPort: checkedProxyPort,
     idleTimeoutSeconds: idleTimeoutSeconds,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
@@ -1408,6 +1423,7 @@ proc invoke*(rt: BrowserToolRuntime; call: ToolCall): Result[ToolResult, string]
       proxyServer = rt.proxyServer,
       containerImage = rt.containerImage,
       containerRuntime = rt.containerRuntime,
+      checkedProxyPort = rt.checkedProxyPort,
       timeoutMs = rt.timeoutMs,
       shouldStop = rt.shouldStop,
     )

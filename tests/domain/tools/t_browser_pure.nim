@@ -223,11 +223,23 @@ proc runContainerTests*() =
       check args[^6] == "img/browser:1"
       check args[^5 .. ^1] == @["serve", "--host", "0.0.0.0", "--port", "9222"]
 
+    test "lightpanda launch carries --http-proxy when a proxy is set (E25.2)":
+      let spec = buildLaunchSpec(bbLightpanda, "/usr/bin/lightpanda",
+                                 "0.0.0.0", 9222, "",
+                                 "http://127.0.0.1:3128").get()
+      check "--http-proxy" in spec.args
+      check "http://127.0.0.1:3128" in spec.args
+      let bare = buildLaunchSpec(bbLightpanda, "/usr/bin/lightpanda",
+                                 "127.0.0.1", 9222, "").get()
+      check "--http-proxy" notin bare.args
+
     test "chromium in a container gets a tmpfs profile and debug address":
       let spec = buildLaunchSpec(bbChromium, "/usr/bin/chromium",
                                  "0.0.0.0", 9222, "/profile").get()
       let args = buildContainerRunArgs("img/browser:1", "donkey-browser-1",
-                                       9334, spec, withProfile = true)
+                                       9334, spec, withProfile = true,
+                                       hostGateway = true)
+      check "--add-host=host.docker.internal:host-gateway" in args
       check args.anyIt(it.startsWith("--tmpfs") and "/profile" in it or
                        it.contains("/profile"))
       check args.anyIt(it == "--remote-debugging-address=0.0.0.0")
