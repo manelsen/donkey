@@ -171,6 +171,12 @@ proc runDueTests*() =
       check sent[].len == 2   ## a tarefa de amanhã e o lembrete das 9h de amanhã
       check "fornecedor" in sent[][1][1]
 
+proc writeBoard(root: string; board: TaskBoard): FsRuntimePort =
+  removeDir(root)
+  createDir(root / "u1" / "memory")
+  result = newFsAdapter()
+  discard result.writeFile(root / "u1" / "tasks.json", boardJson(board))
+
 proc fakeApprovals(requests: ref seq[ApprovalRequest];
                       marked: ref seq[string]): ApprovalStorePort =
   result = ApprovalStorePort()
@@ -240,7 +246,47 @@ proc runApprovalForgotTests*() =
           if "rm -rf" in m[1]: hasBash = true
         check not hasBash
 
+proc runAgentDoneTests*() =
+  suite "fixed triggers — finished agent task (E23.3)":
+    test "an agent task finished today is announced once":
+      let root = getTempDir() / "donkey_proactive_agent"
+      defer: removeDir(root)
+      var board = newBoard()
+      board = board.addTask("pesquisa de fornecedores", TueNoonUtcMs - 7200_000).get()[0]
+      board = board.assignTask("t1", "@pesquisador", TueNoonUtcMs - 7100_000).get()
+      board = board.moveTask("t1", tsDone, TueNoonUtcMs - 3600_000).get()
+      let fs = writeBoard(root, board)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                send = sendFn, log = rtLog)
+      check sent[].len == 1
+      check "pesquisa de fornecedores" in sent[][0][1]
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs + 60_000,
+                                send = sendFn, log = rtLog)
+      check sent[].len == 1
+
+    test "the person's own finished task and an old one are not announced":
+      let root = getTempDir() / "donkey_proactive_agent2"
+      defer: removeDir(root)
+      var board = newBoard()
+      board = board.addTask("minha tarefa", TueNoonUtcMs - 7200_000).get()[0]
+      board = board.moveTask("t1", tsDone, TueNoonUtcMs - 3600_000).get()
+      board = board.addTask("antiga do agente", TueNoonUtcMs - 4 * 86400_000).get()[0]
+      board = board.assignTask("t2", "@pesquisador", TueNoonUtcMs - 4 * 86400_000).get()
+      board = board.moveTask("t2", tsDone, TueNoonUtcMs - 3 * 86400_000).get()
+      let fs = writeBoard(root, board)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                send = sendFn, log = rtLog)
+      check sent[].len == 0
+
 when isMainModule:
   runTests()
   runDueTests()
   runApprovalForgotTests()
+  runAgentDoneTests()

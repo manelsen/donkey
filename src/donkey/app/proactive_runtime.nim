@@ -227,6 +227,23 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
             "\nAinda esperando a sua confirmação — responda sim ou não."
           if announce("approval:" & request.id, text):
             discard approvals.markReminded(request.id, nowMs)
+      ## E23.3: tarefa de agente terminada hoje é avisada uma vez (a pessoa
+      ## não estava na conversa do agente; o resultado está no quadro).
+      for task in board.tasks:
+        if task.state != tsDone or task.doneMs == 0:
+          continue
+        if not task.assignee.startsWith("@"):
+          continue
+        if task.doneMs > nowMs or nowMs - task.doneMs > 86400_000:
+          continue
+        var text = "A tarefa \"" & task.title & "\" terminou"
+        if task.notes.len > 0:
+          let noteLines = task.notes[^1].text.splitLines
+          let note = if noteLines.len > 0: noteLines[0].strip else: ""
+          if note.len > 0:
+            text.add ": " & (if note.len > 160: note[0 ..< 160] & "…" else: note)
+        text.add ". O resultado está no quadro de tarefas."
+        discard announce("agenttask:" & task.id & ":" & $task.doneMs, text)
       if changed:
         discard saveProactiveState(fs, paddockDir, state)
     inc result
