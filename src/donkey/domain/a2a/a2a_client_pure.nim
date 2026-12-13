@@ -56,6 +56,8 @@ proc parseA2aAgents*(section: JsonNode): Result[seq[A2aAgent], string] =
     if tokenEnv.len == 0:
       return err("[[a2a.agents]] " & name & ": token_env names the variable with its token")
     let timeoutNode = entry{"timeout_sec"}
+    if not timeoutNode.isNil and timeoutNode.kind != JInt:
+      return err("[[a2a.agents]] " & name & ": timeout_sec must be an integer number of seconds")
     let declaredTimeout = if timeoutNode.isNil: 0 else: timeoutNode.getInt
     if declaredTimeout < 0 or declaredTimeout > MaxA2aTimeoutSec:
       return err("[[a2a.agents]] " & name & ": timeout_sec must be between 1 and " &

@@ -41,6 +41,11 @@ proc runTests*() =
         "token_env": "T", "timeout_sec": 601}]}).isErr
       check parseA2aAgents(%*{"agents": [{"name": "x", "url": "https://p.example/a2a",
         "token_env": "T", "timeout_sec": -1}]}).isErr
+      ## Não-inteiro é erro de carga, nunca exceção (review do PR #315):
+      check parseA2aAgents(%*{"agents": [{"name": "x", "url": "https://p.example/a2a",
+        "token_env": "T", "timeout_sec": "300"}]}).isErr
+      check parseA2aAgents(%*{"agents": [{"name": "x", "url": "https://p.example/a2a",
+        "token_env": "T", "timeout_sec": 300.5}]}).isErr
 
     test "what is refused: plain http away from loopback, no token, a bad or repeated name":
       check parseA2aAgents(%*{"agents": [{"name": "x", "url": "http://p.example/a2a", "token_env": "T"}]}).isErr
