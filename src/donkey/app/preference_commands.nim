@@ -4,12 +4,14 @@
 ## policy runs without the Markdown store and a failed read is an error, never
 ## the defaults.
 
-import std/[options, sequtils, times]
+import std/[options, sequtils, strutils, times]
 import ../core/pipeops
 import ../core/types
 import ../core/providers/smart_routing
 import ../core/commands/preference_commands
 import ../ports/provider
+import ../ports/approval
+import std/times
 import ./channel_prefs_parse
 
 export preference_commands
@@ -21,6 +23,7 @@ type
     savePreferences*: proc(userId: UserId;
                            entries: seq[(string, string)]): Result[void, string] {.gcsafe.}
       ## Sets every `key = value` in one write, or none.
+    standing*:       StandingApprovalPort ## permissões permanentes (E21.3); vazio = indisponível
     catalogLoader*: ModelCatalogLoader  ## nil: only the static menu is known
     menu*: ModelMenu
     availability*: ProviderAvailability ## for the smart-routing preview
@@ -100,6 +103,39 @@ proc runThinkCommand*(deps: PreferenceCommandDeps; userId: UserId;
     return ok(thinkHelpText(prefs.thinking))
   ? deps.savePreferences(userId, @[("thinking", request.value)])
   ok(thinkSavedText(request.value))
+
+proc runPermissionsCommand*(deps: PreferenceCommandDeps; userId: UserId;
+                              value: string): Result[string, string] =
+  ## /permissoes (E21.3, A9): lista as permissões permanentes da pessoa com
+  ## seus vencimentos; `revogar <chave>` derruba uma. Nunca concede nada.
+  if not deps.standing.hasStanding:
+    return err("permissões permanentes não estão disponíveis")
+  let words = value.strip.splitWhitespace
+  if words.len > 0 and words[0].toLowerAscii in ["revogar", "revoke"]:
+    if words.len < 2:
+      return err("Diga qual: `/permissoes revogar <chave>`.")
+    let key = words[1]
+    let revoked = deps.standing.revoke($userId, key)
+    if revoked.isErr:
+      return err("Não encontrei a permissão `" & key & "`.")
+    return ok("Permissão `" & key & "` revogada.")
+  let entries =
+    if deps.standing.listTimed != nil:
+      deps.standing.listTimed($userId)
+    else:
+      deps.standing.list($userId).mapIt((it, 0'i64))
+  if entries.len == 0:
+    return ok("Você não tem permissões permanentes.\n\nPara conceder, responda `sim sempre` ou `sim 1 hora` a um pedido de aprovação.")
+  var listing = "Suas permissões permanentes:\n"
+  for (key, expiresAtMs) in entries:
+    listing.add "\n- `" & key & "`"
+    if expiresAtMs > 0:
+      listing.add " — até " & times.fromUnix(expiresAtMs div 1000)
+        .utc.format("dd/MM/yyyy HH:mm")
+    else:
+      listing.add " — sem prazo"
+  listing.add "\n\nPara revogar: `/permissoes revogar <chave>`."
+  ok(listing)
 
 proc runMediaPrefCommand*(deps: PreferenceCommandDeps; userId: UserId;
                             kind: MediaPrefKind; value: string): Result[string, string] =

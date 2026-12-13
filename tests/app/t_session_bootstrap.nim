@@ -371,6 +371,11 @@ model = "gemini-2.5-flash"
       setCredentialForTest("BRAVE_API_KEY", "test-brave-key")
       check nativeSessionTools().anyIt(it.name == WebSearchToolName)
 
+    test "no tool grants a permission; revoke_permission is the only one (E21.3 sweep)":
+      let names = nativeSessionTools().mapIt(it.name.toLowerAscii)
+      let permissionTools = names.filterIt(it.contains("permission"))
+      check permissionTools == @["revoke_permission"]
+
     test "delegate_to_agent is there only when [[a2a.agents]] lists some (E13.4)":
       defer: useA2aAgents(@[])
       useA2aAgents(@[])

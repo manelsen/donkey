@@ -62,6 +62,39 @@ proc runTests*() =
       check not fileExists("/tmp/donkey_approval_should_not_exist")
       check outbox.len == 1
 
+    test "revoke_permission revokes the person's standing and nothing more (E21.3)":
+      var revoked: seq[(string, string)]
+      let standing = StandingApprovalPort(
+        has: proc(userId, key: string): bool {.gcsafe, raises: [].} = true,
+        grant: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} =
+          err("a ferramenta do modelo nunca concede"),
+        revoke: proc(userId, key: string): Result[void, string] {.gcsafe, raises: [].} =
+          {.cast(gcsafe).}: revoked.add (userId, key)
+          ok(),
+        list: proc(userId: string): seq[string] {.gcsafe, raises: [].} = @[])
+      configureApprovalService(ApprovalStorePort(), @["bash"], 300.0, standing)
+      defer: resetApprovalService()
+      let outbox = newAsyncQueue[OutboundMessage](4)
+      var ctx = NativeCtx(
+        uid: UserId("u1"),
+        channel: ckTelegram,
+        outbox: outbox,
+        approval: currentApprovalService(),
+        log: nativeApprovalLog,
+        fs: newFsAdapter(),
+        paddockDir: "/tmp",
+      )
+      let call = ToolCallRequest(
+        id: "t1",
+        name: "revoke_permission",
+        inputJson: "{\"key\":\"bash\"}",
+      )
+      let res = waitFor executeNativeTool(call, ctx, SessionState(), @[])
+      check res.handled
+      check "revogada" in res.text.toLowerAscii
+      {.cast(gcsafe).}:
+        check revoked == @[("u1", "bash")]
+
     test "oversized approval action is blocked instead of truncated":
       var created = 0
       let dummyStore = ApprovalStorePort(

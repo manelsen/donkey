@@ -1113,6 +1113,20 @@ proc executeSessionNativeTool(tc: ToolCallRequest;
                                  int64(epochTime() * 1000)).valueOr:
       return handledError("Error: " & error)
     return handledText(shown)
+  of RevokePermissionToolName:
+    ## E21.3/A9: a agente pode revogar a pedido da pessoa — nunca conceder.
+    ## Não há ferramenta de concessão em lugar nenhum do catálogo (teste
+    ## varre os nomes em t_session_bootstrap).
+    let key = j{"key"}.getStr.strip
+    if key.len == 0:
+      return handledError("Diga qual permissão revogar (veja com /permissoes).")
+    let standing = standingApprovals(ctx.approval)
+    if not standing.hasStanding:
+      return handledError("permissões permanentes não estão disponíveis")
+    let revoked = standing.revoke($ctx.uid, key)
+    if revoked.isErr:
+      return handledError(revoked.error)
+    return handledText("Permissão `" & key & "` revogada.")
   of ManageTasksToolName:
     let tasksCtx = parseManageTasksContext(j).valueOr:
       return handledError(error)

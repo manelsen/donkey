@@ -73,6 +73,7 @@ const
     "manage_agents",
     "manage_schedules",
     "manage_tasks",
+    "revoke_permission",
     "skill_manage",
     "skill_view",
     "insights",
