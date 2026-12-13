@@ -2,7 +2,7 @@
 ## accounts become session turns through the shared inbound gate; the nick
 ## is remembered for sends without a target; `/continue` is answered locally.
 
-import std/[os, unittest]
+import std/[os, strutils, unittest]
 import donkey/adapters/channel/irc
 import donkey/adapters/channel/irc_runtime
 import donkey/app/session_manager
@@ -11,6 +11,10 @@ import donkey/core/pipeops
 import donkey/core/types
 import donkey/core/security/dm_policy
 import donkey/domain/message
+import donkey/app/approval_runtime
+import donkey/adapters/state/approval_store
+import donkey/core/security/approval
+import donkey/ports/approval
 
 let rtLog = newLogger("test.irc_runtime", lvlError)
 
@@ -91,5 +95,27 @@ proc runTests*() =
       discard drainIrcEvents(a, sm, fallbackFor(s), replyFor(s), rtLog)
       check s.turns.len == 0 and s.replies.len == 1 and s.replies[0].replyTo == "Belle"
 
+proc runApprovalTests*() =
+  suite "irc runtime — approval by text (E20.2)":
+    test "a bare sim from the owner decides; no turn starts":
+      while tryRecvIrc()[0]: discard
+      var a = newAdapter()
+      var sm: SessionManager
+      sm.init()
+      let s = Sink()
+      pushIrc(pm("oi"))
+      check drainIrcEvents(a, sm, fallbackFor(s), replyFor(s), rtLog) == 1
+      let owner = s.turns[0].userId
+      let store = newApprovalStore(getTempDir() / "donkey_irc_rt_approval" / "approvals.json")
+      configureApprovalService(store.toApprovalPort(), @["bash"])
+      defer: resetApprovalService()
+      let req = store.create($owner, "irc", "bash", "ls", 60_000, epochMs()).get()
+      pushIrc(pm("sim"))
+      check drainIrcEvents(a, sm, fallbackFor(s), replyFor(s), rtLog) == 1
+      check s.turns.len == 1                       ## nenhum turno novo
+      check s.replies.len == 1 and "Aprovado" in s.replies[0].text
+      check store.status(req.id).get() == apsApproved
+
 when isMainModule:
   runTests()
+  runApprovalTests()

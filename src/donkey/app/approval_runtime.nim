@@ -13,6 +13,7 @@ import ../core/pipeops
 import ../core/security/approval
 import ../core/types
 import ../domain/message
+import ../domain/approval_reply_pure
 import ../domain/text_format
 import ../ports/approval
 
@@ -124,8 +125,10 @@ proc listPendingText*(userId = ""): string {.gcsafe.} =
   if pending.get().len == 0:
     return "Nenhuma aprovação pendente."
   result = "🗳️ *Aprovações pendentes*\n"
+  var n = 0
   for request in pending.get():
-    result.add("\n`" & codeSpanText(request.id) & "` — `" &
+    inc n
+    result.add("\n" & $n & ". `" & codeSpanText(request.id) & "` — `" &
                codeSpanText(request.toolName) & "` — " &
                escapeMarkdownInline(request.summary))
   result.add("\n\nUse `/approve <id>` ou `/deny <id>`.")
@@ -274,6 +277,42 @@ proc tryHandleApprovalInput*(userId: UserId; text: string): Option[string] {.gcs
     if res.isErr:
       return some("Erro: " & res.error)
     return some(if approved: "✅ Aprovado." else: "❌ Negado.")
+  ## Um "sim"/"não" solto (E20.2, A1/A2): decide o único pendente; com
+  ## vários e sem número, lista numerada; com número, decide o nº N. Sem
+  ## pendente, nada é interceptado — a mensagem segue para a agente.
+  let reply = parseApprovalReply(value)
+  if reply.kind != arkNone:
+    let pending = service.store.listPending($userId)
+    if pending.isErr:
+      return some("Erro ao ler aprovações: " & pending.error)
+    let mine = pending.get()
+    if mine.len == 0:
+      return none(string)
+    var target: ApprovalRequest
+    if reply.number == 0:
+      if mine.len > 1:
+        return some(listPendingText($userId))
+      target = mine[0]
+    else:
+      if reply.number > mine.len:
+        return some("Não há aprovação nº " & $reply.number & " pendente.")
+      target = mine[reply.number - 1]
+    let approved = reply.kind == arkYes
+    let decided = service.store.decide(target.id, $userId, approved, admin = false)
+    if decided.isErr:
+      return some("Erro: " & decided.error)
+    if not approved:
+      return some("❌ Negado.")
+    if reply.always or reply.hours > 0:
+      ## A-I5 (antecipado): a escrita do GitHub em política `ask` nunca vira
+      ## permissão — a regra completa de chaves é o E21.2.
+      if target.toolName == "github":
+        return some("✅ Aprovado desta vez.")
+      if service.standing.hasStanding:
+        discard service.standing.grant($userId, target.toolName)
+        return some("✅ Aprovado, e não pergunto mais neste caso.")
+      return some("✅ Aprovado desta vez; aprovações permanentes não estão disponíveis.")
+    return some("✅ Aprovado.")
   let always = parseAlwaysCallback(value)
   if always.isSome:
     let id = always.get
