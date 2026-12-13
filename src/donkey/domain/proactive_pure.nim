@@ -25,6 +25,7 @@ type
   ProactiveState* = object
     dayKey*:            string  ## dia local corrente do contador ("2027-01-05")
     sentFixed*:         int     ## fixas mandadas (acumulado, para o /insights)
+    fixedSentKeys*:     seq[string]  ## chaves dos gatilhos fixos já anunciados (uma vez)
     sentFluid*:         int     ## fluidas mandadas (acumulado)
     answeredFluid*:     int     ## fluidas respondidas (acumulado)
     ignoredFluid*:      int     ## fluidas sem resposta até a próxima (acumulado)

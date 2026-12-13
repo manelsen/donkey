@@ -16,6 +16,10 @@ import ../ports/fs
 import ../ports/memory
 import ./channel_prefs_parse
 import ./metrics
+import ./task_board
+import ../domain/automation/schedule_pure
+import ../domain/automation/schedule_view
+import ../domain/tasks/task_board_pure
 
 const ProactiveStateFile* = "memory/proactive-state.json"
 
@@ -27,6 +31,11 @@ proc loadProactiveState*(fs: FsRuntimePort; paddockDir: string): Result[Proactiv
     let j = parseJson(text)
     ok(ProactiveState(
       dayKey: j{"day_key"}.getStr(""),
+      fixedSentKeys: (block:
+        var keys: seq[string]
+        for k in j{"fixed_sent"}:
+          keys.add k.getStr("")
+        keys),
       sentFixed: j{"sent_fixed"}.getInt(0),
       sentFluid: j{"sent_fluid"}.getInt(0),
       answeredFluid: j{"answered_fluid"}.getInt(0),
@@ -48,6 +57,7 @@ proc saveProactiveState*(fs: FsRuntimePort; paddockDir: string;
     "sent_fluid": state.sentFluid,
     "answered_fluid": state.answeredFluid,
     "ignored_fluid": state.ignoredFluid,
+    "fixed_sent": state.fixedSentKeys,
     "fluid_today": state.fluidSentToday,
     "last_fluid_ms": state.lastFluidAtMs,
     "last_answered": state.lastFluidAnswered,
@@ -108,10 +118,16 @@ proc tzNameOf(userMd: string): string =
         return line[colon + 1 .. ^1].strip
   ""
 
+type ProactiveSendFn* = proc(userId: UserId; text: string):
+    Result[void, string] {.gcsafe, raises: [].}
+  ## Entrega uma proativa à pessoa (o canal é resolvido por quem chama).
+
 proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
                         paddocksDir: string; instanceEnabled: bool;
                         defaultTzMin: int; nowMs: int64;
-                        log: Logger): int {.gcsafe, raises: [].} =
+                        schedules: seq[ScheduleViewRecord] = @[];
+                        send: ProactiveSendFn = nil;
+                        log: Logger = newLogger("proactive.runtime")): int {.gcsafe, raises: [].} =
   ## Uma volta do relógio: para cada pessoa, resolve o fuso, vira o dia se
   ## preciso (e persiste), e avalia a janela. Devolve quantas pessoas
   ## foram avaliadas. Instância desligada: ninguém, nada tocado.
@@ -154,4 +170,47 @@ proc evaluateProactive*(fs: FsRuntimePort; memory: MemoryRuntimePort;
       recordProactiveWindowOpen()
     log.debug("proactive " & userId & ": fixed=" & $window.fixedOpen &
               " fluid=" & $window.fluidOpen & " reason=" & $window.reason)
+    ## E23.1: gatilhos fixos de prazo/lembrete vencendo hoje ou amanhã —
+    ## uma vez por chave, só com a janela de fixos aberta.
+    if window.fixedOpen and send != nil:
+      let tomorrowKey = localDayKey(nowMs + 86400_000, tzMin)
+      var changed = false
+      proc announce(key, text: string): bool =
+        if key in state.fixedSentKeys:
+          return false
+        if send(UserId(userId), text).isErr:
+          return false
+        state.fixedSentKeys.add key
+        inc state.sentFixed
+        recordProactiveSent(proactiveKindName(pkFixed))
+        changed = true
+        true
+      let board = try:
+        loadBoard(fs, paddockDir).valueOr(newBoard())
+      except CatchableError:  ## effect boundary: callee raises are unannotated
+        newBoard()
+      for task in board.tasks:
+        if task.state == tsDone or task.dueMs == 0:
+          continue
+        let dueDay = localDayKey(task.dueMs, tzMin)
+        if dueDay != todayKey and dueDay != tomorrowKey:
+          continue
+        discard announce("task:" & task.id & ":" & dueDay,
+          "Amanhã vence: \"" & task.title & "\". Quer que eu te lembre de manhã?")
+      for record in schedules:
+        let spec = record.spec
+        if spec.userId != userId or not spec.enabled:
+          continue
+        let next = nextRunAfterMs(spec, nowMs)
+        if next.isNone:
+          continue
+        let dueDay = localDayKey(next.get(), tzMin)
+        if dueDay != todayKey and dueDay != tomorrowKey:
+          continue
+        let payloadLines = spec.payload.splitLines
+        let firstLine = if payloadLines.len > 0: payloadLines[0].strip else: "" 
+        discard announce("sched:" & spec.id & ":" & dueDay,
+          "Amanhã tem: " & firstLine & ". Quer que eu te lembre de manhã?")
+      if changed:
+        discard saveProactiveState(fs, paddockDir, state)
     inc result

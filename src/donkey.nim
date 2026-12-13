@@ -2404,10 +2404,25 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
                                ctx.runtime.globalOutbox, epochMs()))
   ## E22.2: o relógio da proatividade avalia a janela de cada pessoa a
   ## cada volta (os disparos são dos E23/E24; aqui só o estado anda).
-  hbReg.registerTask("proactive", proc() {.gcsafe.} =
-    discard evaluateProactive(newFsAdapter(), memory.toRuntimePort(), cfg.paddocks,
-                              cfg.proactiveEnabled, cfg.proactiveUtcOffsetMin,
-                              epochMs(), log.child("proactive")))
+  block:
+    ## E23.1: o relógio recebe os agendamentos da instância (para os
+    ## lembretes de amanhã) e entrega pelo outbox global.
+    let schedPort = newScheduleStoreRef(cfg.home / "state").toSchedulePort()
+    let proactiveSend = proc(userId: UserId; text: string):
+        Result[void, string] {.gcsafe, raises: [].} =
+      try:
+        let ch = ctx.runtime.sm.latestChannel(userId).get(ckCli)
+        ctx.runtime.globalOutbox.putNoWait(OutboundMessage(
+          userId: userId, channel: ch, text: text))
+        ok()
+      except CatchableError as e:
+        err(e.msg)
+    hbReg.registerTask("proactive", proc() {.gcsafe.} =
+      let schedules = schedPort.all().valueOr(@[])
+      discard evaluateProactive(newFsAdapter(), memory.toRuntimePort(), cfg.paddocks,
+                                cfg.proactiveEnabled, cfg.proactiveUtcOffsetMin,
+                                epochMs(), schedules = schedules,
+                                send = proactiveSend, log = log.child("proactive")))
   if ctx.services.browserRuntime != nil:
     let browserRuntime = ctx.services.browserRuntime
     ## Independent of DONKEY_HEARTBEAT_CRON: idle browsers must be reaped

@@ -9,6 +9,10 @@ import donkey/core/pipeops
 import donkey/core/types
 import donkey/domain/message
 import donkey/domain/proactive_pure
+import donkey/domain/automation/schedule_view
+import donkey/domain/automation/schedule_pure
+import donkey/domain/tasks/task_board_pure
+import donkey/app/task_board
 import donkey/ports/memory
 
 let rtLog = newLogger("test.proactive_runtime", lvlError)
@@ -18,6 +22,14 @@ proc fakeMemory(prefsMd: string): MemoryRuntimePort =
   MemoryRuntimePort(
     loadContext: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
       UserContext(userId: userId, preferencesMd: prefsMd))
+
+proc captureSend(): (ref seq[(string, string)], ProactiveSendFn) =
+    let sent = new(seq[(string, string)])
+    result = (sent, proc(userId: UserId; text: string): Result[void, string]
+                     {.gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        sent[].add ($userId, text)
+      ok())
 
 proc runTests*() =
   suite "proactive runtime state":
@@ -99,5 +111,64 @@ proc runTests*() =
                               log = rtLog) == 0
       check loadProactiveState(fs, dir).get().fluidSentToday == 3
 
+proc runDueTests*() =
+  suite "fixed triggers — due tomorrow (E23.1)":
+    proc setupBoard(root: string): FsRuntimePort =
+      removeDir(root)
+      createDir(root / "u1" / "memory")
+      result = newFsAdapter()
+      var board = newBoard()
+      let tomorrow = TueNoonUtcMs + 86400_000
+      board = board.addTask("entregar relatório", TueNoonUtcMs, tomorrow).get()[0]
+      board = board.addTask("longe", TueNoonUtcMs, TueNoonUtcMs + 5 * 86400_000).get()[0]
+      discard result.writeFile(root / "u1" / "tasks.json", boardJson(board))
+
+    test "a task due tomorrow is announced once, inside the window":
+      let root = getTempDir() / "donkey_proactive_due"
+      defer: removeDir(root)
+      let fs = setupBoard(root)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      check evaluateProactive(fs, mem, root, instanceEnabled = true,
+                              defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                              send = sendFn, log = rtLog) == 1
+      check sent[].len == 1
+      check "entregar relatório" in sent[][0][1]
+      check loadProactiveState(fs, root / "u1").get().sentFixed == 1
+      # Segunda volta no mesmo dia: não repete.
+      check evaluateProactive(fs, mem, root, instanceEnabled = true,
+                              defaultTzMin = 0, nowMs = TueNoonUtcMs + 3600_000,
+                              send = sendFn, log = rtLog) == 1
+      check sent[].len == 1
+
+    test "outside the window nothing is sent and nothing is marked":
+      let root = getTempDir() / "donkey_proactive_due2"
+      defer: removeDir(root)
+      let fs = setupBoard(root)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      let evening = TueNoonUtcMs + 8 * 3600_000   ## 20:00 — janela fechada
+      check evaluateProactive(fs, mem, root, instanceEnabled = true,
+                              defaultTzMin = 0, nowMs = evening,
+                              send = sendFn, log = rtLog) == 1
+      check sent[].len == 0
+      check loadProactiveState(fs, root / "u1").get().sentFixed == 0
+
+    test "a reminder due tomorrow is announced too":
+      let root = getTempDir() / "donkey_proactive_due3"
+      defer: removeDir(root)
+      let fs = setupBoard(root)
+      let mem = fakeMemory("proactive = \"on\"\n")
+      let (sent, sendFn) = captureSend()
+      let schedules = @[ScheduleViewRecord(spec: ScheduleSpec(
+        id: "s1", cronExpr: "0 9 * * *", tzOffsetMinutes: 0, userId: "u1",
+        channel: "telegram", payload: "ligar para o fornecedor", enabled: true))]
+      discard evaluateProactive(fs, mem, root, instanceEnabled = true,
+                                defaultTzMin = 0, nowMs = TueNoonUtcMs,
+                                schedules = schedules, send = sendFn, log = rtLog)
+      check sent[].len == 2   ## a tarefa de amanhã e o lembrete das 9h de amanhã
+      check "fornecedor" in sent[][1][1]
+
 when isMainModule:
   runTests()
+  runDueTests()

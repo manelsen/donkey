@@ -102,5 +102,27 @@ proc parseChannelPrefs*(preferencesMd: string): ChannelPrefs =
       result.budget = normalizeBudgetPolicy(t["budget"].getStr("balanced"))
     if t.hasKey("reasoning"):
       result.reasoning = t["reasoning"].getStr("on")
+    if t.hasKey("proactive"):
+      result.proactive = t["proactive"].getStr() == "on"
+    if t.hasKey("proactive_sensitive"):
+      result.proactiveSensitiveFree = t["proactive_sensitive"].getStr() == "on"
+    if t.hasKey("proactive_hours"):
+      let parts = t["proactive_hours"].getStr().split('-')
+      if parts.len == 2:
+        try:
+          let startHour = parseInt(parts[0].strip)
+          let endHour = parseInt(parts[1].strip)
+          if startHour in 0 .. 23 and endHour in 1 .. 24 and endHour > startHour:
+            result.proactiveStartHour = startHour
+            result.proactiveEndHour = endHour
+        except ValueError:
+          discard
+    if t.hasKey("proactive_cap"):
+      try:
+        let cap = parseInt(t["proactive_cap"].getStr().strip)
+        if cap in 1 .. 4:
+          result.proactiveCap = cap
+      except ValueError:
+        discard
   except CatchableError:
     discard
