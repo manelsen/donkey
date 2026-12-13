@@ -194,5 +194,51 @@ proc runTests*() =
                      "navigator.serviceWorker, 'register'"]:
         check needle in script
 
+proc runContainerTests*() =
+  suite "browser container launch (E25.1)":
+    test "docker run args: loopback publish, no instance env, hardened":
+      let spec = buildLaunchSpec(bbLightpanda, "/usr/bin/lightpanda",
+                                 "0.0.0.0", 9222, "").get()
+      let args = buildContainerRunArgs("img/browser:1", "donkey-browser-9222",
+                                       9333, spec, withProfile = false)
+      check args[0] == "run"
+      check "--rm" in args
+      check "--name" in args and "donkey-browser-9222" in args
+      check "127.0.0.1:9333:9222" in args   ## só loopback no host
+      check "--cap-drop=ALL" in args
+      check args.anyIt(it.startsWith("--security-opt=no-new-privileges"))
+      check "--read-only" in args
+      ## Nenhuma variável da instância entra no container: nada de -e/--env.
+      var envLeaks = false
+      for a in args:
+        if a == "-e" or a.startsWith("--env"):
+          envLeaks = true
+      check not envLeaks
+      var secretLeaks = false
+      for a in args:
+        if a.contains("SECRET") or a.contains("TOKEN") or a.contains("API_KEY"):
+          secretLeaks = true
+      check not secretLeaks
+      ## A imagem e o argv do navegador fecham o comando.
+      check args[^6] == "img/browser:1"
+      check args[^5 .. ^1] == @["serve", "--host", "0.0.0.0", "--port", "9222"]
+
+    test "chromium in a container gets a tmpfs profile and debug address":
+      let spec = buildLaunchSpec(bbChromium, "/usr/bin/chromium",
+                                 "0.0.0.0", 9222, "/profile").get()
+      let args = buildContainerRunArgs("img/browser:1", "donkey-browser-1",
+                                       9334, spec, withProfile = true)
+      check args.anyIt(it.startsWith("--tmpfs") and "/profile" in it or
+                       it.contains("/profile"))
+      check args.anyIt(it == "--remote-debugging-address=0.0.0.0")
+
+    test "invalid container spec yields no args":
+      let spec = buildLaunchSpec(bbLightpanda, "/usr/bin/lightpanda",
+                                 "0.0.0.0", 9222, "").get()
+      check buildContainerRunArgs("", "x", 9333, spec, false).len == 0
+      check buildContainerRunArgs("img", "", 9333, spec, false).len == 0
+      check buildContainerRunArgs("img", "x", 0, spec, false).len == 0
+
 when isMainModule:
   runTests()
+  runContainerTests()

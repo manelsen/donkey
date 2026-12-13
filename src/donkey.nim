@@ -619,6 +619,10 @@ proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
           executablePath = cfg.env.get("DONKEY_BROWSER_PATH"),
           profileBaseDir = cfg.env.get("DONKEY_BROWSER_PROFILE_DIR"),
           proxyServer = cfg.env.get("DONKEY_BROWSER_PROXY"),
+          containerImage = cfg.env.get("DONKEY_BROWSER_IMAGE").strip,
+          containerRuntime = (if cfg.env.get("DONKEY_BROWSER_RUNTIME").strip.len > 0:
+                                cfg.env.get("DONKEY_BROWSER_RUNTIME").strip
+                              else: "docker"),
           timeoutMs = browserTimeoutMs)
       except CatchableError as e:
         log.warn("browser disabled: " & e.msg)

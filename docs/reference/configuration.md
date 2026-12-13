@@ -146,6 +146,8 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `DONKEY_TTS_VOICE` | Default voice (default: `alloy`) |
 | `DONKEY_ATTACHMENT_RETENTION_DAYS` | Remove files in each paddock's `attachments/` older than this many days, checked hourly. Unset or `0` keeps everything |
 | `IRC_TLS_CA` | Extra CA file for the IRC connection, in addition to the system CAs (e.g. a self-hosted server's own CA). Unset keeps the current behaviour exactly |
+| `DONKEY_BROWSER_IMAGE` | Browser image to run in its own container (E25.1; empty = browser subprocess inside the daemon, as before). The container receives no instance environment and publishes CDP on loopback only |
+| `DONKEY_BROWSER_RUNTIME` | Container runtime for the browser (default `docker`) |
 | `DONKEY_PROACTIVE_MODEL` | `provider/model` for the fluid proactivity decider (empty = the person's own route) |
 | `DONKEY_PROACTIVE_COST_CAP_USD` | Daily fluid-proactivity spend cap per person in USD (default 0.05); closes the fluid window before any model call |
 | `DONKEY_PROACTIVE_COST_PER_1M_USD` | Estimated decider cost per 1M tokens in USD (default 2.0) |
