@@ -404,6 +404,10 @@ proc newCommandServices*(memory: MdFileAdapter;
       guarded: preferenceCommandDeps(memory, standing =
         standingApprovals(currentApprovalService()))
         .runPermissionsCommand(userId, value),
+    proactive: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
+      guarded: preferenceCommandDeps(memory, standing =
+        standingApprovals(currentApprovalService()))
+        .runProactiveCommand(userId, value),
     channelPrefs: proc(userId: UserId): Result[ChannelPrefs, string] {.gcsafe.} =
       guarded: memory.loadChannelPrefs(userId),
     savePreference: proc(userId: UserId; key, value: string): Result[void, string] {.gcsafe.} =

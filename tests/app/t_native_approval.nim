@@ -14,6 +14,7 @@ import donkey/core/security/approval
 import donkey/core/types
 import donkey/domain/message
 import donkey/ports/approval
+import donkey/ports/memory
 
 let nativeApprovalLog = newLogger("test.native.approval", lvlError)
 
@@ -94,6 +95,35 @@ proc runTests*() =
       check "revogada" in res.text.toLowerAscii
       {.cast(gcsafe).}:
         check revoked == @[("u1", "bash")]
+
+    test "manage_proactive disable turns the person's preference off (E22.3)":
+      var doc = "proactive = \"on\"\n"
+      let mem = MemoryRuntimePort(
+        storedPreferences: proc(userId: UserId): Result[string, string] {.gcsafe, raises: [].} =
+          {.cast(gcsafe).}: ok(doc),
+        savePreferences: proc(userId: UserId; content: string): Result[void, string] {.gcsafe, raises: [].} =
+          {.cast(gcsafe).}: doc = content
+          ok())
+      let outbox = newAsyncQueue[OutboundMessage](4)
+      var ctx = NativeCtx(
+        uid: UserId("u1"),
+        channel: ckTelegram,
+        outbox: outbox,
+        log: nativeApprovalLog,
+        fs: newFsAdapter(),
+        paddockDir: "/tmp",
+        memory: mem,
+      )
+      let call = ToolCallRequest(
+        id: "t1",
+        name: "manage_proactive",
+        inputJson: "{\"action\":\"disable\"}",
+      )
+      let res = waitFor executeNativeTool(call, ctx, SessionState(), @[])
+      check res.handled
+      check "desligada" in res.text.toLowerAscii
+      {.cast(gcsafe).}:
+        check "proactive = \"off\"" in doc
 
     test "oversized approval action is blocked instead of truncated":
       var created = 0

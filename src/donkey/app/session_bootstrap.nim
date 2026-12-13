@@ -663,6 +663,7 @@ proc nativeSessionTools*(): seq[ToolDescription] {.gcsafe, raises: [].} =
     (TextToSpeechToolName,  TextToSpeechToolDescription,  TextToSpeechToolSchema),
     (SendFileToolName,      SendFileToolDescription,      SendFileToolSchema),
     (RevokePermissionToolName, RevokePermissionToolDescription, RevokePermissionToolSchema),
+    (ManageProactiveToolName, ManageProactiveToolDescription, ManageProactiveToolSchema),
     (EditorReadFileToolName, EditorReadFileToolDescription, EditorReadFileToolSchema),
     (AskToolName,           AskToolDescription,           AskToolSchema),
     (TodoWriteToolName,     TodoWriteToolDescription,     TodoWriteToolSchema),

@@ -104,6 +104,43 @@ proc runThinkCommand*(deps: PreferenceCommandDeps; userId: UserId;
   ? deps.savePreferences(userId, @[("thinking", request.value)])
   ok(thinkSavedText(request.value))
 
+proc runProactiveCommand*(deps: PreferenceCommandDeps; userId: UserId;
+                            value: string): Result[string, string] =
+  ## /proativo (E22.3): liga/desliga a proatividade da pessoa, ajusta o teto
+  ## de fluidas, o horário de trabalho e os assuntos sensíveis — sempre no
+  ## PREFERENCES.md dela, lido de novo a cada volta do relógio (E22.2).
+  let request = ? parseProactiveRequest(value)
+  case request.action
+  of papShow:
+    let doc = ? deps.readPrefsDoc(userId)
+    let prefs = ? tryParseChannelPrefs(doc).mapErr(preferencesUnreadableText)
+    return ok("Proatividade: " & (if prefs.proactive: "ligada" else: "desligada") &
+      "\nHorário de trabalho: " & $prefs.proactiveStartHour & "h–" &
+      $prefs.proactiveEndHour & "h" &
+      "\nTeto de fluidas: " & $prefs.proactiveCap & " por dia" &
+      "\nAssuntos sensíveis: " &
+      (if prefs.proactiveSensitiveFree: "liberados" else: "de fora") &
+      "\n\nUse `/proativo sim`, `/proativo não`, `/proativo mais`, " &
+      "`/proativo menos`, `/proativo horario 8-17` ou `/proativo assuntos livres`.")
+  of papOn:
+    ? deps.savePreferences(userId, @[("proactive", "on")])
+  of papOff:
+    ? deps.savePreferences(userId, @[("proactive", "off")])
+  of papMore, papLess:
+    let doc = ? deps.readPrefsDoc(userId)
+    let prefs = ? tryParseChannelPrefs(doc).mapErr(preferencesUnreadableText)
+    let delta = if request.action == papMore: 1 else: -1
+    let newCap = max(1, min(4, prefs.proactiveCap + delta))
+    ? deps.savePreferences(userId, @[("proactive_cap", $newCap)])
+    return ok(proactiveSavedText(request, newCap))
+  of papHours:
+    ? deps.savePreferences(userId, @[("proactive_hours",
+      $request.startHour & "-" & $request.endHour)])
+  of papSensitive:
+    ? deps.savePreferences(userId, @[("proactive_sensitive",
+      if request.sensitiveOn: "on" else: "off")])
+  ok(proactiveSavedText(request, 0))
+
 proc runPermissionsCommand*(deps: PreferenceCommandDeps; userId: UserId;
                               value: string): Result[string, string] =
   ## /permissoes (E21.3, A9): lista as permissões permanentes da pessoa com

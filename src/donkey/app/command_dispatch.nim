@@ -159,6 +159,7 @@ proc dispatchUiCommand*(env: CommandEnv; req: CommandDispatchRequest): CommandOu
   of cmdShort: fromResult(rtUi, s.short(userId, value))
   of cmdLong: fromResult(rtUi, s.long(userId, value))
   of cmdPermissions: fromResult(rtUi, s.permissions(userId, value))
+  of cmdProactive: fromResult(rtUi, s.proactive(userId, value))
   of cmdVerbose, cmdExec, cmdQueue, cmdUsage, cmdTts:
     replied(rtUi, buildDeferredUiCommandText(req.command.kind))
   of cmdTasks:

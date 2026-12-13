@@ -130,6 +130,85 @@ func thinkSavedText*(level: string): string = "Thinking definido: " & level
 
 func budgetSavedText*(policy: string): string = "Budget definido: " & policy
 
+# ── /proativo (E22.3, P2/P3/P4/P6) ────────────────────────────────────────────
+
+type
+  ProactiveAction* = enum
+    papShow
+    papOn
+    papOff
+    papMore
+    papLess
+    papHours
+    papSensitive
+
+  ProactiveRequest* = object
+    action*:      ProactiveAction
+    startHour*:   int     ## papHours
+    endHour*:     int     ## papHours
+    sensitiveOn*: bool    ## papSensitive: assuntos livres
+
+func parseProactiveRequest*(value: string): Result[ProactiveRequest, string] =
+  ## O texto depois de `/proativo`: vazio mostra; `sim`/`não` ligam e
+  ## desligam; `mais`/`menos` ajustam o teto; `horario H-H` a janela;
+  ## `assuntos livres` libera os temas sensíveis. O resto é erro nomeado.
+  let words = value.strip.splitWhitespace
+  if words.len == 0:
+    return ok(ProactiveRequest(action: papShow))
+  let first = words[0].toLowerAscii
+  let off = words.len > 1 and words[1].toLowerAscii in ["não", "nao", "off"]
+  case first
+  of "sim", "yes", "on", "ligar":
+    ok(ProactiveRequest(action: papOn))
+  of "não", "nao", "off", "desligar":
+    ok(ProactiveRequest(action: papOff))
+  of "mais":
+    ok(ProactiveRequest(action: papMore))
+  of "menos":
+    ok(ProactiveRequest(action: papLess))
+  of "horario", "horário":
+    if words.len < 2:
+      return err("Diga o horário: `/proativo horario 8-17`.")
+    let parts = words[1].split('-')
+    if parts.len != 2:
+      return err("Horário inválido: `" & words[1] & "`. Use o formato 8-17.")
+    var startHour, endHour: int
+    try:
+      startHour = parseInt(parts[0].strip)
+      endHour = parseInt(parts[1].strip)
+    except ValueError:
+      return err("Horário inválido: `" & words[1] & "`. Use o formato 8-17.")
+    if startHour notin 0 .. 23 or endHour notin 1 .. 24 or endHour <= startHour:
+      return err("Horário inválido: `" & words[1] & "`. A abertura é antes do fecho, dentro de 0-24h.")
+    ok(ProactiveRequest(action: papHours, startHour: startHour, endHour: endHour))
+  of "assuntos":
+    if words.len < 2:
+      return ok(ProactiveRequest(action: papShow))
+    ok(ProactiveRequest(action: papSensitive,
+                        sensitiveOn: not off and words[1].toLowerAscii == "livres"))
+  else:
+    err("Não entendi: use `/proativo sim`, `/proativo não`, `/proativo mais`, " &
+        "`/proativo menos`, `/proativo horario 8-17` ou `/proativo assuntos livres`.")
+
+func proactiveSavedText*(request: ProactiveRequest; capNow: int): string =
+  ## A confirmação de cada ajuste (o teto já ajustado, para mais/menos).
+  case request.action
+  of papOn:
+    "Proatividade ligada. Só vou puxar assunto no seu horário de trabalho — e você pode desligar quando quiser."
+  of papOff:
+    "Proatividade desligada. Não vou mais puxar assunto sozinho."
+  of papMore, papLess:
+    "Teto de mensagens fluidas: " & $capNow & " por dia."
+  of papHours:
+    "Horário de trabalho: " & $request.startHour & "h–" & $request.endHour & "h."
+  of papSensitive:
+    if request.sensitiveOn:
+      "Assuntos sensíveis liberados: posso voltar a eles por conta própria."
+    else:
+      "Assuntos sensíveis voltaram a ficar de fora das mensagens espontâneas."
+  of papShow:
+    ""
+
 # ── media preferences (E19.1) ─────────────────────────────────────────────────
 
 type

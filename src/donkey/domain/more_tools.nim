@@ -608,6 +608,21 @@ const
     "\"key\":{\"type\":\"string\",\"description\":\"The standing permission key to revoke (e.g. bash); list with /permissoes first\"}}," &
     "\"required\":[\"key\"]}"
 
+# ── manage_proactive (E22.3) ────────────────────────────────────────────────
+const
+  ManageProactiveToolName* = "manage_proactive"
+  ManageProactiveToolDescription* =
+    "Turn the user's proactive messages on or off, or adjust them: enable/ " &
+    "disable (she asks to stop being messaged unprompted — 'para de me mandar " &
+    "mensagem sozinho' means disable), more/less (daily fluid-message cap), " &
+    "hours (work window '8-17'), sensitive (true = she freed sensitive topics). " &
+    "Only do what she asked in this conversation; never enable unasked."
+  ManageProactiveToolSchema* =
+    "{\"type\":\"object\",\"properties\":{" &
+    "\"action\":{\"type\":\"string\",\"enum\":[\"enable\",\"disable\",\"more\",\"less\",\"hours\",\"sensitive\"],\"description\":\"What to change\"}," &
+    "\"value\":{\"type\":\"string\",\"description\":\"hours: '8-17'; sensitive: 'on'/'off'\"}" &
+    "},\"required\":[\"action\"]}"
+
 # ── manage_tasks ──────────────────────────────────────────────────────────────
 const
   ManageTasksToolName* = "manage_tasks"

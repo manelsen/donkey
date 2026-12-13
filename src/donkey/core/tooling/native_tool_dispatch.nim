@@ -74,6 +74,7 @@ const
     "manage_schedules",
     "manage_tasks",
     "revoke_permission",
+    "manage_proactive",
     "skill_manage",
     "skill_view",
     "insights",
