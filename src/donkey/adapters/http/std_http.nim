@@ -114,10 +114,25 @@ proc requestWithRetry(a: StdHttpAdapter; meth: HttpMethod; url, body: string;
                       headers: seq[HttpHeader];
                       redirectLimit = 5;
                       timeoutSec = 0; downloadPath = ""): Result[HttpResponse, string] {.gcsafe.} =
-  # Extract host for circuit breaker and allowlist
-  let host = if url.contains("//"): url.split("//")[1].split("/")[0] else: url
+  # Extract host for circuit breaker and allowlist. A autoridade pode
+  # trazer a porta (`127.0.0.1:9000`): a allowlist declara hosts, então a
+  # checagem vale para a autoridade inteira e para o nome sem porta — um
+  # agente A2A em loopback com porta explícita é o caso que expôs isto.
+  # Userinfo (`user:pass@host`) sai antes de tudo: não é host, e deixá-lo
+  # faria o nome errado passar na checagem (o destino real é o pós-@).
+  let rawAuthority = if url.contains("//"): url.split("//")[1].split("/")[0] else: url
+  let host =
+    if '@' in rawAuthority: rawAuthority[rawAuthority.rfind('@') + 1 .. ^1]
+    else: rawAuthority
+  let hostOnly =
+    if host.startsWith("["):
+      let close = host.find(']')
+      if close > 0: host[1 ..< close] else: host
+    else:
+      host.split(':')[0]
 
-  if a.allowlist.len > 0 and not isHostAllowed(host, a.allowlist):
+  if a.allowlist.len > 0 and not isHostAllowed(host, a.allowlist) and
+     not isHostAllowed(hostOnly, a.allowlist):
     return err("Network egress BLOCKED: host '" & host & "' not in allowlist")
 
   if a.circuitBreaker and not checkCircuit(host):
