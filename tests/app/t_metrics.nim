@@ -50,6 +50,26 @@ proc runTests*() =
       check metricsSnapshot().outboundFailures.hasKey("tg")
       check metricsSnapshot().outboundFailures["tg"] == 1
 
+    test "proactive counters render by kind":
+      initMetrics()
+      recordProactiveWindowOpen()
+      recordProactiveWindowOpen()
+      recordProactiveSent("fixed")
+      recordProactiveSent("fluid")
+      recordProactiveAnswered("fluid")
+      recordProactiveIgnored("fluid")
+      let snap = metricsSnapshot()
+      check snap.proactiveWindowOpen == 2
+      check snap.proactiveSent["fixed"] == 1
+      check snap.proactiveSent["fluid"] == 1
+      check snap.proactiveAnswered["fluid"] == 1
+      check snap.proactiveIgnored["fluid"] == 1
+      let rendered = renderMetrics()
+      check "donkey_proactive_window_open_total 2" in rendered
+      check "donkey_proactive_sent_total{kind=\"fixed\"} 1" in rendered
+      check "donkey_proactive_answered_total{kind=\"fluid\"} 1" in rendered
+      check "donkey_proactive_ignored_total{kind=\"fluid\"} 1" in rendered
+
     test "recordWebhookFailure increments counter per server type":
       initMetrics()
       recordWebhookFailure("wechat", "parse error")

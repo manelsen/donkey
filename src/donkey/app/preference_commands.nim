@@ -13,6 +13,8 @@ import ../ports/provider
 import ../ports/approval
 import std/times
 import ./channel_prefs_parse
+import ./proactive_runtime
+import ../ports/fs
 
 export preference_commands
 
@@ -103,6 +105,75 @@ proc runThinkCommand*(deps: PreferenceCommandDeps; userId: UserId;
     return ok(thinkHelpText(prefs.thinking))
   ? deps.savePreferences(userId, @[("thinking", request.value)])
   ok(thinkSavedText(request.value))
+
+proc runAvisaCommand*(fs: FsRuntimePort; paddockDir: string; body: string;
+                        nowMs: int64): Result[string, string] {.gcsafe, raises: [].} =
+  ## E24.1: /avisa <texto> registra; /avisa lista; /avisa remover N remove
+  ## o N-ésimo (1-based, como aparece na lista).
+  let (action, value) = parseAvisaRequest(body)
+  case action
+  of avList:
+    let items = watchItemsOf(fs, paddockDir)
+    if items.len == 0:
+      return ok("Nenhum aviso pendente. /avisa <texto> para criar um.")
+    var lines = @["Avisos pendentes:"]
+    for i, item in items:
+      lines.add $(i + 1) & ". " & item.text
+    lines.add "Remover: /avisa remover <número>"
+    ok(lines.join("\n"))
+  of avAdd:
+    let item = addWatchItem(fs, paddockDir, value, nowMs)
+    if item.isErr:
+      return err(item.error)
+    ok("Anotado: vou te avisar se " & item.get().text & ".")
+  of avRemove:
+    let items = watchItemsOf(fs, paddockDir)
+    var index = -1
+    try:
+      index = parseInt(value) - 1
+    except ValueError:
+      discard
+    if index < 0 or index >= items.len:
+      return err("Não há aviso " & value & " na lista (/avisa lista os seus).")
+    discard removeWatchItem(fs, paddockDir, items[index].id)
+    ok("Aviso removido: " & items[index].text)
+
+proc runProactiveCommand*(deps: PreferenceCommandDeps; userId: UserId;
+                            value: string): Result[string, string] =
+  ## /proativo (E22.3): liga/desliga a proatividade da pessoa, ajusta o teto
+  ## de fluidas, o horário de trabalho e os assuntos sensíveis — sempre no
+  ## PREFERENCES.md dela, lido de novo a cada volta do relógio (E22.2).
+  let request = ? parseProactiveRequest(value)
+  case request.action
+  of papShow:
+    let doc = ? deps.readPrefsDoc(userId)
+    let prefs = ? tryParseChannelPrefs(doc).mapErr(preferencesUnreadableText)
+    return ok("Proatividade: " & (if prefs.proactive: "ligada" else: "desligada") &
+      "\nHorário de trabalho: " & $prefs.proactiveStartHour & "h–" &
+      $prefs.proactiveEndHour & "h" &
+      "\nTeto de fluidas: " & $prefs.proactiveCap & " por dia" &
+      "\nAssuntos sensíveis: " &
+      (if prefs.proactiveSensitiveFree: "liberados" else: "de fora") &
+      "\n\nUse `/proativo sim`, `/proativo não`, `/proativo mais`, " &
+      "`/proativo menos`, `/proativo horario 8-17` ou `/proativo assuntos livres`.")
+  of papOn:
+    ? deps.savePreferences(userId, @[("proactive", "on")])
+  of papOff:
+    ? deps.savePreferences(userId, @[("proactive", "off")])
+  of papMore, papLess:
+    let doc = ? deps.readPrefsDoc(userId)
+    let prefs = ? tryParseChannelPrefs(doc).mapErr(preferencesUnreadableText)
+    let delta = if request.action == papMore: 1 else: -1
+    let newCap = max(1, min(4, prefs.proactiveCap + delta))
+    ? deps.savePreferences(userId, @[("proactive_cap", $newCap)])
+    return ok(proactiveSavedText(request, newCap))
+  of papHours:
+    ? deps.savePreferences(userId, @[("proactive_hours",
+      $request.startHour & "-" & $request.endHour)])
+  of papSensitive:
+    ? deps.savePreferences(userId, @[("proactive_sensitive",
+      if request.sensitiveOn: "on" else: "off")])
+  ok(proactiveSavedText(request, 0))
 
 proc runPermissionsCommand*(deps: PreferenceCommandDeps; userId: UserId;
                               value: string): Result[string, string] =

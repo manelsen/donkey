@@ -225,8 +225,38 @@ proc runPermissionsTests*() =
       let r = deps().runPermissionsCommand(user, "")
       check r.isErr and "não estão disponíveis" in r.error
 
+proc runProactiveCommandTests*() =
+  suite "/proativo":
+    test "sim/não gravam a chave e confirmam":
+      reset()
+      let d = deps()
+      check d.runProactiveCommand(user, "sim").get().contains("ligada")
+      check gStore["u1"].contains("proactive = \"on\"")
+      check d.runProactiveCommand(user, "não").get().contains("desligada")
+      check gStore["u1"].contains("proactive = \"off\"")
+
+    test "mais/menos ajustam o teto com clamp 1..4":
+      reset()
+      gStore["u1"] = "proactive_cap = \"2\""
+      let d = deps()
+      check d.runProactiveCommand(user, "mais").get().contains("3")
+      check gStore["u1"].contains("proactive_cap = \"3\"")
+      check d.runProactiveCommand(user, "mais").get().contains("4")
+      check d.runProactiveCommand(user, "mais").get().contains("4")
+      check d.runProactiveCommand(user, "menos").get().contains("3")
+
+    test "horario grava e valida; show resume o estado":
+      reset()
+      let d = deps()
+      check d.runProactiveCommand(user, "horario 8-17").isOk
+      check gStore["u1"].contains("proactive_hours = \"8-17\"")
+      check d.runProactiveCommand(user, "horario 30-31").isErr
+      check d.runProactiveCommand(user, "assuntos livres").isOk
+      let shown = d.runProactiveCommand(user, "")
+      check shown.isOk and "8" in shown.get()
+
 when isMainModule:
   runTests()
   runMediaPrefTests()
   runPermissionsTests()
-  runPermissionsTests()
+  runProactiveCommandTests()

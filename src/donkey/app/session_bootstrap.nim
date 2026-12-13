@@ -10,6 +10,8 @@ import ../config/clawhub_registry
 import ../core/pipeops
 import ../core/providers/smart_routing
 import ./channel_prefs_parse
+import ./proactive_runtime
+import ../domain/proactive_pure
 import ../core/providers/credential_pool
 import ../domain/providers/descriptors
 import ../domain/a2a/a2a_client_pure
@@ -663,6 +665,8 @@ proc nativeSessionTools*(): seq[ToolDescription] {.gcsafe, raises: [].} =
     (TextToSpeechToolName,  TextToSpeechToolDescription,  TextToSpeechToolSchema),
     (SendFileToolName,      SendFileToolDescription,      SendFileToolSchema),
     (RevokePermissionToolName, RevokePermissionToolDescription, RevokePermissionToolSchema),
+    (ManageProactiveToolName, ManageProactiveToolDescription, ManageProactiveToolSchema),
+    (WatchForToolName, WatchForToolDescription, WatchForToolSchema),
     (EditorReadFileToolName, EditorReadFileToolDescription, EditorReadFileToolSchema),
     (AskToolName,           AskToolDescription,           AskToolSchema),
     (TodoWriteToolName,     TodoWriteToolDescription,     TodoWriteToolSchema),
@@ -803,6 +807,65 @@ proc buildReaderCompleteFn*(mediaReader: string;
       Future[Result[CompletionResponse, string]] {.async.} =
     await asyncProviderComplete(providerRuntimeBuilder, spec,
                                 requestForVision(req, vsYes))
+
+const FluidDeciderSystemPrompt* =
+  "Você é o decisor de proatividade de um assistente pessoal. A pessoa " &
+  "pediu para ser avisada se algo acontecesse (o ITEM). Com base no " &
+  "contexto dela, decida se JÁ dá para avisar. Se der, responda SOMENTE " &
+  "com a mensagem curta e gentil para ela (no máximo 240 caracteres, sem " &
+  "markdown, sem aspas). Se ainda não der, responda exatamente: NADA"
+
+proc buildFluidDecider*(memory: MemoryRuntimePort;
+                        providerRuntimeBuilder: ProviderRuntimeBuilder;
+                        auxModel: string;
+                        costPer1mUsd: float = 0.0): FluidDeciderFn {.gcsafe.} =
+  ## E24.2: o decisor de produção — modelo auxiliar barato (auxModel =
+  ## "provider/modelo" de DONKEY_PROACTIVE_MODEL; vazio = a rota da
+  ## pessoa) avaliando UM item vigiado com o contexto dela. Síncrono
+  ## (heartbeat); falha vira decisão vazia (nada sai, item fica).
+  if providerRuntimeBuilder == nil or memory.loadContext == nil:
+    return nil
+  result = proc(userId: UserId; watchText: string): FluidDecision
+      {.gcsafe, raises: [].} =
+    let ctx = memory.loadContext(userId)
+    var prefsMd = ctx.preferencesMd
+    if auxModel.len > 0:
+      let slash = auxModel.find('/')
+      if slash > 0 and slash < auxModel.len - 1:
+        var lines: seq[string]
+        for line in prefsMd.splitLines:
+          let trimmed = line.strip
+          if trimmed.startsWith("provider") or trimmed.startsWith("model"):
+            continue
+          lines.add line
+        lines.add "provider = \"" & auxModel[0 ..< slash] & "\""
+        lines.add "model = \"" & auxModel[slash + 1 .. ^1] & "\""
+        prefsMd = lines.join("\n")
+    let bundle = try:
+      buildProviderBundle(prefsMd, providerRuntimeBuilder)
+    except Exception:  ## effect boundary: callee raises are unannotated
+      return FluidDecision()
+    if bundle.completeFn == nil:
+      return FluidDecision()
+    var context = ctx.memoryMd.strip
+    if context.len > 2000:
+      context = context[0 ..< 2000]
+    let userText = "ITEM: " & watchText &
+      (if context.len > 0: "\n\nCONTEXTO DA PESSOA:\n" & context else: "")
+    let resp = try:
+      bundle.completeFn(CompletionRequest(
+        system: FluidDeciderSystemPrompt,
+        messages: @[ChatMessage(role: "user", text: userText)],
+        maxTokens: 200))
+    except CatchableError:  ## effect boundary: callee raises are unannotated
+      return FluidDecision()
+    if resp.isErr:
+      return FluidDecision()
+    let text = resp.get().text.strip
+    let cost = decisionCostUsd(resp.get().inputTokens + resp.get().outputTokens,
+                               costPer1mUsd)
+    FluidDecision(text: if text.toLowerAscii == "nada": "" else: text,
+                  costUsd: cost)
 
 proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
                             providerRuntimeBuilder: ProviderRuntimeBuilder;

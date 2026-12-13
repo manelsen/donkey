@@ -1,7 +1,8 @@
 [PRD]
 # PRD Proatividade: o agente que puxa assunto, sem virar ruído
 
-> **Situação em 05/12/2026:** aprovada. **P2** decidida em 27/11: desligada
+> **Situação em 05/12/2026:** aprovada e **executada** (E22.0–E24.5, PRs
+> #346–#359). **P2** decidida em 27/11: desligada
 > por padrão na instância; cada pessoa entra. As demais decididas em 05/12,
 > com o teto inicial de **3** fluidas por dia (P3).
 >

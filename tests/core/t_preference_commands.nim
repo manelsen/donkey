@@ -142,5 +142,30 @@ proc runTests*() =
       check "Nenhum modelo listado" in providerCatalogText(
         "anthropic", ModelCatalogResult(source: mcsFallback), nowUnix = 0)
 
+proc runProactiveParseTests*() =
+  suite "proactive command parsing (E22.3)":
+    test "bare shows; sim/nao toggle":
+      check parseProactiveRequest("").get().action == papShow
+      check parseProactiveRequest("sim").get().action == papOn
+      check parseProactiveRequest("não").get().action == papOff
+      check parseProactiveRequest("off").get().action == papOff
+
+    test "mais/menos and horario":
+      check parseProactiveRequest("mais").get().action == papMore
+      check parseProactiveRequest("menos").get().action == papLess
+      let h = parseProactiveRequest("horario 8-17").get()
+      check h.action == papHours and h.startHour == 8 and h.endHour == 17
+      check parseProactiveRequest("horario 25-26").isErr
+      check parseProactiveRequest("horario 17-9").isErr
+      check parseProactiveRequest("horario").isErr
+
+    test "assuntos livres libera; assuntos nao volta ao padrao":
+      check parseProactiveRequest("assuntos livres").get().sensitiveOn
+      check not parseProactiveRequest("assuntos não").get().sensitiveOn
+
+    test "unknown word is a usage error, not a silent no-op":
+      check parseProactiveRequest("banana").isErr
+
 when isMainModule:
   runTests()
+  runProactiveParseTests()

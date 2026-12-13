@@ -10,6 +10,8 @@ import ../domain/insights_pure
 import ../ports/fs
 import ./learned_skills
 import ./turn_traces
+import ./proactive_runtime
+import ../domain/proactive_pure
 
 const
   InsightsToolName* = "insights"
@@ -29,6 +31,10 @@ proc performInsights*(fs: FsRuntimePort; paddockDir, userId: string;
   var report = formatInsights(aggregateInsights(lines),
     if sinceMs > 0: "the last " & $max(1, (epochMs() - sinceMs) div DayMs) & " days"
     else: "all kept traces")
+  let proactiveState = loadProactiveState(fs, paddockDir).valueOr(ProactiveState())
+  let proactiveSection = formatProactiveInsights(proactiveState)
+  if proactiveSection.len > 0:
+    report.add "\n" & proactiveSection
   var skills = newLearnedSkills(fs, paddockDir).list()
   skills.sort(proc(a, b: LearnedSkill): int = cmp(b.usage.loads, a.usage.loads))
   if skills.len > 0:

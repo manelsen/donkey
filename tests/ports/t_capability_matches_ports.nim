@@ -9,7 +9,7 @@ import donkey/ports/channel_capability
 
 const DownloadsAttachments = {ckTelegram, ckDiscord, ckWhatsApp, ckWeChat, ckFeishu,
                               ckDingTalk, ckMatrix, ckTeams, ckMattermost, ckSms,
-                              ckGoogleChat}
+                              ckGoogleChat, ckSlack}
   ## the channels whose outbound port wires downloadFile (outbound_builder)
 
 proc runTests*() =

@@ -71,6 +71,7 @@ See [Installation Guide](getting_started/installation.md) for detailed setup.
 - [Conversation search](topics/conversation-search.md) - Searching old conversations
 - [Media](topics/media.md) - Inline images, transcripts, voice replies and send_file
 - [Approvals](topics/approvals.md) - Answering by button, text or voice; waiting, deadlines and standing permissions
+- [Proactivity](topics/proactivity.md) - The per-person clock, fixed triggers, watched topics and the fluid decider
 - [Named agents](topics/named-agents.md) - Agents with their own role, provider and notes
 - [Learned skills](topics/learned-skills.md) - Skills the agent learns per person, the review and the curator
 - [Schedules](topics/schedules.md) - Cron, intervals and one-off schedules
