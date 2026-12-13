@@ -106,6 +106,37 @@ proc runTests*() =
       check outbox.len == 1
       check statusCalls >= 1
 
+    test "the message starts with the essential, then how to answer (E20.4)":
+      let fake = ApprovalStorePort(
+        create: proc(userId: string; channel: string; toolName, summary: string;
+                     ttlMs: int64): Result[ApprovalRequest, string] {.gcsafe, raises: [].} =
+          ok(ApprovalRequest(id: "abcdefgh", userId: userId, channel: channel,
+                             toolName: toolName, summary: summary,
+                             createdAtMs: 0, expiresAtMs: 60_000,
+                             status: apsPending)),
+        status: proc(id: string): Result[ApprovalStatus, string] {.gcsafe, raises: [].} =
+          ok(apsApproved),
+        decide: proc(id, userId: string; approved: bool;
+                     admin: bool): Result[void, string] {.gcsafe, raises: [].} = ok(),
+        listPending: proc(userId: string): Result[seq[ApprovalRequest], string] {.gcsafe, raises: [].} =
+          ok(@[ApprovalRequest(id: "abcdefgh", userId: userId, channel: "telegram",
+                                toolName: "bash", summary: "{\"command\":\"ls\"}",
+                                createdAtMs: 0, expiresAtMs: 60_000,
+                                status: apsPending)]),
+      )
+      configureApprovalService(fake, @["bash"])
+      defer: resetApprovalService()
+      let outbox = newAsyncQueue[OutboundMessage](4)
+      discard waitFor requestAndWait(currentApprovalService(), UserId("u1"),
+                                     ckTelegram, outbox, "bash", "ls -la /tmp",
+                                     approvalLog)
+      let sent = waitFor outbox.get()
+      let lines = sent.text.splitLines
+      check lines[0].startsWith("Executar")
+      check lines[1] == "Responda sim ou não."
+      check "ls -la /tmp" in sent.text
+      check "/approve abcdefgh" in sent.text
+
     test "an editor's turn: the request carries the turn's token, to reach its stream (E10.4)":
       let fake = ApprovalStorePort(
         create: proc(userId: string; channel: string; toolName, summary: string;
