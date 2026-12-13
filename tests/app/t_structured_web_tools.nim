@@ -112,22 +112,20 @@ proc runTests*() =
       check parsed["data"]["status"].getInt() == 200
       check parsed["data"]["body"].getStr() == "relative target"
 
-    test "DNS rejection blocks the fetch before the request":
-      let dnsBlocked = HttpRuntimePort(
-        get: proc(url: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
-          ok(HttpResponse(status: 200, body: "must not be reached")),
+    test "fetch resolves nothing on its own: the transport decides (E14.2)":
+      ## Não há mais `resolveHost` no port: a resolução/conferência é do
+      ## transporte (testada em t_deadline_transport com resolvedor falso).
+      ## Aqui resta o contrato: uma recusa do transporte vira o erro do fetch.
+      let refused = HttpRuntimePort(
         getNoRedirect: proc(url: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
-          ok(HttpResponse(status: 200, body: "must not be reached")),
-        resolveHost: proc(host: string): Result[string, string] {.gcsafe.} =
-          err("private address blocked: " & host)
+          err("Network egress BLOCKED: 'evil.example' resolved to a private address (127.0.0.1)")
       )
-      let parsed = parse(performFetchStructured(dnsBlocked, "https://evil.example",
+      let parsed = parse(performFetchStructured(refused, "https://evil.example",
                                                 expect = "text"))
 
       check not parsed["ok"].getBool()
       check parsed["status"].getStr() == "operational_error"
-      check parsed["error"]["message"].getStr().contains("URL blocked")
-      check parsed["error"]["message"].getStr().contains("private address blocked")
+      check parsed["error"]["message"].getStr().contains("private address")
 
     test "performFetchStructured reports HTTP status failures":
       let parsed = parse(performFetchStructured(mockHttp(404, "missing"),

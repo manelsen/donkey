@@ -149,30 +149,19 @@ suite "SSRF corpus":
     check not parsed["ok"].getBool()
     check parsed["error"]["message"].getStr().contains("302")
 
-  test "a public host resolving to a private IP is blocked":
-    let privateResolution = HttpRuntimePort(
+  test "a public host resolving to a private IP is refused by the transport":
+    ## E14.2: o fetch não resolve mais por conta própria — quem resolve,
+    ## confere e conecta é o transporte (a garantia em si é testada com
+    ## resolvedor falso em t_deadline_transport). Aqui fica o contrato:
+    ## a recusa do transporte chega como o erro do fetch, sem corpo.
+    let refused = HttpRuntimePort(
       getNoRedirect: proc(url: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
-        err("must not fetch"),
-      resolveHost: proc(host: string): Result[string, string] {.gcsafe.} =
-        ok("127.0.0.1")
+        err("Network egress BLOCKED: 'public.example' resolved to a private address (127.0.0.1)")
     )
     let parsed = parse(performFetchStructured(
-      privateResolution, "https://public.example", expect = "text"))
+      refused, "https://public.example", expect = "text"))
     check not parsed["ok"].getBool()
-    check parsed["error"]["message"].getStr().contains("URL blocked")
-    check not parsed["error"]["message"].getStr().contains("must not fetch")
-
-  test "DNS rejection blocks before the request":
-    let dnsBlocked = HttpRuntimePort(
-      getNoRedirect: proc(url: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
-        err("must not fetch"),
-      resolveHost: proc(host: string): Result[string, string] {.gcsafe.} =
-        err("private address blocked: " & host)
-    )
-    let parsed = parse(performFetchStructured(
-      dnsBlocked, "https://evil.example", expect = "text"))
-    check not parsed["ok"].getBool()
-    check parsed["error"]["message"].getStr().contains("URL blocked")
+    check parsed["error"]["message"].getStr().contains("private address")
 
   test "ports without getNoRedirect fail closed":
     var getOnly = HttpRuntimePort()

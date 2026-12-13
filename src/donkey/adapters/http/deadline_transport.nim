@@ -25,6 +25,8 @@ import chronos/apps/http/httpclient
 import chronos/streams/asyncstream
 import threading/channels
 import ../../core/pipeops
+import ../../core/dns
+import ../../core/network
 import ../../core/security/net_boundary
 import ../../infra/[event_queue, fixed, thread_handle]
 
@@ -99,6 +101,30 @@ var gPoolError: FixedText[256]  ## why the pool did not start; not GC memory
 var gReservedBodyBytes: int    ## protected by gPoolLock
 var gWorkers: array[TransportWorkers, ThreadHandle[WorkerArg]]
 initLock(gPoolLock)
+
+type TransportResolveFn* = proc(hostname: string; port: int):
+    Result[seq[TransportAddress], string] {.nimcall, gcsafe, raises: [].}
+  ## Resolução injetável do transporte. Nimcall de propósito: sem ambiente
+  ## de closure, o ponteiro mora em memória compartilhada sem tocar no GC
+  ## (a fila de jobs só carrega dados puros pelo mesmo motivo). Nil
+  ## (produção) usa `resolveTAddress`; o teste injeta o resolvedor falso
+  ## para provar que o endereço conferido é o conectado, sem DNS de verdade.
+
+proc newResolverSlot(): ptr TransportResolveFn =
+  ## O resolvedor injetado mora em memória compartilhada, como a fila de
+  ## jobs: os workers leem de suas threads, o teste escreve da sua, e o
+  ## lock de acesso serializa os dois lados. Nil = resolver do sistema.
+  cast[ptr TransportResolveFn](allocShared0(sizeof(TransportResolveFn)))
+
+let gResolverSlot = newResolverSlot()
+
+proc setTransportResolver*(fn: TransportResolveFn) {.gcsafe.} =
+  withLock gPoolLock:
+    gResolverSlot[] = fn
+
+proc currentResolver(): TransportResolveFn {.gcsafe.} =
+  withLock gPoolLock:
+    result = gResolverSlot[]
 
 func deadlineOf(request: TransportRequest): int =
   if request.deadlineMs > 0: request.deadlineMs else: DefaultDeadlineMs
@@ -178,17 +204,56 @@ func nextHop*(current: Hop; status: int; target: HttpAddress): Hop =
 
 proc nowNs(): int64 = getMonoTime().ticks
 
+func isIpLiteralHost(host: string): bool =
+  ## Um literal na URL declara o destino por si: não há nome para rebindar.
+  if ':' in host:
+    return true
+  try: parseIpv4(host).isOk
+  except ValueError: false
+
+func declaredInternal(address: HttpAddress; allowlist: seq[string]): bool =
+  ## Destino interno declarado (decisão do mantenedor, 12/12/2026): a
+  ## allowlist do adapter, um IP literal na URL, ou `localhost` — que
+  ## declara loopback por definição.
+  address.hostname.toLowerAscii == "localhost" or
+    isIpLiteralHost(address.hostname) or
+    isHostAllowed(address.hostname, allowlist) or
+    isHostAllowed(authority(address), allowlist)
+
 proc readyToConnect(address: var HttpAddress; expiresAt: int64;
                     proxied: bool; request: TransportRequest): Result[void, string] =
-  ## Resolves the name before connecting, then checks the deadline: the
-  ## resolver blocks this thread, and no connection or send may start after
-  ## the caller was told the request failed. With an egress proxy the proxy
-  ## resolves the target. Resolved addresses keep Chronos from resolving again.
+  ## Resolves the name before connecting, checks **every** resolved address,
+  ## then checks the deadline: the resolver blocks this thread, and no
+  ## connection or send may start after the caller was told the request
+  ## failed. With an egress proxy the proxy resolves the target. Resolved
+  ## addresses keep Chronos from resolving again — o endereço conferido é
+  ## o conectado (E14/R1): fora de um destino declarado, um nome que
+  ## resolve para endereço privado recusa a requisição inteira, sem
+  ## tentar nenhum dos endereços.
   if not proxied and address.addresses.len == 0:
-    try:
-      address.addresses = resolveTAddress(address.hostname, Port(address.port))
-    except TransportAddressError as e:
-      return err("name lookup failed for " & address.hostname & ": " & e.msg)
+    var resolved: seq[TransportAddress]
+    let resolver = currentResolver()
+    if resolver != nil:
+      let lookedUp = resolver(address.hostname, int(address.port))
+      if lookedUp.isErr:
+        return err("name lookup failed for " & address.hostname & ": " &
+                   lookedUp.error)
+      resolved = lookedUp.get()
+    else:
+      try:
+        resolved = resolveTAddress(address.hostname, Port(address.port))
+      except TransportAddressError as e:
+        return err("name lookup failed for " & address.hostname & ": " & e.msg)
+    if resolved.len == 0:
+      return err("name lookup failed for " & address.hostname &
+                 ": no addresses")
+    if not declaredInternal(address, request.allowlist):
+      for candidate in resolved:
+        let ip = candidate.host
+        if blockIfPrivate(ip).isErr:
+          return err("Network egress BLOCKED: '" & address.hostname &
+                     "' resolved to a private address (" & ip & ")")
+    address.addresses = resolved
   if nowNs() >= expiresAt:
     return err(deadlineError(request))
   ok()

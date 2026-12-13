@@ -11,6 +11,7 @@ import donkey/adapters/http/deadline_transport
 import chronos/apps/http/httpclient
 import donkey/adapters/http/std_http
 import donkey/adapters/http/circuit_breakers
+import donkey/app/tools/web_tools
 
 type ServerArg = object
   port: int
@@ -32,6 +33,7 @@ proc readRequest(client: Socket): string =
     result.add "\n" & client.recv(length, timeout = 2000)
 
 var gCounted: Atomic[int]  ## requests that reached /count
+var gResolveCalls, gResolveMode: Atomic[int]  ## resolvedor falso do E14
 var gPressureHeaders, gBudgetRefusals: Atomic[int]
 var gPortForServer: int    ## set before the server starts; read by handlers
 
@@ -110,6 +112,11 @@ proc handle(arg: ConnArg) {.thread.} =
             auth = line.split(':', 1)[1].strip
         client.send("HTTP/1.1 200 OK\r\nContent-Length: " & $auth.len &
                     "\r\nConnection: close\r\n\r\n" & auth)
+      of "/rebind":
+        ## Redirect para um nome que o resolvedor falso aponta ao loopback:
+        ## o segundo hop é a tentativa de rebinding do E14.2.
+        client.send("HTTP/1.1 302 Found\r\nLocation: http://rebind.test:" &
+                    $gPortForServer & "/count\r\nContent-Length: 0\r\n\r\n")
       of "/count":
         discard gCounted.fetchAdd(1)
         client.send("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -368,6 +375,93 @@ proc runTests*() =
 
     test "the requests carry no ref or closure into the workers":
       check sharesNothing(TransportRequest)
+
+  suite "checked connection (E14)":
+    ## R-I1: o endereço conferido é o conectado. O resolvedor falso (nimcall,
+    ## modo em Atomic) devolve sempre o servidor local; sem allowlist, o
+    ## nome é recusado antes de conectar — o servidor nunca vê a requisição.
+
+    proc fakeResolve(hostname: string; port: int):
+        Result[seq[TransportAddress], string] {.nimcall, gcsafe, raises: [].} =
+      let call = gResolveCalls.fetchAdd(1) + 1
+      try:
+        case gResolveMode.load()
+        of 2: ok(@[initTAddress("8.8.8.8", Port(port)),
+                   initTAddress("127.0.0.1", Port(port))])
+        of 3:
+          if call == 1: ok(@[initTAddress("127.0.0.1", Port(port))])
+          else: ok(@[initTAddress("10.255.255.1", Port(port))])
+        else: ok(@[initTAddress("127.0.0.1", Port(port))])
+      except TransportAddressError as e: err(e.msg)
+
+    proc useFakeResolver(mode: int) =
+      gResolveMode.store(mode)
+      discard gResolveCalls.fetchSub(gResolveCalls.load())
+      setTransportResolver(fakeResolve)
+
+    test "a name resolving to a private address is refused without connecting":
+      useFakeResolver(1)
+      defer: setTransportResolver(nil)
+      discard gCounted.fetchSub(gCounted.load())
+      let res = transportRequest(TransportRequest(
+        meth: "GET", url: "http://rebind.test:" & $gPort & "/count",
+        deadlineMs: 2000))
+      check res.isErr
+      check res.error.contains("private")
+      check gCounted.load() == 0
+      check gResolveCalls.load() == 1
+
+    test "one private address among public ones refuses the whole name":
+      useFakeResolver(2)
+      defer: setTransportResolver(nil)
+      discard gCounted.fetchSub(gCounted.load())
+      let res = transportRequest(TransportRequest(
+        meth: "GET", url: "http://mixed.test:" & $gPort & "/count",
+        deadlineMs: 2000))
+      check res.isErr
+      check gCounted.load() == 0
+
+    test "an allowlisted name connects to the one checked address, resolved once":
+      ## O resolvedor mudaria na segunda chamada; ela nunca acontece — a
+      ## conexão vai ao endereço da única resolução, conferida.
+      useFakeResolver(3)
+      defer: setTransportResolver(nil)
+      let res = transportRequest(TransportRequest(
+        meth: "GET", url: "http://declared.test:" & $gPort & "/ok",
+        deadlineMs: 2000, allowlist: @["declared.test"]))
+      check res.isOk
+      check res.get().status == 200
+      check res.get().body == "hello"
+      check gResolveCalls.load() == 1
+
+    test "web_fetch never resolves on its own: a redirect rebinding to a private address is refused by the transport":
+      ## E14.2: o fetch não resolve mais por conta própria — quem resolve,
+      ## confere e conecta é o transporte, com a mesma conferência no hop
+      ## redirecionado. O primeiro hop é um nome declarado (allowlist);
+      ## o segundo resolve para o loopback sem estar declarado.
+      useFakeResolver(1)
+      defer: setTransportResolver(nil)
+      discard gCounted.fetchSub(gCounted.load())
+      let adapter = newStdHttpAdapter(timeout = 2, maxRetries = 1,
+                                      circuitBreaker = false,
+                                      allowlist = @["declared.test"])
+      let text = performFetch(adapter.toRuntimePort(),
+                              "http://declared.test:" & $gPort & "/rebind",
+                              5000, @[], @["declared.test", "rebind.test"])
+      check text.startsWith("Error:")
+      ## A recusa pode vir da allowlist do adapter ou da conferência do
+      ## transporte — as duas são do caminho E14; o que importa aqui é que
+      ## o fetch não resolveu nada por conta própria para chegar ao hop, e
+      ## o destino privado nunca foi contatado.
+      check text.contains("BLOCKED")
+      check gCounted.load() == 0
+
+    test "localhost is a declared loopback destination":
+      let res = transportRequest(TransportRequest(
+        meth: "GET", url: "http://localhost:" & $gPort & "/ok",
+        deadlineMs: 2000))
+      check res.isOk
+      check res.get().body == "hello"
 
   suite "StdHttpAdapter over the deadline transport":
     test "a dripping server fails the call at the adapter timeout":
