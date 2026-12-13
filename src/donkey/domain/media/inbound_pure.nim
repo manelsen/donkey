@@ -130,6 +130,18 @@ func kindLabel(kind: InboundMediaKind): string =
   of imkReaction: "Reação"
   of imkUnknown: "Anexo"
 
+func responseAccessInstructions*(length: string): string =
+  ## E19.3 (M5): a instrução fixa para todos — a resposta nunca depende de
+  ## ver — mais o tamanho pedido pela pessoa (/curto, /longo).
+  result = "A sua resposta nunca pode depender de a pessoa ver a tela: refira-se a elementos pelo nome (o botão »Salvar«), pela ordem dos campos ou por atalho de teclado — nunca por cor ou posição visual, como »o botão azul à direita«)."
+  case length
+  of "short":
+    result.add "\nSeja curto: responda no menor texto que resolve, sem rodeios nem repetições."
+  of "long":
+    result.add "\nSeja completo: responda com detalhe. Ao descrever imagens, descreva-as em detalhe (conteúdo, texto visível, números e layout)."
+  else:
+    discard
+
 func mediaNote*(m: InboundMedia; unreadReason = ""): string =
   ## A nota padrão de M1: `[<Tipo> recebido: <nome> (<mime>, <medida>). <motivo>]`.
   ## Tipos sem arquivo (localização/contato/enquete) levam o próprio dado
