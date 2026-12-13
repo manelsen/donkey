@@ -28,6 +28,25 @@ proc runTests*() =
       check agents.get[0].description == "Planeja viagens"
       check agents.get[1].host == "127.0.0.1"
 
+    test "timeout_sec: por agente, padrão 120, teto 600 recusado no carregamento":
+      let cfg = %*{"agents": [
+        {"name": "lento", "url": "https://p.example/a2a", "token_env": "T", "timeout_sec": 300},
+        {"name": "padrao", "url": "https://p.example/a2a", "token_env": "T"}]}
+      let agents = parseA2aAgents(cfg)
+      check agents.isOk
+      check agents.get[0].timeoutSec == 300
+      check agents.get[1].timeoutSec == DefaultA2aTimeoutSec
+      check DefaultA2aTimeoutSec == 120
+      check parseA2aAgents(%*{"agents": [{"name": "x", "url": "https://p.example/a2a",
+        "token_env": "T", "timeout_sec": 601}]}).isErr
+      check parseA2aAgents(%*{"agents": [{"name": "x", "url": "https://p.example/a2a",
+        "token_env": "T", "timeout_sec": -1}]}).isErr
+      ## Não-inteiro é erro de carga, nunca exceção (review do PR #315):
+      check parseA2aAgents(%*{"agents": [{"name": "x", "url": "https://p.example/a2a",
+        "token_env": "T", "timeout_sec": "300"}]}).isErr
+      check parseA2aAgents(%*{"agents": [{"name": "x", "url": "https://p.example/a2a",
+        "token_env": "T", "timeout_sec": 300.5}]}).isErr
+
     test "what is refused: plain http away from loopback, no token, a bad or repeated name":
       check parseA2aAgents(%*{"agents": [{"name": "x", "url": "http://p.example/a2a", "token_env": "T"}]}).isErr
       check parseA2aAgents(%*{"agents": [{"name": "x", "url": "https://p.example/a2a"}]}).isErr

@@ -659,7 +659,7 @@ proc postA2a(agent: A2aAgent; token, body: string;
   ## some servers refuse a method they do not have).
   let resp = await offLoopIo().httpPost(agent.url, body,
     @[("Authorization", "Bearer " & token), ("Content-Type", "application/json"),
-      ("A2A-Version", "1.0")], @[agent.host])
+      ("A2A-Version", "1.0")], @[agent.host], agent.timeoutSec)
   if resp.isErr: return err("o agente " & agent.name & " não respondeu: " & resp.error)
   let notFound = isMethodNotFound(resp.get.body)
   if unknownMethod != nil:
@@ -726,7 +726,10 @@ proc delegateToAgent(ctx: NativeCtx; j: JsonNode): Future[NativeToolResult] {.as
   while outcome.isOk and not outcome.get.done:
     let pause = DelegatePollsMs[min(poll, DelegatePollsMs.high)]
     ## The deadline checked before the wait: no request goes out past it.
-    if outcome.get.taskId.len == 0 or waited + pause > DelegateDeadlineMs or
+    ## O teto do polling acompanha o prazo declarado do agente: um agente
+    ## lento (timeout_sec alto) não pode ser cortado no polling antes do
+    ## próprio prazo de chamada.
+    if outcome.get.taskId.len == 0 or waited + pause > max(DelegateDeadlineMs, agent.timeoutSec * 1000) or
        sessionStopRequested(ctx):
       return handledError("O agente " & agent.name & " não terminou a tarefa a tempo" &
                           (if outcome.get.taskId.len > 0: " (tarefa " & outcome.get.taskId & ")" else: "") & ".")
