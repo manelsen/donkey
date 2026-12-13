@@ -7,7 +7,7 @@
 ## The /models, /think and /budget policy is not here: `app/preference_commands`
 ## runs it over the store and the catalog this module hands it.
 
-import std/[os, strutils]
+import std/[os, strutils, times]
 import ../../core/pipeops
 import ../../core/utf8
 import ../../core/commands/command_text
@@ -24,6 +24,7 @@ import ../../app/skill_runtime
 import ../filesystem/fs_adapter
 import ../../app/credential_runtime
 import ../../app/preference_commands
+import ../../app/proactive_runtime
 import ./model_catalog_ui
 import ../../app/task_board
 
@@ -408,6 +409,9 @@ proc newCommandServices*(memory: MdFileAdapter;
       guarded: preferenceCommandDeps(memory, standing =
         standingApprovals(currentApprovalService()))
         .runProactiveCommand(userId, value),
+    avisa: proc(userId: UserId; value: string): Result[string, string] {.gcsafe.} =
+      guarded: runAvisaCommand(newFsAdapter(), memory.paddockDir(userId), value,
+                               int64(epochTime() * 1000)),
     channelPrefs: proc(userId: UserId): Result[ChannelPrefs, string] {.gcsafe.} =
       guarded: memory.loadChannelPrefs(userId),
     savePreference: proc(userId: UserId; key, value: string): Result[void, string] {.gcsafe.} =

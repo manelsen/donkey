@@ -7,6 +7,7 @@ import donkey/adapters/filesystem/fs_adapter
 import donkey/app/approval_runtime
 import donkey/app/session_state
 import donkey/app/session_manager
+import donkey/app/proactive_runtime
 import donkey/config/types as cfgTypes
 import donkey/core/log
 import donkey/core/pipeops
@@ -124,6 +125,31 @@ proc runTests*() =
       check "desligada" in res.text.toLowerAscii
       {.cast(gcsafe).}:
         check "proactive = \"off\"" in doc
+
+    test "watch_for registers a watch item for the decider (E24.1)":
+      let root = "/tmp/donkey_watch_tool"
+      removeDir(root)
+      createDir(root)
+      defer: removeDir(root)
+      let outbox = newAsyncQueue[OutboundMessage](4)
+      var ctx = NativeCtx(
+        uid: UserId("u1"),
+        channel: ckTelegram,
+        outbox: outbox,
+        log: nativeApprovalLog,
+        fs: newFsAdapter(),
+        paddockDir: root,
+      )
+      let call = ToolCallRequest(
+        id: "t1",
+        name: "watch_for",
+        inputJson: "{\"action\":\"add\",\"text\":\"o fornecedor responder\"}",
+      )
+      let res = waitFor executeNativeTool(call, ctx, SessionState(), @[])
+      check res.handled
+      check "fornecedor" in res.text
+      let listed = watchItemsOf(newFsAdapter(), root)
+      check listed.len == 1 and listed[0].text == "o fornecedor responder"
 
     test "oversized approval action is blocked instead of truncated":
       var created = 0

@@ -37,6 +37,7 @@ type
     long*:        CommandArgFn    ## /longo (E19.1)
     permissions*: CommandArgFn    ## /permissoes (E21.3)
     proactive*:   CommandArgFn    ## /proativo (E22.3)
+    avisa*:       CommandArgFn    ## /avisa (E24.1)
     taskBoard*:   CommandTextFn   ## the person's task board (/tasks, E4.3)
     editor*:      CommandArgFn    ## /editor (E10.2): confirm a code, list, revoke
     github*:      GithubCommandFn ## /github (E11.2): the person's token, only in a private chat

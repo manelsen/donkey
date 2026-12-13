@@ -148,6 +148,21 @@ type
     endHour*:     int     ## papHours
     sensitiveOn*: bool    ## papSensitive: assuntos livres
 
+type AvisaAction* = enum
+  avList, avAdd, avRemove
+
+func parseAvisaRequest*(body: string): (AvisaAction, string) =
+  ## /avisa, /avisa remover N, /avisa <texto> — puro, sem I/O.
+  let value = body.strip
+  if value.len == 0:
+    return (avList, "")
+  let lower = value.toLowerAscii
+  if lower.startsWith("remover "):
+    return (avRemove, value[8 .. ^1].strip)
+  if lower == "remover" or lower == "limpar":
+    return (avRemove, "")
+  (avAdd, value)
+
 func parseProactiveRequest*(value: string): Result[ProactiveRequest, string] =
   ## O texto depois de `/proativo`: vazio mostra; `sim`/`não` ligam e
   ## desligam; `mais`/`menos` ajustam o teto; `horario H-H` a janela;

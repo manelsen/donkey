@@ -285,8 +285,32 @@ proc runAgentDoneTests*() =
                                 send = sendFn, log = rtLog)
       check sent[].len == 0
 
+proc runWatchTests*() =
+  suite "watch items — me avisa se… (E24.1)":
+    test "add, list and remove persist across reloads":
+      let root = getTempDir() / "donkey_watch"
+      defer: removeDir(root)
+      removeDir(root)
+      createDir(root / "u1" / "memory")
+      let fs = newFsAdapter()
+      let dir = root / "u1"
+      check watchItemsOf(fs, dir).len == 0
+      let item = addWatchItem(fs, dir, "o fornecedor responder", TueNoonUtcMs).get()
+      check item.text == "o fornecedor responder"
+      discard addWatchItem(fs, dir, "baixo o dólar de 6", TueNoonUtcMs + 1000)
+      let listed = watchItemsOf(fs, dir)
+      check listed.len == 2
+      check listed[0].text == "o fornecedor responder"
+      check listed[1].text == "baixo o dólar de 6"
+      check removeWatchItem(fs, dir, listed[0].id)
+      let after = watchItemsOf(fs, dir)
+      check after.len == 1 and after[0].text == "baixo o dólar de 6"
+      check not removeWatchItem(fs, dir, "w-inexistente")
+      check addWatchItem(fs, dir, "   ", TueNoonUtcMs).isErr
+
 when isMainModule:
   runTests()
   runDueTests()
   runApprovalForgotTests()
   runAgentDoneTests()
+  runWatchTests()

@@ -22,6 +22,13 @@ type
     pkFixed    ## gatilho fixo: prazo, aprovação esquecida, tarefa terminada
     pkFluid    ## fluida: assunto puxado pelo decisor (E24)
 
+  WatchItem* = object
+    ## Um "me avisa se…" da pessoa (E24.1): o decisor (E24.2) avalia o
+    ## texto dentro da janela fluida; consumido quando avisado.
+    id*:        string
+    text*:      string
+    createdMs*: int64
+
   ProactiveState* = object
     dayKey*:            string  ## dia local corrente do contador ("2027-01-05")
     sentFixed*:         int     ## fixas mandadas (acumulado, para o /insights)
@@ -33,6 +40,7 @@ type
     lastFluidAtMs*:     int64   ## última fluida; 0 = nunca
     lastFluidAnswered*: bool    ## a pessoa respondeu desde a última fluida
     spentTodayUsd*:     float   ## custo proativo de hoje (P8)
+    watchItems*:        seq[WatchItem]  ## itens "me avisa se…" aguardando (E24.1)
 
   ProactiveCloseReason* = enum
     pwrOpen

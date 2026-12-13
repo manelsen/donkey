@@ -7,7 +7,7 @@
 ## fluidos) são dos E23/E24 — aqui só o relógio anda e o estado sobrevive
 ## a reinício, no mesmo molde do estado do heartbeat.
 
-import std/[json, os, strutils]
+import std/[json, os, sequtils, strutils]
 import ../core/log
 import ../core/pipeops
 import ../core/types
@@ -46,6 +46,13 @@ proc loadProactiveState*(fs: FsRuntimePort; paddockDir: string): Result[Proactiv
       lastFluidAtMs: j{"last_fluid_ms"}.getBiggestInt(0),
       lastFluidAnswered: j{"last_answered"}.getBool(false),
       spentTodayUsd: j{"spent_usd"}.getFloat(0.0),
+      watchItems: (block:
+        var items: seq[WatchItem]
+        for node in j{"watch_items"}:
+          items.add WatchItem(id: node{"id"}.getStr(""),
+                              text: node{"text"}.getStr(""),
+                              createdMs: node{"created_ms"}.getInt(0))
+        items),
     ))
   except CatchableError as e:
     err(e.msg)
@@ -60,6 +67,8 @@ proc saveProactiveState*(fs: FsRuntimePort; paddockDir: string;
     "answered_fluid": state.answeredFluid,
     "ignored_fluid": state.ignoredFluid,
     "fixed_sent": state.fixedSentKeys,
+    "watch_items": state.watchItems.mapIt(%* {"id": it.id, "text": it.text,
+                                              "created_ms": it.createdMs}),
     "fluid_today": state.fluidSentToday,
     "last_fluid_ms": state.lastFluidAtMs,
     "last_answered": state.lastFluidAnswered,
@@ -110,6 +119,31 @@ func formatProactiveInsights*(state: ProactiveState): string =
   "Proactive messages: " & $state.sentFixed & " fixed sent, " &
     $state.sentFluid & " fluid sent, " & $state.answeredFluid &
     " answered, " & $state.ignoredFluid & " ignored."
+
+proc addWatchItem*(fs: FsRuntimePort; paddockDir: string; text: string;
+                       nowMs: int64): Result[WatchItem, string] {.gcsafe, raises: [].} =
+  ## Persiste um "me avisa se…" (E24.1). Texto vazio não entra.
+  let trimmed = text.strip
+  if trimmed.len == 0:
+    return err("o aviso precisa de um texto")
+  var state = loadProactiveState(fs, paddockDir).valueOr(ProactiveState())
+  let item = WatchItem(id: "w-" & $nowMs & "-" & $state.watchItems.len,
+                       text: trimmed, createdMs: nowMs)
+  state.watchItems.add item
+  discard saveProactiveState(fs, paddockDir, state)
+  ok(item)
+
+proc watchItemsOf*(fs: FsRuntimePort; paddockDir: string): seq[WatchItem] {.gcsafe, raises: [].} =
+  loadProactiveState(fs, paddockDir).valueOr(ProactiveState()).watchItems
+
+proc removeWatchItem*(fs: FsRuntimePort; paddockDir: string; id: string): bool {.gcsafe, raises: [].} =
+  var state = loadProactiveState(fs, paddockDir).valueOr(ProactiveState())
+  let before = state.watchItems.len
+  state.watchItems = state.watchItems.filterIt(it.id != id)
+  if state.watchItems.len == before:
+    return false
+  discard saveProactiveState(fs, paddockDir, state)
+  true
 
 proc tzNameOf(userMd: string): string =
   ## O valor bruto da linha Timezone do USER.md ("" quando não há).

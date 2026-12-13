@@ -623,6 +623,22 @@ const
     "\"value\":{\"type\":\"string\",\"description\":\"hours: '8-17'; sensitive: 'on'/'off'\"}" &
     "},\"required\":[\"action\"]}"
 
+# ── watch_for (E24.1) ───────────────────────────────────────────────────────
+const
+  WatchForToolName* = "watch_for"
+  WatchForToolDescription* =
+    "Register a standing watch ('me avisa se…' / 'let me know if…'): the " &
+    "proactivity decider checks the item inside the person's proactive " &
+    "window and messages her only if it becomes true. Actions: add (text), " &
+    "list, remove (id). Use whenever she asks to be told if something " &
+    "happens; confirm in one line what you noted."
+  WatchForToolSchema* =
+    "{\"type\":\"object\",\"properties\":{" &
+    "\"action\":{\"type\":\"string\",\"enum\":[\"add\",\"list\",\"remove\"],\"description\":\"What to do\"}," &
+    "\"text\":{\"type\":\"string\",\"description\":\"add: what to watch for\"}," &
+    "\"id\":{\"type\":\"string\",\"description\":\"remove: the item id\"}" &
+    "},\"required\":[\"action\"]}"
+
 # ── manage_tasks ──────────────────────────────────────────────────────────────
 const
   ManageTasksToolName* = "manage_tasks"

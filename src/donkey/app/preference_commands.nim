@@ -13,6 +13,8 @@ import ../ports/provider
 import ../ports/approval
 import std/times
 import ./channel_prefs_parse
+import ./proactive_runtime
+import ../ports/fs
 
 export preference_commands
 
@@ -103,6 +105,38 @@ proc runThinkCommand*(deps: PreferenceCommandDeps; userId: UserId;
     return ok(thinkHelpText(prefs.thinking))
   ? deps.savePreferences(userId, @[("thinking", request.value)])
   ok(thinkSavedText(request.value))
+
+proc runAvisaCommand*(fs: FsRuntimePort; paddockDir: string; body: string;
+                        nowMs: int64): Result[string, string] {.gcsafe, raises: [].} =
+  ## E24.1: /avisa <texto> registra; /avisa lista; /avisa remover N remove
+  ## o N-ésimo (1-based, como aparece na lista).
+  let (action, value) = parseAvisaRequest(body)
+  case action
+  of avList:
+    let items = watchItemsOf(fs, paddockDir)
+    if items.len == 0:
+      return ok("Nenhum aviso pendente. /avisa <texto> para criar um.")
+    var lines = @["Avisos pendentes:"]
+    for i, item in items:
+      lines.add $(i + 1) & ". " & item.text
+    lines.add "Remover: /avisa remover <número>"
+    ok(lines.join("\n"))
+  of avAdd:
+    let item = addWatchItem(fs, paddockDir, value, nowMs)
+    if item.isErr:
+      return err(item.error)
+    ok("Anotado: vou te avisar se " & item.get().text & ".")
+  of avRemove:
+    let items = watchItemsOf(fs, paddockDir)
+    var index = -1
+    try:
+      index = parseInt(value) - 1
+    except ValueError:
+      discard
+    if index < 0 or index >= items.len:
+      return err("Não há aviso " & value & " na lista (/avisa lista os seus).")
+    discard removeWatchItem(fs, paddockDir, items[index].id)
+    ok("Aviso removido: " & items[index].text)
 
 proc runProactiveCommand*(deps: PreferenceCommandDeps; userId: UserId;
                             value: string): Result[string, string] =
