@@ -81,6 +81,7 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
       messageId: event.messageId,
       text: event.text,
       mediaUrl: event.mediaId,
+      mediaKind: event.mediaKind,
       quotedText: quotedWaText(event.replyToId),
       bot: bot,   ## the turn answers with that bot's persona
     )

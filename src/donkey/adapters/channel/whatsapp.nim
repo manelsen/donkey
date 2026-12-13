@@ -20,6 +20,7 @@ import ../../core/types
 import ../../core/pipeops
 import ../../core/media_download
 import ../../domain/message
+import ../../domain/media/inbound_pure
 import ../../domain/channels/whatsapp_pure
 import ../../ports/http
 import ../../ports/channel
@@ -53,6 +54,7 @@ type
     messageId*:     string  ## wamid — unique message id for dedup / ack
     phoneNumberId*: string  ## receiving business phone number id
     mediaId*:       string  ## non-empty for wrkMedia (resolve via Media API)
+    mediaKind*:     InboundMediaKind  ## tipo classificado da mídia (E17.3)
     replyToId*:     string  ## the wamid this replies to, if any
 
 # ── Module-level event queue ───────────────────────────────────────────────────
@@ -115,10 +117,11 @@ proc pushEvent*(payload: JsonNode) =
       gWaEvents.push(WaRawEvent(
         kind:          wrkMedia,
         waUserId:      r.rawId,
-        text:          "",
+        text:          r.text,   ## a legenda, quando o tipo a traz (E17.3)
         messageId:     r.messageId,
         phoneNumberId: r.phoneNumberId,
         mediaId:       r.mediaId,
+        mediaKind:     r.mediaKind,
         replyToId:     r.replyToId,
       ))
     of wmkUnknown:

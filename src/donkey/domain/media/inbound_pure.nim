@@ -20,6 +20,7 @@ type
     imkLocation     ## sem arquivo: o conteúdo é o dado
     imkContact      ## idem
     imkPoll         ## idem
+    imkReaction     ## reação a uma mensagem: o conteúdo é o emoji + o alvo
 
   InboundMedia* = object
     kind*:        InboundMediaKind
@@ -86,6 +87,7 @@ func kindLabel(kind: InboundMediaKind): string =
   of imkLocation: "Localização"
   of imkContact: "Contato"
   of imkPoll: "Enquete"
+  of imkReaction: "Reação"
   of imkUnknown: "Anexo"
 
 func mediaNote*(m: InboundMedia; unreadReason = ""): string =
@@ -94,8 +96,9 @@ func mediaNote*(m: InboundMedia; unreadReason = ""): string =
   ## no lugar do motivo. `unreadReason` vazio = só descreve (o chamador já
   ## tratou de ler, ou o tipo não tem o que ler).
   let label = kindLabel(m.kind)
-  if m.kind in {imkLocation, imkContact, imkPoll}:
-    return "[" & label & (if m.kind == imkContact: " recebido: " else: " recebida: ") & m.detail & "]"
+  if m.kind in {imkLocation, imkContact, imkPoll, imkReaction}:
+    let fem = m.kind in {imkLocation, imkPoll}
+    return "[" & label & (if fem: " recebida: " else: " recebido: ") & m.detail & "]"
   var parts: seq[string]
   if m.name.len > 0:
     parts.add m.name
