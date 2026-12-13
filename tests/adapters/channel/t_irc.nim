@@ -31,6 +31,19 @@ proc readUntil(c: Socket; needle: string; seen: var seq[string]): bool =
   false
 
 proc runTests*() =
+  suite "irc tls ca (E16.1)":
+    test "sem CA extra, o contexto é o do sistema; com uma válida, carrega além":
+      check ircTlsContext("") != nil
+      check ircTlsContext("tests/fixtures/irc/test_ca.pem") != nil
+
+    test "CA extra ilegível falha nomeando a variável, antes de qualquer handshake":
+      var raised = ""
+      try:
+        discard ircTlsContext("/nonexistent/donkey-test-ca.pem")
+      except IOError as e:
+        raised = e.msg
+      check "IRC_TLS_CA" in raised
+
   suite "irc server setting":
 
     test "host, or host:port; 6697 by default":

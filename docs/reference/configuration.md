@@ -143,6 +143,7 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `DONKEY_TTS_MODEL` | Speech model (default: `tts-1`) |
 | `DONKEY_TTS_VOICE` | Default voice (default: `alloy`) |
 | `DONKEY_ATTACHMENT_RETENTION_DAYS` | Remove files in each paddock's `attachments/` older than this many days, checked hourly. Unset or `0` keeps everything |
+| `IRC_TLS_CA` | Extra CA file for the IRC connection, in addition to the system CAs (e.g. a self-hosted server's own CA). Unset keeps the current behaviour exactly |
 | `DONKEY_SESSION_RETENTION_DAYS` | Remove session transcripts in each paddock's `sessions/` older than this many days, checked hourly (the newest session of each person is never removed). Unset or `0` keeps everything; `ctl session prune` remains the manual path |
 | `TELEGRAM_BOT_TOKEN` | Telegram channel token |
 | `DISCORD_BOT_TOKEN` | Discord channel token |
