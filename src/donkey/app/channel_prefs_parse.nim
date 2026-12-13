@@ -2,6 +2,7 @@
 ## Lives in app so core stays free of the TOML parser.
 ## Orchestrator imports THIS instead of common_runtime.
 
+import std/strutils
 import ../config/toml
 import ../core/providers/smart_routing  ## for normalizeBudgetPolicy
 import ../core/types                    ## ChannelPrefs, defaultChannelPrefs
@@ -16,7 +17,8 @@ proc tryParseChannelPrefs*(preferencesMd: string): Result[ChannelPrefs, string] 
     return ok(prefs)
   try:
     let t = parseToml(preferencesMd)
-    for key in ["provider", "model", "thinking", "budget", "reasoning"]:
+    for key in ["provider", "model", "thinking", "budget", "reasoning",
+                "voice", "transcript", "length"]:
       if t.hasKey(key) and t[key].kind != TomlValueKind.String:
         return err("PREFERENCES.md: `" & key & "` must be a string")
     if t.hasKey("provider"):
@@ -29,6 +31,13 @@ proc tryParseChannelPrefs*(preferencesMd: string): Result[ChannelPrefs, string] 
       prefs.budget = normalizeBudgetPolicy(t["budget"].getStr())
     if t.hasKey("reasoning"):
       prefs.reasoning = t["reasoning"].getStr()
+    if t.hasKey("voice"):
+      prefs.voice = t["voice"].getStr() == "on"
+    if t.hasKey("transcript"):
+      prefs.transcript = t["transcript"].getStr() == "on"
+    if t.hasKey("length"):
+      let length = t["length"].getStr().toLowerAscii
+      prefs.length = if length in ["short", "long"]: length else: "normal"
     ok(prefs)
   except CatchableError as e:
     err("PREFERENCES.md: " & e.msg)

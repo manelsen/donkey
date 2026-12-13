@@ -26,6 +26,10 @@ type
     cmdModels
     cmdThink
     cmdBudget
+    cmdVoice
+    cmdTranscript
+    cmdShort
+    cmdLong
     cmdPing
     cmdStatus
     cmdCallback
@@ -143,6 +147,10 @@ func primaryCommandName*(kind: CommandKind): string =
   of cmdModels: "/models"
   of cmdThink: "/think"
   of cmdBudget: "/budget"
+  of cmdVoice: "/voz"
+  of cmdTranscript: "/transcricao"
+  of cmdShort: "/curto"
+  of cmdLong: "/longo"
   of cmdPing: "/ping"
   of cmdStatus: "/status"
   of cmdCallback: "/callback"
@@ -173,7 +181,8 @@ func commandAliases*(kind: CommandKind): seq[string] =
     @[]
 
 func commandAcceptsValue*(kind: CommandKind): bool =
-  kind in {cmdModels, cmdThink, cmdBudget, cmdSkill, cmdContinue, cmdCallback, cmdEditor, cmdGithub, cmdSecret}
+  kind in {cmdModels, cmdThink, cmdBudget, cmdSkill, cmdContinue, cmdCallback, cmdEditor, cmdGithub, cmdSecret,
+           cmdVoice, cmdTranscript, cmdShort, cmdLong}
 
 func commandAllowsBare*(kind: CommandKind): bool =
   kind != cmdNone and kind notin {cmdContinue, cmdCallback}
@@ -200,6 +209,7 @@ func decideCommandRoute*(kind: CommandKind): CommandRoute =
      cmdStop, cmdRestart, cmdBind:
     crSessionTask
   of cmdConfig, cmdTasks, cmdAgents, cmdPoll, cmdModels, cmdThink, cmdBudget,
+     cmdVoice, cmdTranscript, cmdShort, cmdLong,
      cmdVerbose, cmdExec, cmdQueue, cmdUsage, cmdTts:
     crUi
   of cmdAllowlist:

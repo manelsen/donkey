@@ -145,6 +145,12 @@ proc runTests*() =
       check tryParseChannelPrefs("provider = [unclosed").isErr
       check tryParseChannelPrefs("").get == defaultChannelPrefs()
 
+    test "media preferences parse from the document (E19.1)":
+      let p = tryParseChannelPrefs("voice = \"on\"\ntranscript = \"off\"\nlength = \"long\"").get
+      check p.voice and not p.transcript and p.length == "long"
+      let d = tryParseChannelPrefs("").get
+      check not d.voice and not d.transcript and d.length == "normal"
+
     test "a preference of the wrong type is an error, not the default":
       check tryParseChannelPrefs("thinking = 123").isErr
       check tryParseChannelPrefs("provider = true").isErr
@@ -157,5 +163,31 @@ proc runTests*() =
         check run(deps(), user, "").error.startsWith(
           "Não foi possível ler suas preferências: PREFERENCES.md:")
 
+proc runMediaPrefTests*() =
+  suite "/voz, /transcricao, /curto, /longo":
+    test "each command saves its key and answers": 
+      reset()
+      let d = deps()
+      check d.runMediaPrefCommand(user, mpkVoice, "").get.startsWith("Respostas em voz")
+      check gStore["u1"].contains("voice = \"on\"")
+      check d.runMediaPrefCommand(user, mpkVoice, "não").isOk
+      check gStore["u1"].contains("voice = \"off\"")
+      check d.runMediaPrefCommand(user, mpkShort, "").isOk
+      check gStore["u1"].contains("length = \"short\"")
+      check d.runMediaPrefCommand(user, mpkLong, "não").isOk
+      check gStore["u1"].contains("length = \"normal\"")
+
+    test "one person's preferences never touch another's (M-I3)":
+      reset()
+      let other = UserId("u2")
+      check deps().runMediaPrefCommand(user, mpkVoice, "").isOk
+      check deps().runMediaPrefCommand(user, mpkLong, "").isOk
+      check gStore.getOrDefault("u2").len == 0
+      let mine = tryParseChannelPrefs(gStore["u1"]).get
+      let theirs = tryParseChannelPrefs(gStore.getOrDefault("u2")).get
+      check mine.voice and mine.length == "long"
+      check not theirs.voice and theirs.length == "normal"
+
 when isMainModule:
   runTests()
+  runMediaPrefTests()

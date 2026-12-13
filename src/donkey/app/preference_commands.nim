@@ -101,6 +101,20 @@ proc runThinkCommand*(deps: PreferenceCommandDeps; userId: UserId;
   ? deps.savePreferences(userId, @[("thinking", request.value)])
   ok(thinkSavedText(request.value))
 
+proc runMediaPrefCommand*(deps: PreferenceCommandDeps; userId: UserId;
+                            kind: MediaPrefKind; value: string): Result[string, string] =
+  ## /voz, /transcricao, /curto, /longo (E19.1): grava a preferência da
+  ## pessoa e confirma — nada mais (a leitura por turno é dos E19.2/E19.3).
+  let request = parseMediaPrefRequest(kind, value)
+  case request.kind
+  of mpkVoice:
+    ? deps.savePreferences(userId, @[("voice", if request.on: "on" else: "off")])
+  of mpkTranscript:
+    ? deps.savePreferences(userId, @[("transcript", if request.on: "on" else: "off")])
+  of mpkShort, mpkLong:
+    ? deps.savePreferences(userId, @[("length", request.length)])
+  ok(mediaPrefSavedText(request))
+
 proc runBudgetCommand*(deps: PreferenceCommandDeps; userId: UserId;
                        value: string): Result[string, string] =
   let request = ? parseBudgetRequest(value)

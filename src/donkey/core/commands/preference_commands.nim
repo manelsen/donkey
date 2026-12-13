@@ -130,6 +130,45 @@ func thinkSavedText*(level: string): string = "Thinking definido: " & level
 
 func budgetSavedText*(policy: string): string = "Budget definido: " & policy
 
+# ── media preferences (E19.1) ─────────────────────────────────────────────────
+
+type
+  MediaPrefKind* = enum
+    mpkVoice       ## /voz
+    mpkTranscript  ## /transcricao
+    mpkShort       ## /curto
+    mpkLong        ## /longo
+
+  MediaPrefRequest* = object
+    kind*:   MediaPrefKind
+    on*:     bool    ## voz/transcrição ligadas (sem "não")
+    length*: string  ## mpkShort/mpkLong: "short"/"long"; desligar volta a "normal"
+
+func parseMediaPrefRequest*(kind: MediaPrefKind; value: string): MediaPrefRequest =
+  ## `/voz`, `/voz não`, `/curto`, `/longo não` — o texto depois do comando.
+  let words = value.strip.splitWhitespace
+  let off = words.len > 0 and words[0].toLowerAscii in ["não", "nao", "off"]
+  result = MediaPrefRequest(kind: kind, on: not off)
+  case kind
+  of mpkShort: result.length = if off: "normal" else: "short"
+  of mpkLong: result.length = if off: "normal" else: "long"
+  else: discard
+
+func mediaPrefSavedText*(request: MediaPrefRequest): string =
+  case request.kind
+  of mpkVoice:
+    if request.on: "Respostas em voz: ligadas. A partir de agora respondo com nota de voz onde o canal permite."
+    else: "Respostas em voz: desligadas."
+  of mpkTranscript:
+    if request.on: "Transcrição: ligada. Vou devolver a transcrição dos seus áudios."
+    else: "Transcrição: desligada."
+  of mpkShort, mpkLong:
+    "Tamanho das respostas: " &
+      (case request.length
+       of "short": "curto"
+       of "long": "longo"
+       else: "normal") & "." 
+
 func preferencesUnreadableText*(error: string): string =
   ## What a command answers when the user's preferences cannot be read: it
   ## says so, instead of showing defaults as if they were the user's.
