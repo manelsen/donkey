@@ -2,6 +2,7 @@
 ## Extracted from orchestrator.nim (issue #5).
 
 import std/json
+import std/sets
 import std/options
 import std/strutils
 import ./blocking_executor
@@ -19,6 +20,7 @@ import ../domain/agent_message
 import ../domain/message
 import ../domain/more_tools
 import ../domain/providers/media_pure
+import ../domain/media/audio_pure
 import ../domain/providers/descriptors
 import ../domain/subagent_pure
 import ../ports/memory
@@ -862,6 +864,10 @@ func isQuietHeartbeatText*(text: string): bool =
   not lowered.contains("falh") and
   not lowered.contains("erro")
 
+type VoiceReplyFn* = proc(text: string): Future[Result[OutboundMessage, string]] {.async.}
+  ## `/voz` ligado (E19.2): fala o texto limpo e devolve a nota pronta para
+  ## enviar; erro aqui cai para o texto com aviso — nunca silêncio.
+
 proc finalizeNormalTurn*(globalOutbox: AsyncQueue[OutboundMessage];
                         uid: UserId;
                         channel: ChannelKind;
@@ -872,7 +878,9 @@ proc finalizeNormalTurn*(globalOutbox: AsyncQueue[OutboundMessage];
                         suppressQuietFinal: bool;
                         showReasoning: bool;
                         loopResult: ToolLoopRunResult;
-                        bridgeToken: uint64 = 0): Future[void] {.async.} =
+                        bridgeToken: uint64 = 0;
+                        voiceReply: VoiceReplyFn = nil;
+                        warned: ref HashSet[ChannelKind] = nil): Future[void] {.async.} =
   if not suppressProgress and loopResult.toolCallCount > 0:
     await globalOutbox.put(OutboundMessage(
       userId: uid,
@@ -898,6 +906,22 @@ proc finalizeNormalTurn*(globalOutbox: AsyncQueue[OutboundMessage];
       fullText &= cleanFinal
       if fullText.strip.len == 0:
         fullText = "..."
+
+      if voiceReply != nil and cleanFinal.len > 0:
+        ## E19.2: com /voz, a resposta falada substitui o texto (o caminho
+        ## streamed, acima, já enviou — voz é só no envio final inteiro).
+        let prepared = await voiceReply(speechText(cleanFinal))
+        if prepared.isOk:
+          var outMsg = prepared.get
+          outMsg.replyKind = rkFinalAnswer
+          outMsg.inputTokens = loopResult.usage.inputTokens
+          outMsg.outputTokens = loopResult.usage.outputTokens
+          outMsg.bridgeToken = bridgeToken
+          await globalOutbox.put(outMsg)
+          return
+        if warned != nil and channel notin warned[]:
+          warned[].incl channel
+          fullText.add "\n\n[Não consegui responder em voz desta vez; segue em texto.]"
 
       await globalOutbox.put(OutboundMessage(
         userId: uid,

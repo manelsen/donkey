@@ -887,10 +887,24 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
   result.history = demoteInlineImages(result.history)
 
   stopTypingLoop(turnSetup.typingLoop)
+  ## E19.2: com `/voz`, a resposta final vai como nota de voz (canal com
+  ## cfSendVoice e TTS configurado); o resto segue em texto, com aviso uma
+  ## vez por sessão quando a voz não sai.
+  var voiceReply: VoiceReplyFn = nil
+  if prefs.voice:
+    let speech = speechSettings(turnSetup.nativeCtx.env)
+    if speech.ttsApiKey.len > 0:
+      let ctx = turnSetup.nativeCtx
+      voiceReply = proc(text: string): Future[Result[OutboundMessage, string]] {.async.} =
+        let prepared = await runSpeech(SpeechJob(kind: sjVoiceReply, text: text,
+            paddockDir: ctx.paddockDir, channel: msg.channel,
+            uid: ctx.uid, replyTo: msg.replyTo, settings: speech), ctx)
+        if prepared.ok: ok(prepared.outbound)
+        else: err(prepared.error)
   await finalizeNormalTurn(
     globalOutbox, turnSetup.uid, msg.channel, msg.replyTo, turnSetup.streamId, streamFactory,
     suppressProgress, suppressQuietHeartbeatFinal, result.showReasoning, loopResult,
-    bridgeToken = msg.bridgeToken)
+    bridgeToken = msg.bridgeToken, voiceReply = voiceReply, warned = state.voiceWarned)
 
   # Capture the turn into long-term memory. The policy (what counts as
   # substantive, how each side is clipped) lives in domain/memory/capture_pure.

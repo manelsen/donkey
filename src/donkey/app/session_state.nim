@@ -1,7 +1,7 @@
 ## session_state.nim — mutable per-session state for native tools.
 ## Ref object: lives in the orchestrator, passed to executeNativeTool.
 
-import std/tables
+import std/[sets, tables]
 import chronos
 import ../domain/message
 
@@ -39,13 +39,18 @@ type
     jobs*:            Table[string, JobState]
     jobCounter*:       int
     lastHeartbeatAtMs*: int64                    ## monotonic ms of last heartbeat turn
-    messageSeq*:       int64                     ## last message number given in this session
+    messageSeq*:       int64
+    voiceWarned*:      ref HashSet[ChannelKind]  ## canais já avisados sem voz (E19.2, uma vez)
+    ## last message number given in this session
 
 proc newSessionState*(): SessionState =
+  let warned = new(HashSet[ChannelKind])
+  warned[] = initHashSet[ChannelKind]()
   SessionState(
     todos:            @[],
     checkpoints:      @[],
     jobs:             initTable[string, JobState](),
     jobCounter:       0,
     lastHeartbeatAtMs: 0,
+    voiceWarned:      warned,
   )
