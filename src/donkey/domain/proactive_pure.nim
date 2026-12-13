@@ -129,8 +129,10 @@ func parseUtcOffset*(text: string): int =
   sign * (hours * 60 + mins)
 
 func be32(data: string; at: int): int32 =
-  result = int32(uint32(data[at]) shl 24 or uint32(data[at + 1]) shl 16 or
-                 uint32(data[at + 2]) shl 8 or uint32(data[at + 3]))
+  ## Bitcast, não conversão: tempos de transição pré-1970 são int32
+  ## negativos legítimos — a conversão checada estoura com RangeDefect.
+  result = cast[int32](uint32(data[at]) shl 24 or uint32(data[at + 1]) shl 16 or
+                       uint32(data[at + 2]) shl 8 or uint32(data[at + 3]))
 
 func tzOffsetMinutesAt*(data: string; epochSec: int64): int =
   ## Offset (minutos) de um TZif do sistema no instante dado; `TzUnknown`
@@ -201,7 +203,10 @@ func userTimezoneOffsetMin*(userMd: string; nowSec: int64; tzData: string;
     if "timezone" in lowered:
       let colon = line.find(':')
       if colon < 0: continue
-      let value = line[colon + 1 .. ^1].strip
+      ## O rótulo vem em negrito (`**Timezone:** UTC-3`): o primeiro `:`
+      ## é o do rótulo e o valor carrega o `**` de fecho — limpa ambos.
+      let value = line[colon + 1 .. ^1].strip(leading = true, trailing = false,
+                                              chars = {'*', ' '})
       let numeric = parseUtcOffset(value)
       if numeric != TzUnknown:
         return numeric

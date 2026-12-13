@@ -169,7 +169,8 @@ proc tzNameOf(userMd: string): string =
     if "timezone" in line.toLowerAscii:
       let colon = line.find(':')
       if colon >= 0:
-        return line[colon + 1 .. ^1].strip
+        return line[colon + 1 .. ^1].strip(leading = true, trailing = false,
+                                           chars = {'*', ' '})
   ""
 
 type ProactiveSendFn* = proc(userId: UserId; text: string):
