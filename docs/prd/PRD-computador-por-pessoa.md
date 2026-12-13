@@ -1,11 +1,12 @@
 [PRD]
 # PRD Computador por pessoa: um computador de cada um, e nada sai dele sem a pessoa aprovar
 
-> **Situação em 05/12/2026:** o mantenedor decidiu que vale (C2 a C7, em
-> 27/11), no desenho do Supernova, e aprovou a C1 (o navegador sai do
-> daemon) em 05/12. Os detalhes de cada decisão (tamanhos,
-> limites, isolamento) são fechados na linha de base (E25.0) e nas etapas de
-> E26 a E29, que ainda serão escritas a partir dele.
+> **Situação em 13/12/2026:** C1 executada (E25, PRs #359/#361/#362).
+> **C2 a C7 fechadas pelo mantenedor em 13/12** (detalhes na tabela do §3):
+> computador **por pessoa**, Docker comum endurecido, **despachante sim**,
+> portão **mínimo** (só o navegador), senhas no `PersonSecretsPort` e
+> **só por texto**, tela **sim** (link curto). As etapas de E26 a E29
+> foram escritas a partir disso (§7).
 >
 > **Depende de:** [PRD Rede e interoperabilidade](PRD-rede-e-interop.md)
 > (a conexão conferida) e [PRD Aprovação acessível](PRD-aprovacao-acessivel.md)
@@ -65,12 +66,12 @@ promessas, garantidas pelo **código**:
 | # | Decisão |
 |---|---|
 | C1 | **Decidida (mantenedor, 05/12).** **O navegador sai do processo do daemon** (como o A1 do Supernova): o Lightpanda passa a rodar num container próprio, sem os segredos da instância, com a saída pela conexão conferida. Vale mesmo que o resto desta PRD não seja feito. |
-| C2 | **Vale (mantenedor, 27/11).** Escopo (por pessoa, como o Supernova, ou por agente ou equipe) fechado na linha de base, medindo a memória da VPS. Um computador persistente por pessoa custa memória (o Supernova reserva 1,5 GB e liga até 4) e operação. Para equipes pequenas numa VPS, talvez **por agente nomeado** ou **por equipe**, não por pessoa. |
-| C3 | **Vale, no desenho do Supernova (mantenedor, 27/11); detalhe na linha de base:** isolamento.** gVisor (como o Supernova), Docker comum com `seccomp` e sem capacidades, ou microVM (Firecracker). |
-| C4 | **Vale, no desenho do Supernova (mantenedor, 27/11); detalhe na linha de base:** o despachante.** Tirar o socket do Docker do daemon (como o Supernova) é a mudança de segurança maior; hoje o `bash` precisa dele. |
-| C5 | **Vale, no desenho do Supernova (mantenedor, 27/11); detalhe na linha de base:** o portão.** No navegador, interceptar pedidos que mudam estado (o desenho do Supernova); no shell, saída só para repositórios de pacote, lista que cresce com aprovação. |
-| C6 | **Vale, no desenho do Supernova (mantenedor, 27/11); detalhe na linha de base:** cofre de senhas.** A pessoa passa a senha por comando; o código preenche o campo direto; nunca vai ao modelo nem ao histórico. Onde guardar (o `PersonSecretsPort` existente?) e se a voz pode ditar (o Supernova recusa: a transcrição passa por provider externo). |
-| C7 | **Vale, no desenho do Supernova (mantenedor, 27/11); detalhe na linha de base:** a tela.** Captcha e 2FA pedem uma pessoa: um link da tela (noVNC) por túnel, ou nada disso no Donkey. |
+| C2 | **Fechada (mantenedor, 13/12): por pessoa.** Um computador persistente por usuário, como o Supernova (volume, sessão e navegador próprios; apagar a pessoa apaga tudo — C-I7). O limite de ligados segue obrigatório (§8). |
+| C3 | **Fechada (mantenedor, 13/12): Docker comum endurecido.** seccomp, sem capacidades, `no-new-privileges`, rootfs read-only com tmpfs — o mesmo endurecimento do sandbox e do navegador de E25. Sem gVisor/microVM por ora. |
+| C4 | **Fechada (mantenedor, 13/12): despachante SIM.** Um processo separado (o mesmo binário, `donkey dispatch`) fica com o socket do Docker e executa operações com parâmetros fixos; o daemon fala com ele por socket Unix e **não tem mais acesso ao Docker** (C-I5). Sandbox e navegador passam por ele. |
+| C5 | **Fechada (mantenedor, 13/12): portão MÍNIMO.** Só o navegador intercepta o que muda estado (pedidos não-GET/submissões viram pedido de aprovação, com autorizações da PRD Aprovação). O shell **não** ganha lista de saída nova — vale o sandbox atual. |
+| C6 | **Fechada (mantenedor, 13/12):** senhas no **`PersonSecretsPort`** existente (cofre por pessoa); a pessoa registra por **comando de texto** (`/senha`) — **voz não dita senha** (a transcrição passa por provider externo). O preenchimento no navegador acontece no executor, sem o modelo ver (C-I3). |
+| C7 | **Fechada (mantenedor, 13/12): a tela SIM.** Link da tela por túnel curto (screencast CDP + entrada remota servida pelo daemon), **uma sessão, 15 minutos**, só para captcha/2FA — a pessoa resolve, o código não. |
 
 ## 4. Fora de escopo
 
@@ -132,28 +133,116 @@ conferido (PRD Rede, R1); fecha a janela de rebinding do navegador.
 - [ ] Teste de rebinding no navegador.
 - [ ] Commit: `fix(navegador): a saída vai ao endereço conferido`.
 
-### E26 — O despachante (se C4)
+### E26 — O despachante (C4)
 
-Etapas a escrever depois de C3 e C4: o serviço que liga, desliga e apaga
-containers com parâmetros fixos; o daemon sem o socket; o `bash` passando
-por ele.
+#### E26.0: Linha de base
 
-### E27 — O computador de cada um (se C2)
+Quem chama o Docker hoje (sandbox OCI do `bash`/`execute_code`, navegador
+em container de E25, mais alguém?), com que socket/caminho e que
+parâmetros cada chamador monta.
 
-Etapas a escrever depois de C2 e C3: um container persistente (por pessoa,
-agente ou equipe), volume próprio, liga quando usa e desliga parado, limite
-de ligados, apagado com a pessoa.
+**Aceite:**
+- [ ] `docs/relatorios/PRD-computador-despachante-base.md`.
 
-### E28 — O portão (se C5)
+#### E26.1: O serviço despachante
 
-Etapas a escrever depois de C5: interceptação no navegador, proxy de saída
-no shell, autorizações (uso único, da tarefa, por prazo) pelo caminho da
-PRD Aprovação.
+`donkey dispatch`: processo separado, único com o socket do Docker.
+Protocolo por socket Unix (JSON por conexão): operações com parâmetros
+**fixos** montados no despachante — `runOnce` (sandbox: entrada → saída,
+código de saída), `startBrowser`/`stopBrowser`/`inspect` (container
+nomeado do navegador). Templates de endurecimento (C3) aplicados no
+despachante, nunca aceitos do pedido.
 
-### E29 — Cofre de senhas e a tela (se C6 e C7)
+**Aceite:**
+- [ ] Testes com **Docker falso** (CLI scriptado que registra argv):
+  os parâmetros de endurecimento estão nos argv que o despachante monta,
+  e um pedido não injeta parâmetro nenhum.
 
-Etapas a escrever depois de C6 e C7: `/senha`, preenchimento sem o modelo,
-sessões guardadas; o link da tela para captcha e 2FA.
+#### E26.2: O daemon sem o socket
+
+Sandbox e navegador passam a falar com o despachante
+(`DONKEY_DISPATCH_SOCKET`; sem a env, o caminho direto de hoje continua
+para desenvolvimento). O daemon não executa mais `docker`/`podman`.
+
+**Aceite:**
+- [ ] Com o despachante desligado e a env ligada, `bash` e o navegador
+  falham fechados (erro nomeado), nunca caem para o caminho direto.
+- [ ] Busca no código do daemon: nenhuma chamada a `docker`/`podman`
+  fora do despachante (teste de arquitetura).
+
+### E27 — O computador de cada um (C2+C3)
+
+#### E27.1: O ciclo de vida
+
+Um container persistente **por pessoa** (volume próprio nomeado por
+usuário, fora do paddock): liga na primeira ferramenta que o usa, desliga
+após 15 min parado, **limite de ligados** configurável (padrão 4) com fila
+— quem chega com o limite cheio espera a vaga mais idosa ociosa, nunca
+derruba uma sessão ativa. Apagar a pessoa apaga volume e container (C-I7).
+
+**Aceite:**
+- [ ] Teste do ciclo com Docker falso: liga sob demanda, desliga ocioso,
+  respeita o limite, apaga com a pessoa.
+
+#### E27.2: `bash` e navegador dentro do computador
+
+`bash`/`execute_code` e o navegador da pessoa rodam **dentro** do
+computador dela (o arquivo entre SHELL-chamadas e a sessão do navegador
+persistem no volume); o paddock continua sendo a vista legível ligada por
+montagem somente onde as ferramentas `fs_*` já o veem.
+
+**Aceite:**
+- [ ] Um arquivo criado por um `bash` é lido pelo `bash` seguinte da
+  mesma pessoa (e não existe para outra); a sessão do navegador (cookie)
+  sobrevive entre turns da mesma pessoa.
+
+#### E27.3: Limites
+
+Teto de memória/CPU/disco por computador (parâmetros do despachante),
+sai no log e nas métricas quando um computador estoura.
+
+### E28 — O portão mínimo (C5)
+
+#### E28.1: Interceptação no navegador
+
+Via CDP (`Fetch`), todo pedido que **muda estado** (método não-GET ou
+submissão de formulário) pausa e vira um **pedido de aprovação** da PRD
+Aprovação (primeira linha com destino real, A-I2), com autorizações
+existentes por escopo — inclusive as permanentes/com prazo da E21
+(chave `browser:<origem>`). GETs e o resto do tráfego passam.
+
+**Aceite:**
+- [ ] Teste: POST de formulário sem "sim" nunca chega ao destino (o
+  servidor de teste não vê o pedido); com "sim" (botão, texto ou voz),
+  chega uma vez; com autorização permanente da origem, não pergunta.
+
+#### E28.2: O registro dos efeitos (C-I6)
+
+Cada tentativa barrada/libERada pelo portão vai para um registro no
+paddock (`state/gate-log.jsonl`): o que a pessoa ouve sobre um envio vem
+daí, não do relato do modelo.
+
+### E29 — Cofre de senhas e a tela (C6+C7)
+
+#### E29.1: `/senha` e o preenchimento
+
+`/senha <origem> <usuário> <senha>` por **texto** (áudio que transcreva
+para isso é recusado com explicação — C6), guardado no
+`PersonSecretsPort`. A ferramenta `browser_fill_login` preenche no
+executor (CDP) **sem o modelo ver**: nenhum prompt, transcrição ou log
+carrega o valor (C-I3, teste de vazamento).
+
+#### E29.2: A tela do captcha/2FA
+
+Screencast CDP + entrada remota servidos pelo daemon numa página-mínima,
+atrás de um **link de uso único, 15 minutos, uma sessão** (token opaco,
+nunca adivinhável; expira e revoga ao fechar). A pessoa resolve o
+captcha/2FA na tela dela; o agente vê só o fim do screencast quando o
+link expira.
+
+**Aceite:**
+- [ ] Teste: o link expira em 15 min, aceita uma sessão só, e nenhum
+  frame/entrada vaza para o histórico da conversa.
 
 ## 8. Riscos
 
