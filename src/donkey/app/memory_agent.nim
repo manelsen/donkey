@@ -68,9 +68,18 @@ proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
               for h in kept:
                 ids.add h.id
               memory.noteRecall(userId, ids)
-          let ctx = loadProfileOrContext(memory, userId)
+          let needsDump = needsMemoryDump(recallAttempted, keptHits)
+          ## Quem precisa do dump lê o contexto inteiro (que o adaptador já
+          ## entrega orçamentado em bytes): o `loadProfile` devolve
+          ## `memoryMd` vazio de propósito, então usá-lo aqui esvaziaria a
+          ## reserva justamente quando a recall não trouxe nada.
+          let ctx =
+            if needsDump and memory.loadContext != nil:
+              memory.loadContext(userId)
+            else:
+              loadProfileOrContext(memory, userId)
           let memSection =
-            if needsMemoryDump(recallAttempted, keptHits): ctx.memoryMd
+            if needsDump: ctx.memoryMd
             else: recalled
           ## Um rótulo por turno. `empty` diz se o orçamento do dump custa
           ## alguma coisa; `abstain` diz se o limiar cortou; a faixa de scores
