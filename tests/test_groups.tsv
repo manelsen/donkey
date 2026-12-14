@@ -328,3 +328,5 @@ g3	tests/domain/t_computer_pure.nim
 g3	tests/app/t_computer_runtime.nim
 g3	tests/domain/t_browser_gate_pure.nim
 g3	tests/app/t_browser_gate.nim
+g3	tests/domain/t_browser_login_pure.nim
+g3	tests/app/t_senha_command.nim

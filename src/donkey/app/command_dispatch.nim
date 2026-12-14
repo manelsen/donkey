@@ -136,6 +136,12 @@ proc localReply(env: CommandEnv; sm: SessionManager;
       replied(topic, "O cofre pessoal não está habilitado nesta instância.", failed = true)
     else:
       fromResult(topic, s.secret(userId, req.command.value, req.privateChat))
+  of lcaSenha:
+    ## E29.1/C6: login do navegador no cofre; a resposta nunca traz a senha.
+    if s.senha == nil:
+      replied(topic, "O cofre pessoal não está habilitado nesta instância.", failed = true)
+    else:
+      fromResult(topic, s.senha(userId, req.command.value, req.privateChat))
   of lcaEditor:
     if s.editor == nil:
       replied(topic, "Editores não estão habilitados nesta instância.", failed = true)

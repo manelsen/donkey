@@ -151,6 +151,7 @@ import donkey/app/editor_files
 from donkey/ports/command_services import CommandArgFn, GithubCommandFn
 import donkey/app/github_token
 import donkey/app/secret_command
+import donkey/app/senha_command
 import donkey/domain/gateway/dashboard_pure
 import donkey/domain/gateway/identity_pure
 import donkey/app/heartbeat
@@ -1303,6 +1304,12 @@ proc secretCommandFn(home: string): GithubCommandFn =
   proc(userId: UserId; value: string; privateChat: bool): Result[string, string] {.gcsafe.} =
     secretCommand(secrets, userId, value, privateChat)
 
+proc senhaCommandFn(home: string): GithubCommandFn =
+  ## E29.1/C6: o login do navegador no mesmo cofre da pessoa.
+  let secrets = personSecrets(home)
+  proc(userId: UserId; value: string; privateChat: bool): Result[string, string] {.gcsafe.} =
+    senhaCommand(secrets, userId, value, privateChat)
+
 proc editorCommandFn(editors: EditorRegistry): CommandArgFn =
   ## `/editor` on the channels; nil when the registry could not be opened.
   if editors.isNil: return nil
@@ -1722,7 +1729,8 @@ proc drainTelegramEvents(runtime:      var DaemonRuntime;
       proc(msg: InboundMessage; taskKind: TaskKind; payload: string) {.gcsafe.} =
         ensureSessionTask(runtimePtr[].sm, msg, services, runtimePtr[].msgSeq, taskKind, payload),
       skillRegistry(services.cfg.env), editorCommandFn(runtime.editors),
-      githubCommandFn(services.cfg.home), secretCommandFn(services.cfg.home)):
+      githubCommandFn(services.cfg.home), secretCommandFn(services.cfg.home),
+      senhaCommandFn(services.cfg.home)):
       if stagedReaction:
         completeReaction(runtime.presentationState, outboundPorts, msg.channel,
                          msg.userId, msg.channelId, statusMessageId(msg), false)
@@ -1939,7 +1947,8 @@ proc buildDaemonGatewayDrainer(ctx: DaemonContext;
   let cmdEnv = newChannelRuntimeEnv(
     memory, completeBuilder, modelCatalogLoader, toolsCount,
     toolClientsCount, ctx.runtime.daemonStartMs, skillRegistry(cfg.env),
-    editorCommandFn(ctx.runtime.editors), githubCommandFn(cfg.home), secretCommandFn(cfg.home))
+    editorCommandFn(ctx.runtime.editors), githubCommandFn(cfg.home),
+    secretCommandFn(cfg.home), senhaCommandFn(cfg.home))
 
   initGatewayDrainer(
     drainDiscord = proc(): bool =

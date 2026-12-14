@@ -42,6 +42,7 @@ type
     editor*:      CommandArgFn    ## /editor (E10.2): confirm a code, list, revoke
     github*:      GithubCommandFn ## /github (E11.2): the person's token, only in a private chat
     secret*:      GithubCommandFn ## /secret: the person's encrypted vault, only in a private chat
+    senha*:       GithubCommandFn ## /senha: browser logins in the vault (E29.1), text only
     channelPrefs*: proc(userId: UserId): Result[ChannelPrefs, string] {.gcsafe.}
     savePreference*: proc(userId: UserId; key, value: string): Result[void, string] {.gcsafe.}
     toolCounts*: proc(): ToolCounts {.gcsafe.}
