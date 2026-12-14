@@ -146,6 +146,8 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `DONKEY_TTS_VOICE` | Default voice (default: `alloy`) |
 | `DONKEY_ATTACHMENT_RETENTION_DAYS` | Remove files in each paddock's `attachments/` older than this many days, checked hourly. Unset or `0` keeps everything |
 | `IRC_TLS_CA` | Extra CA file for the IRC connection, in addition to the system CAs (e.g. a self-hosted server's own CA). Unset keeps the current behaviour exactly |
+| `DONKEY_COMPUTER_IMAGE` | Image for each person's persistent computer (E27.2; empty = throwaway sandbox per call, as before). With it, `bash` runs inside the person's own container so files and sessions persist between turns; requires `DONKEY_DISPATCH_SOCKET` |
+| `DONKEY_COMPUTER_MAX_RUNNING` | Most computers running at once (default 4). At the limit the oldest **idle** computer yields its slot; a use with every computer busy waits |
 | `DONKEY_BROWSER_IMAGE` | Browser image to run in its own container (E25.1; empty = browser subprocess inside the daemon, as before). The container receives no instance environment and publishes CDP on loopback only |
 | `DONKEY_BROWSER_RUNTIME` | Container runtime for the browser (default `docker`) |
 | `DONKEY_BROWSER_CHECKED_PROXY` | Set to `1` to route the browser's egress through the checked-address proxy even without a container image (with an image it is always on). Chromium/Edge honour it via `--proxy-server`; Lightpanda currently does not honour `--http-proxy` on navigation (the navigate result carries a warning) |

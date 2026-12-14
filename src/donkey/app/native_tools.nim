@@ -91,6 +91,7 @@ import ./approval_runtime
 import ./preference_commands
 import ../ports/approval
 import ../ports/dispatch
+import ./computer_runtime
 import ./editor_files
 import ./github_token
 import ../domain/gateway/identity_pure   # isApiUserId
@@ -163,6 +164,7 @@ type
     replyTo*:      string   ## inbound reply anchor, so a voice note stays in the forum topic
     sandboxMode*:  SandboxMode
     dispatch*:     DispatchPort  ## E26.2: o despachante (nil = caminho direto de dev)
+    computers*:    ComputerRuntime  ## E27.2: o computador da pessoa (nil = sandbox efêmero)
     sandboxRuntimeCmd*: string
     sandboxImage*: string
     sandboxAllowHostFallback*: bool
@@ -521,6 +523,20 @@ proc executeShellNativeTool(tc: ToolCallRequest;
   of BashToolName:
     let bashCtx = parseBashContext(j).valueOr:
       return handledError(error)
+    if ctx.computers != nil and ctx.sandboxMode == smOci:
+      ## E27.2/C2: com o computador da pessoa ligado, o shell roda DENTRO
+      ## dele — o que um `bash` cria o próximo lê (volume persistente), e
+      ## ninguém alcança o de outra pessoa (containers distintos).
+      let ran = ctx.computers.exec($ctx.uid, ctx.paddockDir,
+                                   @["sh", "-c", bashCtx.command],
+                                   epochMs(),
+                                   if bashCtx.timeoutSec > 0: bashCtx.timeoutSec
+                                   else: 120,
+                                   1_048_576)
+      if ran.isErr:
+        return handledError("Error: " & ran.error)
+      let run = ran.get()
+      return handledText(formatSandboxResult(run.output, run.exitCode))
     return handledOutcome(sandboxBash(ctx.process, ctx.fs, bashCtx.command, ctx.paddockDir,
                         ctx.sandboxMode, ctx.sandboxImage, ctx.sandboxRuntimeCmd,
                         ctx.sandboxAllowHostFallback, ctx.sandboxAllowNetwork,

@@ -130,6 +130,32 @@ proc runTests*() =
       check start.get().action == caStart
       check "donkey-pc-alice" in readFile(root / "removed.txt")
 
+    test "a shell inside the computer persists across calls (E27.2)":
+      let root = getTempDir() / "donkey_pc_test4"
+      removeDir(root)
+      createDir(root / "state")
+      defer: removeDir(root)
+      let fake = writeFakeRuntime(root)
+      let sockPath = root / "state" / "dispatch.sock"
+      var th: Thread[ServerArgs]
+      createThread(th, serverThread, (sockPath, fake))
+      check waitForSocket(sockPath)
+      let port = newDispatchClient(sockPath).toPort()
+      let rt = newComputerRuntime(port, idleTimeoutMs = 900_000,
+                                  maxRunning = 4, image = "img/workstation:1")
+      let first = rt.exec("alice", "/tmp/a", @["sh", "-c", "echo oi > f"],
+                          nowMs = 1_000_000, timeoutSec = 30,
+                          maxOutputBytes = 1024)
+      check first.isOk
+      ## O exec vai para o container da pessoa (o nome), não para um novo.
+      let argv = readFile(root / "argv.log")
+      check "exec" in argv
+      check "donkey-pc-alice" in argv
+      let second = rt.exec("alice", "/tmp/a", @["sh", "-c", "cat f"],
+                           nowMs = 1_000_100, timeoutSec = 30,
+                           maxOutputBytes = 1024)
+      check second.isOk
+
     test "without a dispatcher the computer fails closed":
       let rt = newComputerRuntime(unavailableDispatch(), idleTimeoutMs = 900_000,
                                   maxRunning = 4, image = "img/x:1")

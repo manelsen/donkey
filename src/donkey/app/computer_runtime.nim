@@ -78,6 +78,23 @@ proc ensure*(rt: ComputerRuntime; userId: string; paddockDir: string;
                           lastUsedMs: nowMs, startedMs: nowMs)
   ok(ComputerUse(action: caStart, name: plan.name))
 
+proc exec*(rt: ComputerRuntime; userId: string; paddockDir: string;
+           cmd: seq[string]; nowMs: int64; timeoutSec: int;
+           maxOutputBytes: int): Result[RunOnceOutcome, string]
+           {.gcsafe, raises: [].} =
+  ## E27.2: o comandos do shell rodam DENTRO do computador da pessoa: o
+  ## arquivo criado por um `bash` é lido pelo seguinte (o volume persiste)
+  ## e ninguém vê os de outra pessoa (containers diferentes).
+  let ready = rt.ensure(userId, paddockDir, nowMs)
+  if ready.isErr:
+    return err(ready.error)
+  if ready.get().action == caWait:
+    return err("no computer available now: every computer is in use")
+  let spec = ExecSpec(name: computerContainerName(userId), cmd: cmd,
+                      workdir: "/workspace", user: "1000:1000",
+                      timeoutSec: timeoutSec, maxOutputBytes: maxOutputBytes)
+  rt.dispatch.exec(spec)
+
 proc sweep*(rt: ComputerRuntime; nowMs: int64): seq[string] {.gcsafe, raises: [].} =
   ## The heartbeat calls this: idle computers go down and free their slots.
   rt.refresh(nowMs)

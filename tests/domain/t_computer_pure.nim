@@ -3,9 +3,10 @@
 ## mais idosa ociosa cede, nunca uma sessão ativa) e some com a pessoa
 ## (C-I7). Nada aqui toca I/O: o `app/computer_runtime` executa.
 
-import std/[sequtils, strutils, unittest]
+import std/[json, sequtils, strutils, unittest]
 import donkey/core/pipeops
 import donkey/domain/computer_pure
+import donkey/domain/dispatch_pure
 import donkey/domain/dispatch_pure
 
 proc computer(name: string; userId: string; state: ComputerState;
@@ -114,5 +115,30 @@ proc runTests*() =
       ## O paddock entra somente leitura: a vista legível, não a fonte.
       check argv.anyIt("target=/paddock" in it and "readonly" in it)
 
+proc runExecTests*() =
+  suite "commands inside the person's computer (E27.2)":
+    test "exec argv runs in the named computer with a fixed shape":
+      let spec = ExecSpec(name: "donkey-pc-alice",
+                          cmd: @["sh", "-c", "echo oi"], workdir: "/workspace",
+                          user: "1000:1000", timeoutSec: 30)
+      let argv = buildExecArgv("docker", spec)
+      check argv[0] == "docker"
+      check argv[1] == "exec"
+      check "donkey-pc-alice" in argv
+      ## O comando é o fim do argv, depois do nome do container.
+      check argv[^3 .. ^1] == @["sh", "-c", "echo oi"]
+      check "donkey-pc-alice" in argv
+      check "--workdir" in argv
+
+    test "exec rejects an invalid target or empty command":
+      let bad = parseExecSpec(%*{"name": "--privileged", "cmd": ["sh"]})
+      check bad.isErr
+      let empty = parseExecSpec(%*{"name": "donkey-pc-a", "cmd": []})
+      check empty.isErr
+      let unknown = parseExecSpec(%*{"name": "donkey-pc-a", "cmd": ["sh"],
+                                     "extra": 1})
+      check unknown.isErr
+
 when isMainModule:
   runTests()
+  runExecTests()
