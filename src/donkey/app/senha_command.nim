@@ -35,7 +35,10 @@ proc senhaCommand*(secrets: PersonSecretsPort; userId: UserId; value: string;
   if words[0].toLowerAscii in ["esquecer", "remover", "apagar"]:
     if words.len < 2:
       return err("Diga a origem: `/senha esquecer https://loja.example`.")
-    let origin = originOf(words[1])
+    ## Com maxsplit=1, `words[1]` traz o resto da linha; só o primeiro
+    ## token é a origem (PR-Agent no #375).
+    let rest = words[1].splitWhitespace
+    let origin = if rest.len > 0: originOf(rest[0]) else: ""
     if origin.len == 0:
       return err("A origem precisa ser http(s).")
     ? secrets.remove(userId, loginSecretName(origin))

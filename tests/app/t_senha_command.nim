@@ -56,6 +56,16 @@ proc runTests*() =
       check erased.isOk
       check "BROWSER_LOGIN:https://loja.example" notin store[]
 
+    test "esquecer takes only the origin, even with trailing words":
+      let store = newTable[string, string]()
+      store[]["BROWSER_LOGIN:https://loja.example"] =
+        """{"origin":"https://loja.example","user":"a","password":"b"}"""
+      let vault = fakeVault(store)
+      check senhaCommand(vault, UserId("u1"),
+                         "esquecer https://loja.example por favor",
+                         privateChat = false).isOk
+      check store[].len == 0
+
     test "a group never accepts a password; voice never either":
       let store = newTable[string, string]()
       let vault = fakeVault(store)
