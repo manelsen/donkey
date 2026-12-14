@@ -1,0 +1,11 @@
+{
+  "event": "device.logged_out",
+  "device_id": "628123456789@s.whatsapp.net",
+  "session_id": "org_2",
+  "timestamp": "2026-10-28T09:00:00Z",
+  "payload": {
+    "code": 401,
+    "reason": "logged out from another device",
+    "on_connect": true
+  }
+}

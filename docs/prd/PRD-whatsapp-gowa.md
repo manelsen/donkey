@@ -100,10 +100,16 @@ Duas promessas:
 
 Os de sempre (`CLAUDE.md`). Mais:
 
-- **Um GOWA falso** nos testes, com **payloads gravados do GOWA real** da
-  versão fixada (um script em `dev/gowa/`, como as fixtures do PRD Rede), não
-  JSON escrito à mão.
+- **Um GOWA falso** nos testes, com payloads da versão fixada (um script em
+  `dev/gowa/`).
 - **Nenhum teste fala com o WhatsApp.**
+- **Emenda (mantenedor, 14/12/2026):** as fixtures nascem dos exemplos oficiais
+  do upstream na tag fixada (`docs/openapi.yaml` + `docs/webhook-payload.md` do
+  GOWA v9.10.0), geradas por `dev/gowa/extrair_fixtures.py` e marcadas
+  PROVISÓRIAS em `tests/fixtures/gowa/` — não são tráfego gravado de um número
+  pareado. A re-gravação de tráfego real (mesmos nomes de arquivo) fica como
+  dívida explícita quando houver número de teste; até lá, o parser é tolerante
+  a campo ausente e os testes citam a fonte de cada fixture.
 
 ## 7. Invariantes (cada uma com teste)
 
@@ -127,13 +133,17 @@ Os de sempre (`CLAUDE.md`). Mais:
 #### E30.0: Linha de base e gravador
 
 Conferir a seção 2 contra o GOWA da versão escolhida (openapi e payloads);
-`dev/gowa/`: um GOWA real num container local, pareado com um número de
-teste, e um script que grava os webhooks e as respostas da API.
+`dev/gowa/`: um GOWA real num container local e o script de fixtures.
+
+**Emenda (14/12/2026):** o pareamento de um número de teste é adiado (decisão
+W-fix acima); a linha de base confere a spec oficial da tag pinada e o
+container real sem parear (sobe, exige basic auth, API por device), e as
+fixtures são derivadas dos exemplos oficiais, marcadas provisórias.
 
 **Aceite:**
-- [ ] `docs/relatorios/PRD-whatsapp-gowa-base.md` com a conferência.
-- [ ] Fixtures gravadas em `tests/fixtures/gowa/`, com a versão no nome.
-- [ ] Commit: `dev(gowa): linha de base e gravador`.
+- [x] `docs/relatorios/PRD-whatsapp-gowa-base.md` com a conferência.
+- [x] Fixtures (provisórias, derivadas da spec) em `tests/fixtures/gowa/v9.10.0/`.
+- [x] Commit: `dev(gowa): linha de base e gravador`.
 
 #### E30.1: O modo na configuração
 

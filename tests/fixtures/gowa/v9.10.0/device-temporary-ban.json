@@ -1,0 +1,12 @@
+{
+  "event": "device.temporary_ban",
+  "device_id": "628123456789@s.whatsapp.net",
+  "session_id": "org_2",
+  "timestamp": "2026-10-28T09:00:00Z",
+  "payload": {
+    "code": 101,
+    "reason": "you sent too many messages to people who don't have you in their address books",
+    "expires_in_seconds": 86400,
+    "expires_at": "2026-10-29T09:00:00Z"
+  }
+}

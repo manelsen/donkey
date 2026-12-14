@@ -1,0 +1,16 @@
+{
+  "event": "message",
+  "device_id": "628987654321@s.whatsapp.net",
+  "payload": {
+    "id": "3EB0C127D7BACC83D6A6",
+    "chat_id": "628987654321@s.whatsapp.net",
+    "from": "628123456789@s.whatsapp.net",
+    "from_name": "John Doe",
+    "timestamp": "2023-10-15T11:00:00Z",
+    "body": "Monthly report",
+    "document": {
+      "path": "statics/media/1752404965-document.pdf",
+      "caption": "Monthly report"
+    }
+  }
+}
