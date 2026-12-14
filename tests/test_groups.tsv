@@ -331,3 +331,4 @@ g3	tests/app/t_browser_gate.nim
 g3	tests/domain/t_browser_login_pure.nim
 g3	tests/app/t_senha_command.nim
 g3	tests/app/t_browser_login.nim
+g3	tests/domain/t_screen_pure.nim
