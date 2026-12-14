@@ -2809,8 +2809,6 @@ proc main =
   configureApprovalServiceFromEnv(
     newApprovalStore(cfg.home / "state" / "approvals.json").toApprovalPort(), cfg.env,
     newStandingApprovals(cfg.home / "state" / StandingApprovalsFile).toStandingPort())
-  ## E26.2/C4: com DONKEY_DISPATCH_SOCKET definida, o sandbox roda pelo
-  ## despachante e o daemon não fala com o runtime — nem como fallback.
   ## E26.2/C4: com DONKEY_DISPATCH_SOCKET definida, o sandbox e o
   ## navegador rodam pelo despachante e o daemon não fala com o runtime.
   let dispatchSock = dispatchSocketPath(cfg.env)

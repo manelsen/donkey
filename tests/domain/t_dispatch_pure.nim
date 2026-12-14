@@ -118,6 +118,25 @@ proc runCodeSpecTests*() =
       check "PYTHONUNBUFFERED=1" in argv
       check argv[^5 .. ^1] == @["python3", "-I", "-B", "-c", "print(1)"]
 
+    test "the dispatcher path matches the direct path (no hardening drift)":
+      ## PR-Agent no #367: os limites do despachante não podem divergir do
+      ## argv do caminho direto. Este teste amarra os dois ao mesmo pedido.
+      let direct = buildOciCodeArgv("docker", "python:3.12-alpine", "/tmp/ws",
+                                    1000, 1000, clPython, "print(1)",
+                                    "donkey-code-3")
+      let dispatched = buildRunOnceArgv("docker",
+        codeRunSpec("python:3.12-alpine", "/tmp/ws", 1000, 1000, clPython,
+                    "print(1)", "donkey-code-3", 30, 4096))
+      for flag in ["--network=none", "--read-only", "--cap-drop=ALL",
+                   "--memory=512m", "--pids-limit=128", "--init"]:
+        check flag in direct
+        check flag in dispatched
+      ## O comando final é o mesmo intérprete com o mesmo código.
+      check direct[^5 .. ^1] == dispatched[^5 .. ^1]
+      ## O workspace é o mesmo destino.
+      check direct.anyIt("/tmp/ws:/workspace" in it)
+      check dispatched.anyIt("/tmp/ws,target=/workspace" in it)
+
     test "the spec survives its own JSON round-trip":
       let spec = codeRunSpec("python:3.12-alpine", "/tmp/ws", -1, -1,
                              clShell, "echo hi", "donkey-code-2", 10, 1024)
