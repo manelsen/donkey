@@ -89,6 +89,9 @@ proc ensure*(rt: ComputerRuntime; userId: string; paddockDir: string;
     rt.fleet[index].state = csRunning
     rt.fleet[index].lastUsedMs = nowMs
     rt.fleet[index].startedMs = nowMs
+    ## Uma máquina que volta carrega o limite com que foi iniciada agora
+    ## (PR-Agent no #372: o entry antigo guardava o limite anterior).
+    rt.fleet[index].memoryMb = spec.memoryMb
   else:
     rt.fleet.add Computer(name: plan.name, userId: userId, state: csRunning,
                           lastUsedMs: nowMs, startedMs: nowMs,
