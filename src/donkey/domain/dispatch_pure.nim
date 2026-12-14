@@ -203,6 +203,11 @@ proc parseDispatchRequest*(node: JsonNode): Result[DispatchRequest, string] =
   of "computer_start":
     let run = ? parseRunSpec(node{"run"})
     ok(DispatchRequest(op: op, run: run))
+  of "volume_remove":
+    let name = node{"name"}.getStr("")
+    if not validName(name):
+      return err("dispatch: invalid volume target")
+    ok(DispatchRequest(op: op, name: name))
   of "browser_stop", "inspect":
     let name = node{"name"}.getStr("")
     if not validName(name):

@@ -74,6 +74,12 @@ proc toPort*(client: DispatchClient): DispatchPort =
     if resp.isErr:
       return err(resp.error)
     ok()
+  result.volumeRemove = proc(name: string): Result[void, string]
+      {.gcsafe, raises: [].} =
+    let resp = c.call(%*{"op": "volume_remove", "name": name}, 60_000)
+    if resp.isErr:
+      return err(resp.error)
+    ok()
   result.inspect = proc(name: string): Result[bool, string]
       {.gcsafe, raises: [].} =
     let resp = c.call(%*{"op": "inspect", "name": name}, 60_000)
