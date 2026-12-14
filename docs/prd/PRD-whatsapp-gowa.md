@@ -1,10 +1,10 @@
 [PRD]
 # PRD WhatsApp via GOWA: o WhatsApp como as pessoas usam, com o risco à vista
 
-> **Situação em 27/11/2026:** aprovada em princípio pelo mantenedor ("GOWA
-> vai bem", 27/11): o GOWA entra como **segundo modo** do canal WhatsApp,
-> ao lado da Cloud API. As decisões marcadas **[proposta]** ele confirma
-> antes da execução.
+> **Situação em 14/12/2026:** aprovada em princípio pelo mantenedor ("GOWA
+> vai bem", 27/11) e **W2 a W8 confirmadas como propostas em 14/12** pelo
+> mantenedor: o GOWA entra como **segundo modo** do canal WhatsApp, ao
+> lado da Cloud API, nos termos da tabela do §3.
 >
 > **Depende de:** nada novo; independe das outras PRDs da quinta rodada e
 > pode ser executada a qualquer momento. Destrava a proatividade no WhatsApp
@@ -72,13 +72,13 @@ Duas promessas:
 | # | Decisão |
 |---|---|
 | W1 | **Decidida (27/11):** o GOWA é um **segundo modo** do canal WhatsApp; a Cloud API continua. |
-| W2 | **[proposta]** O **mesmo canal** (`whatsapp`): a pessoa continua sendo o telefone, a mesma identidade nos dois modos. O modo é escolhido por número: `WHATSAPP_MODE = "cloud"` (padrão) ou `"gowa"` para o número padrão; `mode = "gowa"` num `[[bots]]` de WhatsApp. |
-| W3 | **[proposta]** O GOWA roda **fora do daemon**, num container próprio, com a versão **fixada por digest** (começando pela v9.10.0, a que o Supernova conferiu); o Donkey fala com ele por REST com basic auth, e ele com o Donkey pelo webhook assinado. Atualizar o GOWA é trocar o digest e regravar as fixtures. |
-| W4 | **[proposta]** A porta do GOWA só no **loopback** do host; o `doctor` recusa uma configuração que a publique em outro endereço. |
-| W5 | **[proposta]** **Grupos desligados por padrão** (`WHATSAPP_ALLOW_GROUPS=0`): uma mensagem de grupo é descartada sem leitura, com métrica; ligados, entram pela política de grupo que os outros canais já têm. |
-| W6 | **[proposta]** **A queda:** `device.logged_out` ou `device.temporary_ban` marca o canal como `down` no status, avisa o operador no log e **por outro canal** (o primeiro configurado entre Telegram, Discord, Signal), já com um código de pareamento novo quando for logout; `donkey ctl whatsapp pair <telefone>` gera outro. |
-| W7 | **[proposta]** **LID:** o par telefone↔LID é aprendido quando os dois chegam juntos e guardado; uma mensagem só com LID desconhecido é respondida pelo LID e a pessoa é tratada como nova até o par aparecer. |
-| W8 | **[proposta]** **O que o GOWA dá a mais e o Donkey usa:** nota de voz nativa (`ptt`) para `/voz`; a marca de **encaminhada** (M6 da PRD Mídia); sem janela de 24 h (a proatividade vale no modo GOWA, PRD Proatividade P7). |
+| W2 | **Confirmada (mantenedor, 14/12):** O **mesmo canal** (`whatsapp`): a pessoa continua sendo o telefone, a mesma identidade nos dois modos. O modo é escolhido por número: `WHATSAPP_MODE = "cloud"` (padrão) ou `"gowa"` para o número padrão; `mode = "gowa"` num `[[bots]]` de WhatsApp. |
+| W3 | **Confirmada (mantenedor, 14/12):** O GOWA roda **fora do daemon**, num container próprio, com a versão **fixada por digest** (começando pela v9.10.0, a que o Supernova conferiu); o Donkey fala com ele por REST com basic auth, e ele com o Donkey pelo webhook assinado. Atualizar o GOWA é trocar o digest e regravar as fixtures. |
+| W4 | **Confirmada (mantenedor, 14/12):** A porta do GOWA só no **loopback** do host; o `doctor` recusa uma configuração que a publique em outro endereço. |
+| W5 | **Confirmada (mantenedor, 14/12):** **Grupos desligados por padrão** (`WHATSAPP_ALLOW_GROUPS=0`): uma mensagem de grupo é descartada sem leitura, com métrica; ligados, entram pela política de grupo que os outros canais já têm. |
+| W6 | **Confirmada (mantenedor, 14/12):** **A queda:** `device.logged_out` ou `device.temporary_ban` marca o canal como `down` no status, avisa o operador no log e **por outro canal** (o primeiro configurado entre Telegram, Discord, Signal), já com um código de pareamento novo quando for logout; `donkey ctl whatsapp pair <telefone>` gera outro. |
+| W7 | **Confirmada (mantenedor, 14/12):** **LID:** o par telefone↔LID é aprendido quando os dois chegam juntos e guardado; uma mensagem só com LID desconhecido é respondida pelo LID e a pessoa é tratada como nova até o par aparecer. |
+| W8 | **Confirmada (mantenedor, 14/12):** **O que o GOWA dá a mais e o Donkey usa:** nota de voz nativa (`ptt`) para `/voz`; a marca de **encaminhada** (M6 da PRD Mídia); sem janela de 24 h (a proatividade vale no modo GOWA, PRD Proatividade P7). |
 
 ## 4. O que muda para quem usa
 
