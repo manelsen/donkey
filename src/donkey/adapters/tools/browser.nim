@@ -73,6 +73,7 @@ type
     gate*: BrowserGateFn          ## E28.1: pedido que muda estado pede autorização
     gateBlocks*: int              ## quantos pedidos o portão barrou
     login*: BrowserLoginFn        ## E29.1: login do cofre da pessoa, por origem (sem a senha passar pelo modelo)
+    screenLink*: ScreenLinkFn     ## E29.2: abre o link da tela da pessoa (sem frames via tool result)
     screencastActive*: bool       ## E29.2: a tela do captcha/2FA está sendo transmitida
     latestScreenFrame*: string    ## E29.2: o último frame (base64 jpeg) recebido
     checkedProxyPort*: int        ## E25.2: porta do proxy conferido no host (0 = desligado)
@@ -184,6 +185,16 @@ proc browserFillLoginSchema*(): ToolSchema =
     }
   )
 
+proc browserScreenSchema*(): ToolSchema =
+  ToolSchema(
+    name: "browser_screen",
+    description: "Open a screen link so the person can solve a captcha or " &
+                 "2FA code herself in the browser. Returns a one-use URL " &
+                 "(15 minutes, one session) for you to relay to her; you " &
+                 "never see the screen frames or what she types.",
+    inputSchema: %* {"type": "object", "properties": {}}
+  )
+
 proc browserScreenshotSchema*(): ToolSchema =
   ToolSchema(
     name: "browser_screenshot",
@@ -203,7 +214,8 @@ proc browserScreenshotSchema*(): ToolSchema =
 
 proc listTools*(bt: BrowserTools): Result[seq[ToolSchema], string] =
   ok(@[browserNavigateSchema(), browserContentSchema(), browserScreenshotSchema(),
-       browserClickSchema(), browserTypeSchema(), browserFillLoginSchema()])
+       browserClickSchema(), browserTypeSchema(), browserFillLoginSchema(),
+       browserScreenSchema()])
 
 # ── Internal CDP Helpers ─────────────────────────────────────────────────────
 
@@ -1319,6 +1331,29 @@ proc invokeCommand(bt: var BrowserTools; call: ToolCall): Result[ToolResult, str
     return ok(ToolResult(callId: call.id,
       output: $(%*{"status": "filled", "reply": fillLoginReply(stored)}), isError: false))
 
+  of "browser_screen":
+    ## E29.2/C7: liga o screencast aqui (a thread dona do CDP) e abre o
+    ## link de uso único da pessoa. O resultado é só o link — frame e
+    ## entrada não passam pelo histórico da conversa.
+    if bt.process == nil:
+      return ok(browserError(call.id, "browser not running - call browser_navigate first"))
+    let origin = originOf(bt.currentUrl)
+    if origin.len == 0:
+      return ok(browserError(call.id, "no page loaded - browser_navigate first"))
+    if bt.screenLink == nil:
+      return ok(browserError(call.id, "tela indisponível: o servidor de tela não está configurado nesta instância"))
+    let started = bt.liveScreen("start", "")
+    if started.isErr:
+      return ok(browserError(call.id, started.error))
+    let urlRes = bt.screenLink(call.userId, origin)
+    if urlRes.isErr:
+      discard bt.liveScreen("stop", "")
+      return ok(browserError(call.id, urlRes.error))
+    let url = urlRes.get()
+    return ok(ToolResult(callId: call.id,
+      output: $(%*{"url": url, "origin": origin, "expiresMinutes": 15,
+                   "reply": screenOpenedReply(url, origin)}), isError: false))
+
   of "browser_screenshot":
     let fullPageNode = call.input.getOrDefault("fullPage")
     let fullPage = not fullPageNode.isNil and fullPageNode.kind == JBool and fullPageNode.getBool()
@@ -1383,6 +1418,7 @@ proc newBrowserTools*(
   checkedProxyPort: int = 0;
   gate: BrowserGateFn = nil;
   login: BrowserLoginFn = nil;
+  screenLink: ScreenLinkFn = nil;
 ): BrowserTools =
   var resolvedBackend = backend
   if lightpandaPath.len > 0 and backend == bbAuto:
@@ -1402,6 +1438,7 @@ proc newBrowserTools*(
     checkedProxyPort: checkedProxyPort,
     gate: gate,
     login: login,
+    screenLink: screenLink,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
     process: nil,
@@ -1425,6 +1462,7 @@ type
     checkedProxyPort: int
     gateFactory: BrowserGateFactory   ## E28.1: monta o portão por pessoa
     loginFactory: BrowserLoginFactory ## E29.1: monta o leitor de login por pessoa
+    screenLinkFn: ScreenLinkFn      ## E29.2: abre o link da tela (serviço único do daemon)
     idleTimeoutSeconds: float
     timeoutMs: int
     shouldStop: BrowserStopCheck
@@ -1458,6 +1496,7 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
                              checkedProxyPort = 0;
                              gateFactory: BrowserGateFactory = nil;
                              loginFactory: BrowserLoginFactory = nil;
+                             screenLinkFn: ScreenLinkFn = nil;
                              idleTimeoutSeconds = 900.0;
                              timeoutMs = BrowserDefaultTimeoutMs;
                              shouldStop: BrowserStopCheck = nil
@@ -1475,6 +1514,7 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
     checkedProxyPort: checkedProxyPort,
     gateFactory: gateFactory,
     loginFactory: loginFactory,
+    screenLinkFn: screenLinkFn,
     idleTimeoutSeconds: idleTimeoutSeconds,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
@@ -1580,6 +1620,7 @@ proc invoke*(rt: BrowserToolRuntime; call: ToolCall): Result[ToolResult, string]
       checkedProxyPort = rt.checkedProxyPort,
       gate = (if rt.gateFactory != nil: rt.gateFactory(call.userId) else: nil),
       login = (if rt.loginFactory != nil: rt.loginFactory(call.userId) else: nil),
+      screenLink = rt.screenLinkFn,
       timeoutMs = rt.timeoutMs,
       shouldStop = rt.shouldStop,
     )

@@ -38,7 +38,7 @@ proc runTests*() =
       let result = bt.listTools()
       check result.isOk
       let tools = result.get()
-      check tools.len == 6
+      check tools.len == 7
 
     test "browser_navigate schema":
       let bt = BrowserTools()
@@ -84,6 +84,14 @@ proc runTests*() =
       ## A descrição diz que a senha nunca passa pelo modelo (C-I3).
       check "senha" in schema.description.toLowerAscii or
             "password" in schema.description.toLowerAscii
+
+    test "browser_screen schema: no arguments, the link is the result":
+      let bt = BrowserTools()
+      let schema = bt.listTools().get().filterIt(it.name == "browser_screen")[0]
+      check schema.inputSchema{"properties"}.kind == JObject
+      check "captcha" in schema.description.toLowerAscii or
+            "tela" in schema.description.toLowerAscii or
+            "screen" in schema.description.toLowerAscii
 
     test "browser_screenshot schema":
       let bt = BrowserTools()
@@ -144,6 +152,18 @@ proc runTests*() =
       check "browser not running" in tr.output
       check calls == 0
       check "s3nh4" notin tr.output
+
+    test "browser_screen needs a running browser and never opens a link without one":
+      var calls = 0
+      var bt = BrowserTools(currentUrl: "https://loja.example/captcha")
+      bt.screenLink = proc(userId, origin: string): Result[string, string]
+          {.gcsafe, raises: [].} =
+        inc calls
+        ok("https://tela.example/screen/tok")
+      let tr = bt.invoke(ToolCall(id: "s1", name: "browser_screen", input: %* {})).get()
+      check tr.isError
+      check "browser not running" in tr.output
+      check calls == 0
 
     test "browser_navigate rejects missing url":
       var bt = BrowserTools()
@@ -573,7 +593,7 @@ proc runTests*() =
 
     test "runtime port routes tool calls with a per-user key":
       let runtime = newBrowserToolRuntime(backend = bbOff)
-      check runtime.listTools().get().len == 6
+      check runtime.listTools().get().len == 7
       let port = runtime.toRuntimePort()
       let recognized = ToolCall(id: "x", name: "browser_content",
                                 input: %* {}, userId: "user-a")
@@ -691,7 +711,7 @@ proc runTests*() =
     test "toRuntimePort exposes the browser tools":
       let port = newBrowserTools(backend = bbOff).toRuntimePort()
       let tools = port.listTools().get()
-      check tools.len == 6
+      check tools.len == 7
       port.close()
 
   suite "screen screencast (E29.2)":

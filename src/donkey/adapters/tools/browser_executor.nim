@@ -9,6 +9,7 @@ import ../../core/pipeops
 import ../../domain/tools/browser_pure
 import ../../domain/browser_gate_pure
 import ../../domain/browser_login_pure
+import ../../domain/screen_pure
 import ../../ports/tool
 import ../http/std_http
 import ./browser
@@ -26,6 +27,7 @@ type
       checkedProxyPort: int
       gateFactory: BrowserGateFactory
       loginFactory: BrowserLoginFactory
+      screenLink: ScreenLinkFn
       port, timeoutMs: int
     of bjInvoke:
       id, name, inputJson: string
@@ -60,7 +62,7 @@ proc browserWorker(state: ptr BrowserWorkerState) {.thread.} =
     profileBaseDir = config.profileBaseDir, proxyServer = config.proxyServer,
     containerImage = config.containerImage, containerRuntime = config.containerRuntime,
     checkedProxyPort = config.checkedProxyPort, gateFactory = config.gateFactory,
-    loginFactory = config.loginFactory,
+    loginFactory = config.loginFactory, screenLinkFn = config.screenLink,
     port = config.port, timeoutMs = config.timeoutMs, http = http,
     shouldStop = proc(): bool {.gcsafe, raises: [].} = state[].abort.load())
   defer:
@@ -110,7 +112,8 @@ proc newBrowserExecutor*(backend: BrowserBackendKind; executablePath,
                          containerRuntime = "docker";
                          checkedProxyPort = 0;
                          gateFactory: BrowserGateFactory = nil;
-                         loginFactory: BrowserLoginFactory = nil): BrowserExecutor =
+                         loginFactory: BrowserLoginFactory = nil;
+                         screenLink: ScreenLinkFn = nil): BrowserExecutor =
   let state = cast[ptr BrowserWorkerState](allocShared0(sizeof(BrowserWorkerState)))
   state[].jobs.open(2)
   state[].replies.open(1)
@@ -119,7 +122,7 @@ proc newBrowserExecutor*(backend: BrowserBackendKind; executablePath,
     proxyServer: proxyServer, port: port, timeoutMs: timeoutMs,
     containerImage: containerImage, containerRuntime: containerRuntime,
     checkedProxyPort: checkedProxyPort, gateFactory: gateFactory,
-    loginFactory: loginFactory))
+    loginFactory: loginFactory, screenLink: screenLink))
   result = BrowserExecutor(state: state, lock: newAsyncLock())
   try:
     createThread(result.worker, browserWorker, state)

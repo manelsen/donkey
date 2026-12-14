@@ -81,6 +81,19 @@ func screenFor*(sessions: var ScreenSessions; token, cookie: string;
     return err("sessão de tela inválida para este link")
   ok(session)
 
+type
+  ScreenLinkFn* = proc(userId, origin: string): Result[string, string]
+      {.gcsafe.}
+    ## browser_screen: opens a link for that person at that origin and
+    ## returns its URL. Built by the app service; the adapter only calls.
+
+func screenOpenedReply*(url, origin: string): string =
+  ## O resultado da ferramenta para o modelo repassar à pessoa: o link e
+  ## o prazo — nunca um frame, nunca o que ela digitar.
+  "Tela aberta em " & origin & ": " & url &
+    " (15 minutos, uma sessão). Avise a pessoa para abrir o link e " &
+    "resolver o captcha/2FA ali; o que ela digitar não passa por você."
+
 # ── Remote input (person -> page) ─────────────────────────────────────────────
 
 type
