@@ -214,11 +214,14 @@ não dependem dela.
 
 - Revogar a chave da OpenRouter que foi colada numa conversa (criar outra) e
   conferir no painel o uso desde então.
-- Ativar o Backtrail: `donkey ctl secret set PERPLEXITY_API_KEY` e reiniciar;
-  confirmar por escrito o termo de não-treinamento da Perplexity.
+- Ativar o Backtrail: `donkey ctl secret set PERPLEXITY_API_KEY` e reiniciar.
+  (O mantenedor confirmou em 14/12/2026: a Perplexity não treina com os dados
+  enviados pela API — o termo de não-treinamento está confirmado; falta só a chave.)
 - Testar o streaming do Bedrock com credenciais reais da AWS.
-- Confirmar na documentação da Meta se um BSUID (`BR.…`) pode ser destinatário
-  de resposta (WA-009).
+- BSUID (WA-009): confirmado na doc da Meta em 14/12/2026 — pode ser
+  destinatário via campo `recipient` (sem `to`), exceto templates de
+  autenticação (erro 131062). Fica o follow-up de código: responder com
+  `recipient` quando o remetente vier só como BSUID (ver `docs/topics/channels.md`).
 
 ## 10. Como cada frente é executada
 

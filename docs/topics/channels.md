@@ -700,6 +700,12 @@ agent     = "suporte"      # {home}/agents/suporte.toml
   (`phone_number_id = "…"` instead of `token_env`): the numbers share the
   account's token and webhook, and the number a message was sent to picks
   the bot. A number this instance does not serve is still ignored.
+- A user identified only by a BSUID (no phone number shared) is reachable:
+  send with `recipient` set to the BSUID (or its parent BSUID) and no `to`
+  (Meta docs, "Send to a BSUID", graph v27.0). Authentication templates are
+  the exception — those must go to the phone number (error 131062). The
+  adapter currently always sends with `to`; BSUID-shaped recipients are
+  the remaining WA-009 follow-up.
 - On Teams a bot is another Azure Bot (`app_id = "…"` and
   `secret_env = "…"`, the variable with its password) on the same
   `/webhook/teams` route: the audience of the connector's token says which
