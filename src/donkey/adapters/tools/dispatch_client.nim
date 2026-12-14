@@ -62,6 +62,12 @@ proc toPort*(client: DispatchClient): DispatchPort =
     if resp.isErr:
       return err(resp.error)
     ok(resp.get(){"id"}.getStr(""))
+  result.computerStart = proc(spec: RunOnceSpec):
+      Result[string, string] {.gcsafe, raises: [].} =
+    let resp = c.call(computerStartRequestJson(spec), 120_000)
+    if resp.isErr:
+      return err(resp.error)
+    ok(resp.get(){"id"}.getStr(""))
   result.browserStop = proc(name: string): Result[void, string]
       {.gcsafe, raises: [].} =
     let resp = c.call(%*{"op": "browser_stop", "name": name}, 120_000)
