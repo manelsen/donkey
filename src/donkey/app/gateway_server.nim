@@ -17,8 +17,8 @@ import ../domain/providers/openai_compat
 import ../domain/gateway/auth_pure
 import ../domain/gateway/routing_pure
 import ../domain/gateway/dashboard_html
-import ../domain/gateway/identity_pure
 import ../domain/gateway/dashboard_pure
+import ../domain/gateway/identity_pure
 import ../domain/gateway/redact_pure
 import ../domain/gateway/capacity_pure as capacity
 import ../domain/gateway/chat_response

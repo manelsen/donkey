@@ -46,6 +46,8 @@ export utility_tools   # performCalc, performRenderMermaid, performInspectImage,
 export audio_tools     # performTranscribe, performSpeech
 export task_tools      # performTask, nextJobId, buildTaskStartedText,
 
+export code_tools      # parseCodeRequest, runCodeRequestAsync, codeConfigFromEnv
+
 # ── Contract and dispatch (public API stability) ─────────────────────────────
 
 import ./native_tools_types

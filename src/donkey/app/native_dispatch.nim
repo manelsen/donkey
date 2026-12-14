@@ -65,7 +65,6 @@ import ./tools/audio_tools
 import ./tools/task_tools
 import ./tools/code_tools
 import ./tools/file_tools
-import ./tools/github_git_tools
 import ./tools/memory_ingest_io
 import ./credential_runtime
 import ./named_agents

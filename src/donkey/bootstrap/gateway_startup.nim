@@ -27,8 +27,6 @@ import donkey/adapters/channel/mattermost_socket
 import donkey/adapters/channel/mattermost
 import ./daemon_types
 
-proc mattermostSocketHttp*(): HttpRuntimePort {.nimcall, gcsafe.}
-
 proc startOptionalDiscordGateway*(dcAdapter: var DiscordAdapter;
                                  discordToken: string;
                                  discordGuildId: string;
@@ -86,6 +84,11 @@ proc startOptionalWeChatGateway*(wechatAppId: string; log: Logger) =
     log.info("WECHAT_APP_ID not set — WeChat disabled")
     return
   log.info("WeChat enabled; callbacks on the webhook receiver at " & WeChatPath)
+
+proc mattermostSocketHttp*(): HttpRuntimePort {.nimcall, gcsafe.} =
+  ## Built on the Mattermost socket thread (see MattermostHttpFactory).
+  newStdHttpAdapter(timeout = 15, maxRetries = 2,
+                    circuitBreaker = false).toRuntimePort()
 
 proc startOptionalMattermostGateway*(url, token: string; asProcess: bool; log: Logger) =
   if url.len == 0 and token.len == 0:
@@ -241,8 +244,3 @@ proc startOptionalQQGateway*(qqAdapter: var QQChannelAdapter;
     log.info("QQ official gateway started")
   of qbkNone:
     discard
-
-proc mattermostSocketHttp*(): HttpRuntimePort {.nimcall, gcsafe.} =
-  ## Built on the Mattermost socket thread (see MattermostHttpFactory).
-  newStdHttpAdapter(timeout = 15, maxRetries = 2,
-                    circuitBreaker = false).toRuntimePort()

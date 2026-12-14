@@ -241,8 +241,6 @@ proc offLoopMcpToken*(dir, serverUrl: string; env: Environment): McpHttpTokenAsy
     except CatchableError as e:
       return err("oauth: " & e.msg)
 
-  ## Forward: defined below with the command factories that share it.
-
 proc loadDaemonToolBundle*(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
   for entry in loadToolRegistry(cfg.home / "tools.toml"):
     var port: ToolRuntimePort

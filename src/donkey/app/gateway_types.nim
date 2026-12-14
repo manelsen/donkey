@@ -88,8 +88,8 @@ type
     authToken*:       string
     editors*:         EditorRegistry   ## nil = no editor routes (E10.2)
     approvalInput*:   GatewayApprovalInputFn
+      ## An approval's button pressed in the editor (E10.4); nil = refused.
     editorFiles*:     EditorFileRequests  ## E10.5: answers to requests sent to the editor
     a2a*:             A2aServer        ## nil = no A2A routes (E13.4)
     a2aCard*:         string           ## the agent card, JSON
-      ## An approval's button pressed in the editor (E10.4); nil = refused.
     log*:             Logger
