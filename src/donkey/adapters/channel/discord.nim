@@ -119,10 +119,6 @@ const
   DiscordGatewayUrl = "wss://gateway.discord.gg"
   DiscordIntents    = 37376  ## GUILD_MESSAGES(512) + DIRECT_MESSAGES(4096) + MESSAGE_CONTENT(32768)
 
-proc epochMs(): int64 =
-  let t = getTime()
-  t.toUnix() * 1000 + (t.nanosecond div 1_000_000)
-
 func messageEventOf*(r: DsParseResult): DiscordRawEvent =
   ## The event of a parsed MESSAGE_CREATE: live (gateway) and recovered
   ## (REST backfill) messages take the same shape, attachments included.
