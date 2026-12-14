@@ -7,6 +7,7 @@ import donkey/core/pipeops
 import donkey/domain/computer_pure
 import donkey/domain/dispatch_pure
 import donkey/app/computer_runtime
+import donkey/app/metrics
 import donkey/adapters/tools/dispatch_server
 import donkey/adapters/tools/dispatch_client
 import donkey/ports/dispatch
@@ -160,6 +161,28 @@ proc runTests*() =
       ## Um comando que rodou conta como uso: a varredura não para a máquina
       ## no meio de uma sessão de trabalho (PR-Agent no #370).
       check rt.sweep(nowMs = 1_000_200).len == 0
+
+    test "the fleet gauge follows removals and real limits (PR-Agent #371)":
+      let root = getTempDir() / "donkey_pc_test5"
+      removeDir(root)
+      createDir(root / "state")
+      defer: removeDir(root)
+      let fake = writeFakeRuntime(root)
+      let sockPath = root / "state" / "dispatch.sock"
+      var th: Thread[ServerArgs]
+      createThread(th, serverThread, (sockPath, fake))
+      check waitForSocket(sockPath)
+      let port = newDispatchClient(sockPath).toPort()
+      let rt = newComputerRuntime(port, idleTimeoutMs = 900_000,
+                                  maxRunning = 4, image = "img/workstation:1")
+      initMetrics()
+      discard rt.ensure("alice", "/tmp/a", nowMs = 1_000_000)
+      check metricsSnapshot().computersRunning == 1
+      check metricsSnapshot().computersMemoryMb == 1536   ## o limite real
+      discard rt.remove("alice", nowMs = 1_000_100)
+      ## Depois de remover, o gauge não fica velho.
+      check metricsSnapshot().computersRunning == 0
+      check metricsSnapshot().computersMemoryMb == 0
 
     test "without a dispatcher the computer fails closed":
       let rt = newComputerRuntime(unavailableDispatch(), idleTimeoutMs = 900_000,

@@ -24,6 +24,7 @@ type
     state*:      ComputerState
     lastUsedMs*: int64  ## last tool use; drives the idle sweep
     startedMs*:  int64
+    memoryMb*:   int    ## o limite reservado (para a métrica da frota)
 
   ComputerAction* = enum
     caReuse  ## the person's computer is up: use it as it is
