@@ -4,7 +4,7 @@
 ## the person hears about (C-I6: the effect is told by the gate's
 ## record, never by the model's account).
 
-import std/[strutils]
+import std/[strutils, uri]
 
 type
   GateDecision* = enum
@@ -46,28 +46,26 @@ func gateDecision*(verb: string; url: string): GateDecision =
 
 func originOf*(url: string): string =
   ## scheme://host[:port] — a query, a path or userinfo never reach the
-  ## key (and never reach the log).
+  ## key (and never reach the log). `std/uri` splits the authority
+  ## properly, inclusive de uma senha com `/` nela (PR-Agent no #374).
   let value = url.strip
-  let schemeEnd = value.find("://")
-  if schemeEnd <= 0:
+  if value.len == 0:
     return ""
-  let scheme = value[0 ..< schemeEnd].toLowerAscii
+  let parsed = try:
+    parseUri(value)
+  except CatchableError:
+    return ""
+  let scheme = parsed.scheme.toLowerAscii
   if scheme notin ["http", "https"]:
     return ""
-  var rest = value[schemeEnd + 3 .. ^1]
-  let slash = rest.find('/')
-  if slash >= 0:
-    rest = rest[0 ..< slash]
-  let question = rest.find('?')
-  if question >= 0:
-    rest = rest[0 ..< question]
-  ## userinfo (user:pass@host) sai: credencial nunca vai para chave nem log.
-  let at = rest.rfind('@')
-  if at >= 0:
-    rest = rest[at + 1 .. ^1]
-  if rest.len == 0:
+  let host = parsed.hostname
+  if host.len == 0:
     return ""
-  scheme & "://" & rest
+  let shown = if ':' in host: "[" & host & "]" else: host
+  if parsed.port.len > 0:
+    scheme & "://" & shown & ":" & parsed.port
+  else:
+    scheme & "://" & shown
 
 func gateKey*(url: string): string =
   ## The standing-permission key for the destination, or "" when the URL

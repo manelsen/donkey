@@ -22,6 +22,22 @@ proc runTests*() =
       check gateKey("https://outra.example/") != gateKey("https://loja.example/")
       check gateKey("não-é-url").len == 0
 
+    test "userinfo never leaks into the key or the log":
+      ## Uma senha com `/` é inválida na RFC e vem percent-encodada
+      ## (%2F); com ela a autoridade é lida certo e a credencial sai.
+      check originOf("https://user:pa%2Fss@host.example/path") ==
+        "https://host.example"
+      check gateKey("https://user:pa%2Fss@host.example/path") ==
+        "browser:https://host.example"
+      check "pa%2Fss" notin gateKey("https://user:pa%2Fss@host.example/p")
+      let line = gateLogLine(1, "alice", "POST",
+                             "https://user:segredo@host.example/a",
+                             goBlocked, "sem autorização")
+      check "segredo" notin line
+      check "host.example" in line
+      ## E a porta entra na origem (autorizar :443 não vale para :8443).
+      check originOf("https://host.example:8443/x") == "https://host.example:8443"
+
     test "safe-method requests never need a key":
       check gateKey("https://loja.example/") != ""
       check gateDecision("GET", "https://loja.example/") == gdAllow
