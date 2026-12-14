@@ -92,6 +92,7 @@ func localActionTopic*(action: LocalCommandAction): ReplyTopic =
   of lcaEditor:           rtEditor
   of lcaGithub:           rtGithub
   of lcaSecret:           rtSecret
+  of lcaSenha:            rtSecret
   of lcaNone:             rtUnsupported
 
 func replied*(topic: ReplyTopic; text: string; failed = false): CommandOutcome =

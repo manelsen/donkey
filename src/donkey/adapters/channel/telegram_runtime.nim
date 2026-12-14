@@ -118,10 +118,11 @@ proc telegramCommandEnv(memory: MdFileAdapter;
                         skillRegistry = "";
                         editor: CommandArgFn = nil;
                         github: GithubCommandFn = nil;
-                        secret: GithubCommandFn = nil): CommandEnv =
+                        secret: GithubCommandFn = nil;
+                        senha: GithubCommandFn = nil): CommandEnv =
   CommandEnv(services: newCommandServices(memory, completeBuilder, modelCatalogLoader,
                                           toolsCount, toolClientsCount, daemonStartMs,
-                                          skillRegistry, editor, github, secret))
+                                          skillRegistry, editor, github, secret, senha))
 
 proc telegramCommandRequest(msg: InboundMessage; command: CommandDecision;
                             tgAdapter: TelegramAdapter;
@@ -617,7 +618,8 @@ proc handleTelegramCommand*(sm: var SessionManager;
                             skillRegistry = "";
                             editor: CommandArgFn = nil;
                             github: GithubCommandFn = nil;
-                            secret: GithubCommandFn = nil): bool =
+                            secret: GithubCommandFn = nil;
+                            senha: GithubCommandFn = nil): bool =
   ## Every Telegram command goes through the shared dispatcher. Telegram only
   ## presents: the menu as a keyboard, a refreshed config keyboard after
   ## /reasoning, markdown and progress texts, and the group refusal for
@@ -727,7 +729,8 @@ proc handleTelegramMessage*(msg: InboundMessage;
                             skillRegistry = "";
                             editor: CommandArgFn = nil;
                             github: GithubCommandFn = nil;
-                            secret: GithubCommandFn = nil): bool =
+                            secret: GithubCommandFn = nil;
+                            senha: GithubCommandFn = nil): bool =
   ## Behavior derived from hermes-agent (MIT) fix 1e18e0503f; see
   ## docs/hermes-mining/telegram/CASES.md#tg-015
   ##
@@ -797,4 +800,5 @@ proc handleTelegramMessage*(msg: InboundMessage;
   handleTelegramCommand(sm, msg, command, tgAdapter, presentationState, memory,
                         completeBuilder, modelCatalogLoader, toolsCount,
                         toolClientsCount, msgSeq, daemonStartMs, logger,
-                        ensureTaskSession, skillRegistry, editor, github, secret)
+                        ensureTaskSession, skillRegistry, editor, github, secret,
+                        senha)

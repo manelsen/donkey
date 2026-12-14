@@ -349,7 +349,8 @@ proc newCommandServices*(memory: MdFileAdapter;
                          skillRegistry = "";
                          editor: CommandArgFn = nil;
                          github: GithubCommandFn = nil;
-                         secret: GithubCommandFn = nil): CommandServicesPort =
+                         secret: GithubCommandFn = nil;
+                         senha: GithubCommandFn = nil): CommandServicesPort =
   ## `skillRegistry` is where `/skill` searches and installs ("" is the
   ## public registry); the daemon passes `CLAWHUB_REGISTRY` from the snapshot.
   CommandServicesPort(
@@ -370,6 +371,7 @@ proc newCommandServices*(memory: MdFileAdapter;
     editor: editor,
     github: github,
     secret: secret,
+    senha: senha,
     clearMemory: proc(userId: UserId): Result[void, string] {.gcsafe.} =
       try:
         memory.clearMemory(userId)
