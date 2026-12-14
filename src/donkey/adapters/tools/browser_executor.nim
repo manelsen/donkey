@@ -14,9 +14,10 @@ import ../http/std_http
 import ./browser
 
 type
-  BrowserJobKind = enum bjConfigure, bjInvoke, bjEvictIdle, bjStop
+  BrowserJobKind = enum bjConfigure, bjInvoke, bjScreen, bjEvictIdle, bjStop
 
   BrowserJob = object
+    userId: string  ## invoke/screen: de quem é o navegador
     case kind: BrowserJobKind
     of bjConfigure:
       backend: BrowserBackendKind
@@ -27,7 +28,9 @@ type
       loginFactory: BrowserLoginFactory
       port, timeoutMs: int
     of bjInvoke:
-      id, name, inputJson, userId: string
+      id, name, inputJson: string
+    of bjScreen:
+      op, payloadJson: string
     of bjEvictIdle, bjStop:
       discard
 
@@ -74,6 +77,19 @@ proc browserWorker(state: ptr BrowserWorkerState) {.thread.} =
         except CatchableError as e:
           discard runtime.closeUser(job.userId)
           err(Result[ToolResult, string], e.msg)
+      state[].replies.send(reply)
+    of bjScreen:
+      ## E29.2: a tela da pessoa — o resultado viaja como ToolResult de
+      ## transporte; quem chama (screen) desembrulha. Um frame aqui é
+      ## imagem para a tela dela, nunca para o histórico da conversa.
+      let screened = runtime.screen(job.userId, job.op, job.payloadJson)
+      let reply = if screened.isOk:
+                    ok(Result[ToolResult, string],
+                       ToolResult(callId: "screen", output: screened.get()))
+                  else:
+                    ok(Result[ToolResult, string],
+                       ToolResult(callId: "screen", output: screened.error,
+                                  isError: true))
       state[].replies.send(reply)
     of bjEvictIdle:
       runtime.evictIdle()
@@ -141,6 +157,34 @@ proc invoke(executor: BrowserExecutor; call: ToolCall):
           executor.state[].abort.store(true)
     await sleepAsync(BrowserPollInterval)
   return err(Result[ToolResult, string], "browser is shutting down")
+
+proc screen*(executor: BrowserExecutor; userId, op, payloadJson: string):
+    Future[Result[string, string]] {.async.} =
+  ## E29.2: one screen op on the person's browser, serialized with tool
+  ## calls on the same worker. The reply rides the ToolResult channel;
+  ## an isError reply becomes an Err here.
+  await executor.lock.acquire()
+  defer: executor.lock.release()
+  if executor.pending:
+    discard await executor.takeReply()
+  while not executor.closing:
+    executor.state[].abort.store(false)
+    if executor.state[].jobs.trySend(BrowserJob(kind: bjScreen, op: op,
+        payloadJson: payloadJson, userId: userId)):
+      executor.pending = true
+      try:
+        let reply = await executor.takeReply()
+        if reply.isErr:
+          return err(Result[string, string], reply.error)
+        let tr = reply.get()
+        if tr.isError:
+          return err(Result[string, string], tr.output)
+        return ok(tr.output)
+      finally:
+        if executor.pending and not executor.closing:
+          executor.state[].abort.store(true)
+    await sleepAsync(BrowserPollInterval)
+  return err(Result[string, string], "browser is shutting down")
 
 proc evictIdle*(executor: BrowserExecutor) =
   if not executor.closing and not executor.pending:

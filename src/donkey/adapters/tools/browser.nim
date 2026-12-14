@@ -25,6 +25,7 @@ import ../../core/pipeops
 import ../../domain/tools/browser_pure
 import ../../domain/browser_gate_pure
 import ../../domain/browser_login_pure
+import ../../domain/screen_pure
 import ../../domain/tools/web_fetch_helpers
 import ../../adapters/channel/ws_client
 import ../network/dns_resolver
@@ -72,6 +73,8 @@ type
     gate*: BrowserGateFn          ## E28.1: pedido que muda estado pede autorização
     gateBlocks*: int              ## quantos pedidos o portão barrou
     login*: BrowserLoginFn        ## E29.1: login do cofre da pessoa, por origem (sem a senha passar pelo modelo)
+    screencastActive*: bool       ## E29.2: a tela do captcha/2FA está sendo transmitida
+    latestScreenFrame*: string    ## E29.2: o último frame (base64 jpeg) recebido
     checkedProxyPort*: int        ## E25.2: porta do proxy conferido no host (0 = desligado)
     timeoutMs*: int               ## per-CDP-command and navigation budget
     shouldStop: BrowserStopCheck
@@ -322,6 +325,24 @@ proc handleCdpEvent*(bt: var BrowserTools; resp: JsonNode) =
           elif kind == brkServiceWorker:
             bt.policyViolation = "service worker script blocked: " & requestUrl
         bt.lastNetworkActivity = epochTime()
+  of "Page.screencastFrame":
+    ## E29.2: o frame vai para a tela da pessoa (servida pelo daemon) e o
+    ## ack libera o próximo. Um frame gigante demais não é guardado — o
+    ## próximo, menor, chega em seguida (everyNthFrame=1).
+    let frameData = params{"data"}.getStr("")
+    if frameData.len > 0 and frameData.len <= 2_000_000:
+      bt.latestScreenFrame = frameData
+      bt.screencastActive = true
+    let sessNode = params{"metadata"}{"sessionId"}
+    let ackSession = if sessNode != nil and sessNode.kind == JInt:
+                       $sessNode.getInt()
+                     elif sessNode != nil:
+                       sessNode.getStr("")
+                     else:
+                       ""
+    if ackSession.len > 0:
+      bt.fireCdpCommand("Page.screencastFrameAck", %*{"sessionId": ackSession})
+    bt.lastNetworkActivity = epochTime()
   of "Network.requestWillBeSent":
     let requestId = params{"requestId"}.getStr("")
     let redirect = params{"redirectResponse"}
@@ -790,6 +811,50 @@ proc takeScreenshot*(bt: var BrowserTools; fullPage: bool): Result[string, strin
                " bytes; retry with fullPage=false or a smaller viewport")
   return ok(pngData)
 
+# ── Screen (E29.2/C7): screencast + remote input for captcha/2FA ──
+
+proc liveScreen*(bt: var BrowserTools; op, payloadJson: string):
+    Result[string, string] =
+  ## One screen operation on this person's browser. Frames and typed
+  ## input exist only between the person's browser and here — never in a
+  ## tool result for the model (destroyed after the frame is served).
+  case op
+  of "start":
+    if bt.process == nil:
+      return err("browser not running - call browser_navigate first")
+    if bt.policyViolation.len > 0:
+      return err("browser policy violation: " & bt.policyViolation)
+    ? activatePage(bt)
+    let started = bt.sendCdpCommand("Page.startScreencast", %*{
+      "format": "jpeg", "quality": 70,
+      "maxWidth": 1280, "maxHeight": 720, "everyNthFrame": 1})
+    if started.isErr:
+      return err("cannot start screencast: " & started.error)
+    bt.screencastActive = true
+    bt.latestScreenFrame = ""
+    ok("started")
+  of "frame":
+    if bt.process == nil:
+      return err("browser not running - call browser_navigate first")
+    ok(bt.latestScreenFrame)
+  of "input":
+    if bt.process == nil:
+      return err("browser not running - call browser_navigate first")
+    let inp = ? parseScreenInput(payloadJson)
+    let (cdpMethod, params) = cdpInput(inp)
+    let sent = bt.sendCdpCommand(cdpMethod, params)
+    if sent.isErr:
+      return err("screen input failed: " & sent.error)
+    ok("sent")
+  of "stop":
+    if bt.screencastActive and bt.process != nil and bt.ws.sock != nil:
+      discard bt.sendCdpCommand("Page.stopScreencast")
+    bt.screencastActive = false
+    bt.latestScreenFrame = ""
+    ok("stopped")
+  else:
+    err("unknown screen op: " & op)
+
 # ── Lifecycle ───────────────────────────────────────────────────────────────
 
 proc resolveBrowserExecutable(bt: BrowserTools): Result[tuple[kind: BrowserBackendKind, exe: string], string] =
@@ -1123,6 +1188,8 @@ proc close*(bt: var BrowserTools) =
   bt.pendingRequestIds.setLen(0)
   bt.lastNetworkActivity = 0.0
   bt.fetchEnabled = false
+  bt.screencastActive = false
+  bt.latestScreenFrame = ""
   bt.blockedRequests = 0
   bt.blockedWebSockets = 0
   bt.blockedServiceWorkers = 0
@@ -1537,6 +1604,23 @@ proc invoke*(rt: BrowserToolRuntime; call: ToolCall): Result[ToolResult, string]
   if rt.byUser[key][].needsRecreate:
     rt.byUser.del(key)
   res
+
+proc screen*(rt: BrowserToolRuntime; userId, op, payloadJson: string):
+    Result[string, string] =
+  ## E29.2: one screen op on that person's browser. A frame poll first
+  ## drains the CDP socket briefly — screencast frames only move while
+  ## this thread is reading it.
+  if not rt.onOwnerThread():
+    return err("browser runtime used from a non-owner thread")
+  let key = browserUserKey(userId)
+  if key notin rt.byUser:
+    return err("browser not running - call browser_navigate first")
+  let bt = rt.byUser[key]
+  if bt[].needsRecreate:
+    return err("browser not running - call browser_navigate first")
+  if op == "frame" and bt[].ws.sock != nil:
+    bt[].drainPendingEvents(80)
+  bt[].liveScreen(op, payloadJson)
 
 proc close*(rt: BrowserToolRuntime): Result[void, string] =
   if not rt.onOwnerThread():

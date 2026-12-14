@@ -694,6 +694,39 @@ proc runTests*() =
       check tools.len == 6
       port.close()
 
+  suite "screen screencast (E29.2)":
+
+    test "a screencast frame event stores the latest frame":
+      var bt = BrowserTools()
+      bt.handleCdpEvent(%*{
+        "method": "Page.screencastFrame",
+        "params": {
+          "data": "QUJD",  # "ABC" em base64
+          "metadata": {"sessionId": 7},
+        },
+      })
+      check bt.latestScreenFrame == "QUJD"
+      check bt.screencastActive
+      bt.handleCdpEvent(%*{
+        "method": "Page.screencastFrame",
+        "params": {"data": "REVG", "metadata": {"sessionId": 7}},
+      })
+      check bt.latestScreenFrame == "REVG"
+
+    test "screen ops need a running browser; stop clears the frame":
+      var bt = BrowserTools()
+      check bt.liveScreen("start", "").isErr
+      check bt.liveScreen("input", "{}").isErr
+      bt.latestScreenFrame = "QUJD"
+      let stopped = bt.liveScreen("stop", "")
+      check stopped.isOk
+      check bt.latestScreenFrame == ""
+      check not bt.screencastActive
+
+    test "an unknown screen op is refused by name":
+      var bt = BrowserTools()
+      check bt.liveScreen("explode", "").isErr
+
   suite "interaction scripts":
 
     test "selectors and text are escaped as JS literals":
