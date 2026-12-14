@@ -12,6 +12,21 @@ import donkey/core/pipeops
 import donkey/app/metrics
 import donkey/app/metrics_server
 
+proc runComputerTests*() =
+  suite "computer metrics (E27.3)":
+    test "running computers, busy-fleet events and memory render":
+      recordComputerRunning(2)
+      recordComputerMemoryMb(3072)
+      recordComputerLimitReached()
+      let snap = metricsSnapshot()
+      check snap.computersRunning == 2
+      check snap.computersMemoryMb == 3072
+      check snap.computerLimitReached == 1
+      let text = renderMetrics()
+      check "donkey_computers_running 2" in text
+      check "donkey_computers_memory_mb 3072" in text
+      check "donkey_computers_limit_reached_total 1" in text
+
 proc runTests*() =
   suite "metrics — configuration validation":
 
@@ -248,3 +263,4 @@ proc runTests*() =
 
 when isMainModule:
   runTests()
+  runComputerTests()

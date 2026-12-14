@@ -65,6 +65,9 @@ type
     webhookFailures*:    Counter        # server type -> count
     reminderFailures*:   Counter        # reason -> count
     proactiveWindowOpen*: int            # avaliações com alguma janela aberta
+    computersRunning*:    int            # computadores por pessoa de pé (E27.3)
+    computerLimitReached*: int64         # usos que encontraram a frota cheia
+    computersMemoryMb*:   int            # memória reservada pelos de pé
     proactiveSent*:      Counter        # kind (fixed|fluid) -> count
     proactiveAnswered*:  Counter        # kind -> count
     proactiveIgnored*:   Counter        # kind -> count
@@ -155,6 +158,24 @@ proc recordScheduleRun*(sent: bool) {.gcsafe, raises: [].} =
   withMetrics:
     if not gMetricsReady: return
     if sent: inc gMetrics.scheduleSent else: inc gMetrics.scheduleFailed
+
+proc recordComputerRunning*(count: int) {.gcsafe, raises: [].} =
+  ## E27.3: quantos computadores por pessoa estão de pé agora.
+  withMetrics:
+    if not gMetricsReady: return
+    gMetrics.computersRunning = count
+
+proc recordComputerLimitReached*() {.gcsafe, raises: [].} =
+  ## E27.3: um uso encontrou a frota cheia sem máquina ociosa para ceder.
+  withMetrics:
+    if not gMetricsReady: return
+    inc gMetrics.computerLimitReached
+
+proc recordComputerMemoryMb*(totalMb: int) {.gcsafe, raises: [].} =
+  ## E27.3: memória reservada pelos computadores de pé (limites somados).
+  withMetrics:
+    if not gMetricsReady: return
+    gMetrics.computersMemoryMb = totalMb
 
 proc recordProactiveWindowOpen*() {.gcsafe, raises: [].} =
   ## Uma avaliação do relógio com alguma janela aberta (E22.4).
@@ -349,6 +370,15 @@ proc renderMetrics*(): string {.gcsafe.} =
            "Scheduled occurrences that did not run")
     res.add(&"donkey_schedule_missed_total {gMetrics.scheduleMissed}\n")
 
+    family(res, "donkey_computers_running", "gauge",
+           "Persistent computers currently up")
+    res.add(&"donkey_computers_running {gMetrics.computersRunning}\n")
+    family(res, "donkey_computers_limit_reached_total", "counter",
+           "Tool uses that found every computer busy")
+    res.add(&"donkey_computers_limit_reached_total {gMetrics.computerLimitReached}\n")
+    family(res, "donkey_computers_memory_mb", "gauge",
+           "Memory reserved by the running computers")
+    res.add(&"donkey_computers_memory_mb {gMetrics.computersMemoryMb}\n")
     family(res, "donkey_sessions_active", "gauge", "Sessions with a running agent")
     res.add(&"donkey_sessions_active {gMetrics.activeSessions}\n")
     if gMetrics.startedAtMs > 0:
