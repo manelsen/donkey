@@ -1320,8 +1320,14 @@ proc invokeCommand(bt: var BrowserTools; call: ToolCall): Result[ToolResult, str
     var stored = login.get()
     if stored.origin != origin:
       return ok(browserError(call.id, "login guardado para outra origem; nada foi preenchido"))
-    let evaluated = bt.evaluateWithIsolatedWorld(fillLoginScript(stored.user, stored.password))
-    stored.password = ""  ## a cópia local da senha morre aqui, antes do retorno
+    ## A cópia local é zerada em todos os caminhos (try/finally). A
+    ## expressão JS carrega a senha só até o CDP local — inerente ao
+    ## preenchimento; ela nunca volta neste resultado.
+    var evaluated: Result[JsonNode, string]
+    try:
+      evaluated = bt.evaluateWithIsolatedWorld(fillLoginScript(stored.user, stored.password))
+    finally:
+      stored.password = ""
     if evaluated.isErr:
       ## Sem o detalhe: o erro do CDP poderia ecoar a expressão (a senha).
       return ok(browserError(call.id, "fill failed in the browser"))
@@ -1661,7 +1667,13 @@ proc screen*(rt: BrowserToolRuntime; userId, op, payloadJson: string):
     return err("browser not running - call browser_navigate first")
   if op == "frame" and bt[].ws.sock != nil:
     bt[].drainPendingEvents(80)
-  bt[].liveScreen(op, payloadJson)
+    return bt[].liveScreen(op, payloadJson)
+  let started = bt[].liveScreen(op, payloadJson)
+  if op == "start" and started.isOk and bt[].ws.sock != nil:
+    ## Os primeiros frames chegam logo após o startScreencast responder;
+    ## drenar já deixa o primeiro poll da pessoa com imagem.
+    bt[].drainPendingEvents(80)
+  started
 
 proc close*(rt: BrowserToolRuntime): Result[void, string] =
   if not rt.onOwnerThread():
