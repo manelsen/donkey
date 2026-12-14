@@ -8,6 +8,7 @@ import chronos/asyncsync
 import ../../core/pipeops
 import ../../domain/tools/browser_pure
 import ../../domain/browser_gate_pure
+import ../../domain/browser_login_pure
 import ../../ports/tool
 import ../http/std_http
 import ./browser
@@ -23,6 +24,7 @@ type
       containerImage, containerRuntime: string
       checkedProxyPort: int
       gateFactory: BrowserGateFactory
+      loginFactory: BrowserLoginFactory
       port, timeoutMs: int
     of bjInvoke:
       id, name, inputJson, userId: string
@@ -55,6 +57,7 @@ proc browserWorker(state: ptr BrowserWorkerState) {.thread.} =
     profileBaseDir = config.profileBaseDir, proxyServer = config.proxyServer,
     containerImage = config.containerImage, containerRuntime = config.containerRuntime,
     checkedProxyPort = config.checkedProxyPort, gateFactory = config.gateFactory,
+    loginFactory = config.loginFactory,
     port = config.port, timeoutMs = config.timeoutMs, http = http,
     shouldStop = proc(): bool {.gcsafe, raises: [].} = state[].abort.load())
   defer:
@@ -90,7 +93,8 @@ proc newBrowserExecutor*(backend: BrowserBackendKind; executablePath,
                          containerImage = "";
                          containerRuntime = "docker";
                          checkedProxyPort = 0;
-                         gateFactory: BrowserGateFactory = nil): BrowserExecutor =
+                         gateFactory: BrowserGateFactory = nil;
+                         loginFactory: BrowserLoginFactory = nil): BrowserExecutor =
   let state = cast[ptr BrowserWorkerState](allocShared0(sizeof(BrowserWorkerState)))
   state[].jobs.open(2)
   state[].replies.open(1)
@@ -98,7 +102,8 @@ proc newBrowserExecutor*(backend: BrowserBackendKind; executablePath,
     executablePath: executablePath, profileBaseDir: profileBaseDir,
     proxyServer: proxyServer, port: port, timeoutMs: timeoutMs,
     containerImage: containerImage, containerRuntime: containerRuntime,
-    checkedProxyPort: checkedProxyPort, gateFactory: gateFactory))
+    checkedProxyPort: checkedProxyPort, gateFactory: gateFactory,
+    loginFactory: loginFactory))
   result = BrowserExecutor(state: state, lock: newAsyncLock())
   try:
     createThread(result.worker, browserWorker, state)

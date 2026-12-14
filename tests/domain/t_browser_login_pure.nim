@@ -46,6 +46,25 @@ proc runTests*() =
       check decodeLogin("não é json").isErr
       check decodeLogin("").isErr
 
+    test "fill origin: the current page wins; a named origin must match it":
+      let current = "https://loja.example/pagar?total=10"
+      check fillOrigin(current, "").get() == "https://loja.example"
+      check fillOrigin(current, "https://loja.example/entrar").get() ==
+        "https://loja.example"
+      ## Outra origem nunca recebe o login guardado (anti-phishing).
+      check fillOrigin(current, "https://outra.example").isErr
+      check fillOrigin(current, "ftp://loja.example").isErr
+      check fillOrigin("", "").isErr
+      check fillOrigin("about:blank", "").isErr
+
+    test "the filled reply names origin and user, never the password":
+      let login = BrowserLogin(origin: "https://loja.example", user: "alice",
+                               password: "segredo-do-mundo")
+      let reply = fillLoginReply(login)
+      check "segredo-do-mundo" notin reply
+      check "https://loja.example" in reply
+      check "alice" in reply
+
     test "the reply never contains the password":
       let login = BrowserLogin(origin: "https://loja.example", user: "alice",
                                password: "segredo-do-mundo")

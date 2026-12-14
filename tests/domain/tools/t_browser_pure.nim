@@ -244,6 +244,18 @@ proc runContainerTests*() =
                        it.contains("/profile"))
       check args.anyIt(it == "--remote-debugging-address=0.0.0.0")
 
+    test "fillLoginScript finds the password field and its username":
+      let script = fillLoginScript("alice", "p@ss\"word")
+      check script.contains("input[type=\"password\"]")
+      check script.contains("\"alice\"")
+      ## A senha é um literal escapado, nunca concatenação crua.
+      check script.contains("\"p@ss\\\"word\"")
+      check script.contains("no-password-field")
+      check script.contains("filled")
+      ## Não submete: quem envia é o portão (E28), com autorização.
+      check not script.contains(".submit(")
+      check not script.contains("requestSubmit")
+
     test "invalid container spec yields no args":
       let spec = buildLaunchSpec(bbLightpanda, "/usr/bin/lightpanda",
                                  "0.0.0.0", 9222, "").get()

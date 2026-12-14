@@ -11,6 +11,7 @@
 import std/[json, os, sequtils, strtabs, strutils, tables, times, unittest]
 import donkey/adapters/tools/browser
 import donkey/domain/tools/browser_pure
+import donkey/domain/browser_login_pure
 import donkey/ports/tool
 import donkey/core/pipeops
 
@@ -37,7 +38,7 @@ proc runTests*() =
       let result = bt.listTools()
       check result.isOk
       let tools = result.get()
-      check tools.len == 5
+      check tools.len == 6
 
     test "browser_navigate schema":
       let bt = BrowserTools()
@@ -74,6 +75,16 @@ proc runTests*() =
       check schema.inputSchema{"properties"}.hasKey("text")
       check ($schema.inputSchema{"required"}).contains("text")
 
+    test "browser_fill_login schema: origin optional, no password field":
+      let bt = BrowserTools()
+      let schema = bt.listTools().get().filterIt(it.name == "browser_fill_login")[0]
+      check schema.inputSchema{"properties"}.hasKey("origin")
+      check not schema.inputSchema{"properties"}.hasKey("password")
+      check not schema.inputSchema{"properties"}.hasKey("user")
+      ## A descrição diz que a senha nunca passa pelo modelo (C-I3).
+      check "senha" in schema.description.toLowerAscii or
+            "password" in schema.description.toLowerAscii
+
     test "browser_screenshot schema":
       let bt = BrowserTools()
       let tools = bt.listTools().get()
@@ -105,6 +116,34 @@ proc runTests*() =
       let tr = bt.invoke(ToolCall(id: "c2", name: "browser_click", input: %* {"selector": "button"})).get()
       check tr.isError
       check tr.output.contains("browser not running")
+
+    test "browser_fill_login never looks up the vault for another origin":
+      var calls = 0
+      var bt = BrowserTools(currentUrl: "https://loja.example/pagar")
+      bt.login = proc(origin: string): Result[BrowserLogin, string]
+          {.gcsafe, raises: [].} =
+        inc calls
+        ok(BrowserLogin(origin: origin, user: "alice", password: "s3nh4"))
+      let tr = bt.invoke(ToolCall(id: "f1", name: "browser_fill_login",
+        input: %* {"origin": "https://outra.example"})).get()
+      check tr.isError
+      check "does not match" in tr.output
+      check calls == 0
+      check "s3nh4" notin tr.output
+
+    test "browser_fill_login needs a running browser before any lookup":
+      var calls = 0
+      var bt = BrowserTools(currentUrl: "https://loja.example/pagar")
+      bt.login = proc(origin: string): Result[BrowserLogin, string]
+          {.gcsafe, raises: [].} =
+        inc calls
+        ok(BrowserLogin(origin: origin, user: "alice", password: "s3nh4"))
+      let tr = bt.invoke(ToolCall(id: "f2", name: "browser_fill_login",
+        input: %* {})).get()
+      check tr.isError
+      check "browser not running" in tr.output
+      check calls == 0
+      check "s3nh4" notin tr.output
 
     test "browser_navigate rejects missing url":
       var bt = BrowserTools()
@@ -534,7 +573,7 @@ proc runTests*() =
 
     test "runtime port routes tool calls with a per-user key":
       let runtime = newBrowserToolRuntime(backend = bbOff)
-      check runtime.listTools().get().len == 5
+      check runtime.listTools().get().len == 6
       let port = runtime.toRuntimePort()
       let recognized = ToolCall(id: "x", name: "browser_content",
                                 input: %* {}, userId: "user-a")
@@ -652,7 +691,7 @@ proc runTests*() =
     test "toRuntimePort exposes the browser tools":
       let port = newBrowserTools(backend = bbOff).toRuntimePort()
       let tools = port.listTools().get()
-      check tools.len == 5
+      check tools.len == 6
       port.close()
 
   suite "interaction scripts":

@@ -24,6 +24,7 @@ import ../../ports/tool
 import ../../core/pipeops
 import ../../domain/tools/browser_pure
 import ../../domain/browser_gate_pure
+import ../../domain/browser_login_pure
 import ../../domain/tools/web_fetch_helpers
 import ../../adapters/channel/ws_client
 import ../network/dns_resolver
@@ -70,6 +71,7 @@ type
     containerName*: string        ## nome do container quando rodando (E25.1)
     gate*: BrowserGateFn          ## E28.1: pedido que muda estado pede autorização
     gateBlocks*: int              ## quantos pedidos o portão barrou
+    login*: BrowserLoginFn        ## E29.1: login do cofre da pessoa, por origem (sem a senha passar pelo modelo)
     checkedProxyPort*: int        ## E25.2: porta do proxy conferido no host (0 = desligado)
     timeoutMs*: int               ## per-CDP-command and navigation budget
     shouldStop: BrowserStopCheck
@@ -160,6 +162,25 @@ proc browserTypeSchema*(): ToolSchema =
     }
   )
 
+proc browserFillLoginSchema*(): ToolSchema =
+  ToolSchema(
+    name: "browser_fill_login",
+    description: "Fill the username and password fields of the current page " &
+                 "with the login the person stored in their vault (/senha). " &
+                 "The password never passes through you: you do not supply it, " &
+                 "see it or receive it back. Fills only - submitting still " &
+                 "needs the person's authorization at the browser gate.",
+    inputSchema: %* {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "description": "Optional origin to fill; must match the current page's origin (default: the current page)"
+        }
+      }
+    }
+  )
+
 proc browserScreenshotSchema*(): ToolSchema =
   ToolSchema(
     name: "browser_screenshot",
@@ -179,7 +200,7 @@ proc browserScreenshotSchema*(): ToolSchema =
 
 proc listTools*(bt: BrowserTools): Result[seq[ToolSchema], string] =
   ok(@[browserNavigateSchema(), browserContentSchema(), browserScreenshotSchema(),
-       browserClickSchema(), browserTypeSchema()])
+       browserClickSchema(), browserTypeSchema(), browserFillLoginSchema()])
 
 # ── Internal CDP Helpers ─────────────────────────────────────────────────────
 
@@ -1200,6 +1221,37 @@ proc invokeCommand(bt: var BrowserTools; call: ToolCall): Result[ToolResult, str
     return ok(ToolResult(callId: call.id,
       output: $(%*{"status": "typed", "selector": selector}), isError: false))
 
+  of "browser_fill_login":
+    ## E29.1/C6: o login guardado no cofre da pessoa é digitado aqui, pelo
+    ## executor — o modelo não fornece nem recebe a senha (C-I3). A origem
+    ## é conferida ANTES de qualquer leitura do cofre: credencial de uma
+    ## origem nunca é digitada em outra página.
+    let requested = call.input.getOrDefault("origin").getStr("")
+    let originRes = fillOrigin(bt.currentUrl, requested)
+    if originRes.isErr:
+      return ok(browserError(call.id, originRes.error))
+    let origin = originRes.get()
+    if bt.process == nil:
+      return ok(browserError(call.id, "browser not running - call browser_navigate first"))
+    if bt.login == nil:
+      return ok(browserError(call.id, "preenchimento indisponível: cofre de senhas não configurado nesta instância"))
+    var login = bt.login(origin)
+    if login.isErr:
+      return ok(browserError(call.id, login.error))
+    var stored = login.get()
+    if stored.origin != origin:
+      return ok(browserError(call.id, "login guardado para outra origem; nada foi preenchido"))
+    let evaluated = bt.evaluateWithIsolatedWorld(fillLoginScript(stored.user, stored.password))
+    stored.password = ""  ## a cópia local da senha morre aqui, antes do retorno
+    if evaluated.isErr:
+      ## Sem o detalhe: o erro do CDP poderia ecoar a expressão (a senha).
+      return ok(browserError(call.id, "fill failed in the browser"))
+    let value = evaluated.get(){"result"}{"value"}.getStr("")
+    if value != "filled":
+      return ok(browserError(call.id, "no login form on this page (" & value & ")"))
+    return ok(ToolResult(callId: call.id,
+      output: $(%*{"status": "filled", "reply": fillLoginReply(stored)}), isError: false))
+
   of "browser_screenshot":
     let fullPageNode = call.input.getOrDefault("fullPage")
     let fullPage = not fullPageNode.isNil and fullPageNode.kind == JBool and fullPageNode.getBool()
@@ -1263,6 +1315,7 @@ proc newBrowserTools*(
   containerRuntime: string = "docker";
   checkedProxyPort: int = 0;
   gate: BrowserGateFn = nil;
+  login: BrowserLoginFn = nil;
 ): BrowserTools =
   var resolvedBackend = backend
   if lightpandaPath.len > 0 and backend == bbAuto:
@@ -1281,6 +1334,7 @@ proc newBrowserTools*(
     containerRuntime: (if containerRuntime.len > 0: containerRuntime else: "docker"),
     checkedProxyPort: checkedProxyPort,
     gate: gate,
+    login: login,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
     process: nil,
@@ -1303,6 +1357,7 @@ type
     containerRuntime: string
     checkedProxyPort: int
     gateFactory: BrowserGateFactory   ## E28.1: monta o portão por pessoa
+    loginFactory: BrowserLoginFactory ## E29.1: monta o leitor de login por pessoa
     idleTimeoutSeconds: float
     timeoutMs: int
     shouldStop: BrowserStopCheck
@@ -1335,6 +1390,7 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
                              containerRuntime = "docker";
                              checkedProxyPort = 0;
                              gateFactory: BrowserGateFactory = nil;
+                             loginFactory: BrowserLoginFactory = nil;
                              idleTimeoutSeconds = 900.0;
                              timeoutMs = BrowserDefaultTimeoutMs;
                              shouldStop: BrowserStopCheck = nil
@@ -1351,6 +1407,7 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
     containerRuntime: containerRuntime,
     checkedProxyPort: checkedProxyPort,
     gateFactory: gateFactory,
+    loginFactory: loginFactory,
     idleTimeoutSeconds: idleTimeoutSeconds,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
@@ -1455,6 +1512,7 @@ proc invoke*(rt: BrowserToolRuntime; call: ToolCall): Result[ToolResult, string]
       containerRuntime = rt.containerRuntime,
       checkedProxyPort = rt.checkedProxyPort,
       gate = (if rt.gateFactory != nil: rt.gateFactory(call.userId) else: nil),
+      login = (if rt.loginFactory != nil: rt.loginFactory(call.userId) else: nil),
       timeoutMs = rt.timeoutMs,
       shouldStop = rt.shouldStop,
     )

@@ -48,6 +48,7 @@ mensagem acima.
   pedido é barrado e vai para `state/gate-log.jsonl` (C-I6 — o que a pessoa
   ouve sobre um envio vem do registro, não do relato do modelo). A query
   string nunca entra no registro nem na chave.
+- **O preenchimento de login (`browser_fill_login`, E29.1/C6):** a pessoa guarda a senha do site no próprio cofre com `/senha <origem> <usuário> <senha>` (texto, em mensagem direta; por voz nunca). A ferramenta digita usuário e senha no executor, pela origem da página atual — uma origem pedida diferente da página é recusada antes de qualquer leitura do cofre — e não submete o formulário: o envio continua pedindo autorização ao portão. A senha não vai ao prompt, ao transcript, ao resultado da ferramenta nem a log nenhum (C-I3).
 - **O navegador** (Lightpanda/Chromium): o app resolve e valida antes de
   entregar a URL, mas o processo do navegador resolve de novo ao conectar.
   Com `DONKEY_BROWSER_IMAGE` (E25.1) ou `DONKEY_BROWSER_CHECKED_PROXY=1`

@@ -129,6 +129,7 @@ import donkey/app/approval_runtime
 import donkey/app/dispatch_runtime
 import donkey/app/computer_runtime
 import donkey/app/browser_gate
+import donkey/app/browser_login
 import donkey/domain/computer_pure
 import donkey/app/proactive_runtime
 import donkey/domain/message
@@ -554,6 +555,9 @@ proc offLoopMcpToken(dir, serverUrl: string; env: Environment): McpHttpTokenAsyn
     except CatchableError as e:
       return err("oauth: " & e.msg)
 
+proc personSecrets(home: string): PersonSecretsPort {.gcsafe.}
+  ## Forward: defined below with the command factories that share it.
+
 proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
   for entry in loadToolRegistry(cfg.home / "tools.toml"):
     var port: ToolRuntimePort
@@ -647,6 +651,7 @@ proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
           checkedProxyPort = checkedProxyPort,
           gateFactory = gateFactory(newFsAdapter(), cfg.paddocks,
                                     log.child("browser.gate")),
+          loginFactory = browserLoginFactory(personSecrets(cfg.home)),
           containerRuntime = (if cfg.env.get("DONKEY_BROWSER_RUNTIME").strip.len > 0:
                                 cfg.env.get("DONKEY_BROWSER_RUNTIME").strip
                               else: "docker"),
@@ -1277,8 +1282,10 @@ proc editorRandom(n: int): Result[seq[byte], string] {.gcsafe, raises: [].} =
   if not urandom(bytes): return err("no system randomness")
   ok(bytes)
 
-proc personSecrets(home: string): PersonSecretsPort =
+proc personSecrets(home: string): PersonSecretsPort {.gcsafe.} =
   ## Each person's own secrets (E11.2): their vault file, the instance's key.
+  ## gcsafe: o corpo só monta as closures (cada uma já gcsafe); quem chama
+  ## do caminho do tool bundle do navegador roda na cadeia do startDaemon.
   PersonSecretsPort(
     get: proc(userId: UserId; name: string): Result[string, string] {.gcsafe, raises: [].} =
       let vault = ? newPersonVault(home, $userId)

@@ -14,6 +14,15 @@ type
     user*:     string
     password*: string
 
+  BrowserLoginFn* = proc(origin: string): Result[BrowserLogin, string]
+      {.gcsafe, raises: [].}
+    ## browser_fill_login: the login stored for an origin. Built per person
+    ## by the app factory; the password leaves with it to the executor only.
+
+  BrowserLoginFactory* = proc(userId: string): BrowserLoginFn
+      {.gcsafe, raises: [].}
+    ## Monta o leitor de login de uma pessoa (app/browser_login).
+
 const
   LoginSecretPrefix* = "BROWSER_LOGIN:"
 
@@ -58,11 +67,34 @@ proc decodeLogin*(raw: string): Result[BrowserLogin, string] =
     return err("senha guardada incompleta")
   ok(login)
 
+func fillOrigin*(currentUrl, requested: string): Result[string, string] =
+  ## The origin a fill may use: the current page's, always. A requested
+  ## origin is accepted only when it IS the current page's origin — a
+  ## login stored for one origin is never typed into another (the page
+  ## the model is steering the browser on is not the credential's home).
+  let current = originOf(currentUrl)
+  if current.len == 0:
+    return err("no page loaded - browser_navigate first")
+  if requested.strip.len == 0:
+    return ok(current)
+  let wanted = originOf(requested)
+  if wanted.len == 0:
+    return err("origin must be http(s): " & requested.strip)
+  if wanted != current:
+    return err("requested origin " & wanted &
+               " does not match the current page origin " & current)
+  ok(current)
+
 func loginStoredReply*(login: BrowserLogin): string =
   ## A resposta ao comando: diz onde e para quem, NUNCA a senha.
   "Senha guardada para " & login.origin & " (usuário " & login.user &
     "). O preenchimento acontece no navegador, sem passar pelo modelo. " &
     "Para apagar: `/senha esquecer " & login.origin & "`."
+
+func fillLoginReply*(login: BrowserLogin): string =
+  ## O resultado da ferramenta: diz o que foi preenchido, NUNCA a senha.
+  "Login preenchido em " & login.origin & " (usuário " & login.user &
+    "). Nada foi enviado: submeter continua pedindo autorização ao portão."
 
 func loginUsage*(): string =
   "Uso: `/senha <origem> <usuário> <senha>` (texto, em mensagem direta), " &
