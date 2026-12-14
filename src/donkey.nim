@@ -128,6 +128,7 @@ import donkey/adapters/secrets/vault
 import donkey/app/approval_runtime
 import donkey/app/dispatch_runtime
 import donkey/app/computer_runtime
+import donkey/app/browser_gate
 import donkey/domain/computer_pure
 import donkey/app/proactive_runtime
 import donkey/domain/message
@@ -643,6 +644,8 @@ proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
           proxyServer = cfg.env.get("DONKEY_BROWSER_PROXY"),
           containerImage = browserImage,
           checkedProxyPort = checkedProxyPort,
+          gateFactory = gateFactory(newFsAdapter(), cfg.paddocks,
+                                    log.child("browser.gate")),
           containerRuntime = (if cfg.env.get("DONKEY_BROWSER_RUNTIME").strip.len > 0:
                                 cfg.env.get("DONKEY_BROWSER_RUNTIME").strip
                               else: "docker"),

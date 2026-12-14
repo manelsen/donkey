@@ -491,6 +491,47 @@ proc runTests*() =
       check tr.output.contains("not found")
       check not tr.output.contains("does not support")
 
+    test "the gate blocks a state-changing request (E28.1)":
+      ## O evento Fetch.requestPaused passa pelo portão: um POST sem
+      ## autorização é barrado antes de sair e contado.
+      var asked: seq[string]
+      var bt = newBrowserTools(gate = proc(verb, url: string): bool
+          {.gcsafe, raises: [].} =
+        {.cast(gcsafe).}:
+          asked.add verb & " " & url
+        false)
+      bt.fetchEnabled = true
+      bt.handleCdpEvent(%*{
+        "method": "Fetch.requestPaused",
+        "params": {
+          "requestId": "r1",
+          "resourceType": "XHR",
+          "request": {"url": "https://loja.example/pagar", "method": "POST"},
+        },
+      })
+      check asked.len == 1
+      check asked[0] == "POST https://loja.example/pagar"
+      check bt.gateBlocks == 1
+
+    test "the gate lets a GET through untouched (E28.1)":
+      var called = 0
+      var bt = newBrowserTools(gate = proc(verb, url: string): bool
+          {.gcsafe, raises: [].} =
+        {.cast(gcsafe).}:
+          inc called
+        false)
+      bt.fetchEnabled = true
+      bt.handleCdpEvent(%*{
+        "method": "Fetch.requestPaused",
+        "params": {
+          "requestId": "r2",
+          "resourceType": "XHR",
+          "request": {"url": "https://loja.example/", "method": "GET"},
+        },
+      })
+      check called == 0
+      check bt.gateBlocks == 0
+
     test "runtime port routes tool calls with a per-user key":
       let runtime = newBrowserToolRuntime(backend = bbOff)
       check runtime.listTools().get().len == 5

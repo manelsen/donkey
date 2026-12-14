@@ -23,6 +23,7 @@ import ../../ports/http
 import ../../ports/tool
 import ../../core/pipeops
 import ../../domain/tools/browser_pure
+import ../../domain/browser_gate_pure
 import ../../domain/tools/web_fetch_helpers
 import ../../adapters/channel/ws_client
 import ../network/dns_resolver
@@ -38,6 +39,9 @@ const
 
 type
   BrowserStopCheck* = proc(): bool {.gcsafe, raises: [].}
+
+  ## E28.1: BrowserGateFn/BrowserGateFactory vêm do domínio
+  ## (domain/browser_gate_pure) — o app monta, o adapter chama.
 
   BrowserTools* = object
     backend*: BrowserBackendKind  ## off/auto/lightpanda/edge/chromium
@@ -64,6 +68,8 @@ type
     containerImage*: string       ## E25.1: imagem do navegador em container ("" = subprocesso, como hoje)
     containerRuntime*: string     ## docker/podman do container
     containerName*: string        ## nome do container quando rodando (E25.1)
+    gate*: BrowserGateFn          ## E28.1: pedido que muda estado pede autorização
+    gateBlocks*: int              ## quantos pedidos o portão barrou
     checkedProxyPort*: int        ## E25.2: porta do proxy conferido no host (0 = desligado)
     timeoutMs*: int               ## per-CDP-command and navigation budget
     shouldStop: BrowserStopCheck
@@ -257,7 +263,26 @@ proc handleCdpEvent*(bt: var BrowserTools; resp: JsonNode) =
         else:
           ""
       let kind = browserResourceKind(params{"resourceType"}.getStr(""))
-      if requestId.len > 0:
+      ## E28.1/C5: o que muda estado no destino real pede autorização
+      ## ANTES de sair. GET/HEAD/OPTIONS passam direto.
+      var gateApproved = true
+      if bt.gate != nil:
+        let requestMethod =
+          if requestNode != nil and requestNode.kind == JObject:
+            requestNode{"method"}.getStr("GET")
+          else:
+            "GET"
+        if gateDecision(requestMethod, requestUrl) == gdAsk:
+          gateApproved = bt.gate(requestMethod, requestUrl)
+          if not gateApproved:
+            inc bt.gateBlocks
+            bt.lastBlockedUrl = requestUrl
+            bt.fireCdpCommand("Fetch.failRequest", %*{
+              "requestId": requestId,
+              "errorReason": "BlockedByClient",
+            })
+            bt.lastNetworkActivity = epochTime()
+      if requestId.len > 0 and gateApproved:
         if isAllowedBrowserRequest(requestUrl, kind):
           bt.fireCdpCommand("Fetch.continueRequest",
                             %*{"requestId": requestId})
@@ -1237,6 +1262,7 @@ proc newBrowserTools*(
   containerImage: string = "";
   containerRuntime: string = "docker";
   checkedProxyPort: int = 0;
+  gate: BrowserGateFn = nil;
 ): BrowserTools =
   var resolvedBackend = backend
   if lightpandaPath.len > 0 and backend == bbAuto:
@@ -1254,6 +1280,7 @@ proc newBrowserTools*(
     containerImage: containerImage,
     containerRuntime: (if containerRuntime.len > 0: containerRuntime else: "docker"),
     checkedProxyPort: checkedProxyPort,
+    gate: gate,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
     process: nil,
@@ -1275,6 +1302,7 @@ type
     containerImage: string
     containerRuntime: string
     checkedProxyPort: int
+    gateFactory: BrowserGateFactory   ## E28.1: monta o portão por pessoa
     idleTimeoutSeconds: float
     timeoutMs: int
     shouldStop: BrowserStopCheck
@@ -1306,6 +1334,7 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
                              containerImage = "";
                              containerRuntime = "docker";
                              checkedProxyPort = 0;
+                             gateFactory: BrowserGateFactory = nil;
                              idleTimeoutSeconds = 900.0;
                              timeoutMs = BrowserDefaultTimeoutMs;
                              shouldStop: BrowserStopCheck = nil
@@ -1321,6 +1350,7 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
     containerImage: containerImage,
     containerRuntime: containerRuntime,
     checkedProxyPort: checkedProxyPort,
+    gateFactory: gateFactory,
     idleTimeoutSeconds: idleTimeoutSeconds,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
@@ -1424,6 +1454,7 @@ proc invoke*(rt: BrowserToolRuntime; call: ToolCall): Result[ToolResult, string]
       containerImage = rt.containerImage,
       containerRuntime = rt.containerRuntime,
       checkedProxyPort = rt.checkedProxyPort,
+      gate = (if rt.gateFactory != nil: rt.gateFactory(call.userId) else: nil),
       timeoutMs = rt.timeoutMs,
       shouldStop = rt.shouldStop,
     )

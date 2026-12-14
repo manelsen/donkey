@@ -41,6 +41,13 @@ mensagem acima.
 
 ## O que continua fora
 
+- **O portão do navegador (E28.1/C5):** com o navegador configurado, todo
+  pedido que **muda estado** (POST/PUT/PATCH/DELETE) é decidido antes de
+  sair: só passa com uma autorização da pessoa para aquela **origem**
+  (`browser:https://loja.example`, pelas permissões da E21); sem ela, o
+  pedido é barrado e vai para `state/gate-log.jsonl` (C-I6 — o que a pessoa
+  ouve sobre um envio vem do registro, não do relato do modelo). A query
+  string nunca entra no registro nem na chave.
 - **O navegador** (Lightpanda/Chromium): o app resolve e valida antes de
   entregar a URL, mas o processo do navegador resolve de novo ao conectar.
   Com `DONKEY_BROWSER_IMAGE` (E25.1) ou `DONKEY_BROWSER_CHECKED_PROXY=1`
