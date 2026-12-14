@@ -183,6 +183,13 @@ proc runTests*() =
       ## Depois de remover, o gauge não fica velho.
       check metricsSnapshot().computersRunning == 0
       check metricsSnapshot().computersMemoryMb == 0
+      ## E uma máquina que volta depois da varredura volta ao gauge.
+      discard rt.ensure("alice", "/tmp/a", nowMs = 1_000_200)
+      check rt.sweep(nowMs = 2_000_000).contains("donkey-pc-alice")
+      check metricsSnapshot().computersRunning == 0
+      discard rt.ensure("alice", "/tmp/a", nowMs = 2_000_100)
+      check metricsSnapshot().computersRunning == 1
+      check metricsSnapshot().computersMemoryMb == 1536
 
     test "without a dispatcher the computer fails closed":
       let rt = newComputerRuntime(unavailableDispatch(), idleTimeoutMs = 900_000,
