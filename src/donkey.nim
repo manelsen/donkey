@@ -127,6 +127,8 @@ import donkey/adapters/state/approval_store
 import donkey/adapters/secrets/vault
 import donkey/app/approval_runtime
 import donkey/app/dispatch_runtime
+import donkey/app/computer_runtime
+import donkey/domain/computer_pure
 import donkey/app/proactive_runtime
 import donkey/domain/message
 import donkey/domain/proactive_pure
@@ -956,6 +958,15 @@ proc envSeconds(env: Environment; name: string; default: int64): int64 =
     if value > 0: value else: default
   except ValueError:
     default
+
+proc envIntValue(env: Environment; name: string; default: int): int =
+  let raw = env.stripped(name)
+  if raw.len == 0:
+    return default
+  try:
+    result = parseInt(raw)
+  except ValueError:
+    result = default
 
 proc envFloatValue(env: Environment; name: string; default: float): float =
   let raw = env.stripped(name)
@@ -2814,6 +2825,16 @@ proc main =
   let dispatchSock = dispatchSocketPath(cfg.env)
   if dispatchSock.len > 0:
     configureDispatch(newDispatchClient(dispatchSock).toPort())
+    ## E27.2/C2: com DONKEY_COMPUTER_IMAGE, cada pessoa trabalha no
+    ## computador dela (persistente) em vez de um container descartável.
+    let computerImage = cfg.env.get("DONKEY_COMPUTER_IMAGE").strip
+    if computerImage.len > 0:
+      configureComputers(newComputerRuntime(
+        currentDispatchPort(),
+        idleTimeoutMs = DefaultIdleTimeoutMs,
+        maxRunning = envIntValue(cfg.env, "DONKEY_COMPUTER_MAX_RUNNING",
+                                 DefaultMaxRunning),
+        image = computerImage))
     newLogger(AppSlug).info("dispatch: sandbox and browser go through " &
                             dispatchSock)
 

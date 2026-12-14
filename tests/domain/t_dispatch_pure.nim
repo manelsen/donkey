@@ -64,8 +64,14 @@ proc runTests*() =
       check parseDispatchRequest(bad).isErr
 
       bad = goodRunJson()
-      bad["op"] = %"exec"
+      bad["op"] = %"bogus"
       check parseDispatchRequest(bad).isErr
+
+      ## `exec` sem o objeto do comando é recusado, não derruba (o CI do
+      ## #370 pegou um SIGSEGV aqui antes desta guarda).
+      check parseDispatchRequest(%*{"op": "exec"}).isErr
+      check parseDispatchRequest(%*{"op": "run"}).isErr
+      check parseDispatchRequest(%*{"op": "browser_start"}).isErr
 
     test "browser argv: detached, loopback publish, fixed hardening":
       let req = parseDispatchRequest(%*{

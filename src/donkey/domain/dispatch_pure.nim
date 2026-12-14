@@ -43,10 +43,21 @@ type
     withProfile*:   bool
     hostGateway*:   bool
 
+  ExecSpec* = object
+    ## E27.2: um comando dentro do computador da pessoa (container já de
+    ## pé) — o shell persiste no volume entre chamadas.
+    name*:           string
+    cmd*:            seq[string]
+    workdir*:        string
+    user*:           string
+    timeoutSec*:     int
+    maxOutputBytes*: int
+
   DispatchRequest* = object
     op*:      string  ## run | browser_start | browser_stop | inspect
     run*:     RunOnceSpec
     browser*: BrowserSpec
+    exec*:    ExecSpec
     name*:    string  ## browser_stop / inspect target
 
   RunOnceOutcome* = object
@@ -91,6 +102,9 @@ func validEnvKey(key: string): bool =
 
 func checkKeys(node: JsonNode; allowed: openArray[string];
                where: string): Result[void, string] =
+  ## Um campo ausente chega como nil: recusa nomeada, nunca SIGSEGV.
+  if node.isNil:
+    return err("dispatch: missing " & where & " object")
   if node.kind != JObject:
     return err("dispatch: " & where & " must be an object")
   for key, _ in node.pairs:
@@ -190,8 +204,56 @@ proc parseBrowserSpecNode(node: JsonNode): Result[BrowserSpec, string] =
       spec.args.add a.getStr("")
   ok(spec)
 
+proc parseExecSpec*(node: JsonNode): Result[ExecSpec, string] =
+  ## E27.2: comando dentro do computador. Esquema estrito; o nome é o do
+  ## container da pessoa (validado), o comando nunca vira flag.
+  ? checkKeys(node, ["name", "cmd", "workdir", "user", "timeout_sec",
+                     "max_output_bytes"], "exec")
+  var spec = ExecSpec(
+    name: node{"name"}.getStr(""),
+    workdir: node{"workdir"}.getStr(""),
+    user: node{"user"}.getStr(""),
+    timeoutSec: node{"timeout_sec"}.getInt(0),
+    maxOutputBytes: node{"max_output_bytes"}.getInt(0))
+  if not validName(spec.name):
+    return err("dispatch: invalid exec target")
+  if spec.workdir.len > 0 and not validAbsPath(spec.workdir):
+    return err("dispatch: exec workdir must be absolute")
+  let cmd = node{"cmd"}
+  if cmd.isNil or cmd.kind != JArray or cmd.len == 0:
+    return err("dispatch: exec cmd must be a non-empty array")
+  for c in cmd:
+    if c.kind != JString:
+      return err("dispatch: exec cmd entries must be strings")
+    spec.cmd.add c.getStr("")
+  if spec.timeoutSec < 0 or spec.timeoutSec > 3600 or
+     spec.maxOutputBytes < 0 or spec.maxOutputBytes > 64 * 1024 * 1024:
+    return err("dispatch: exec limit out of range")
+  ok(spec)
+
+func buildExecArgv*(runtimeCmd: string; spec: ExecSpec): seq[string] =
+  ## `docker exec` no container da pessoa, sem TTY e sem privilégio extra.
+  if not validName(spec.name) or spec.cmd.len == 0:
+    return @[]
+  result = @[runtimeCmd, "exec", "-i", "--cap-drop=ALL"]
+  if spec.user.len > 0:
+    result.add @["--user", spec.user]
+  if spec.workdir.len > 0:
+    result.add @["--workdir", spec.workdir]
+  result.add spec.name
+  result.add spec.cmd
+
+proc execRequestJson*(spec: ExecSpec): JsonNode =
+  var cmd = newJArray()
+  for c in spec.cmd:
+    cmd.add %c
+  %*{"op": "exec", "exec": {"name": spec.name, "cmd": cmd,
+                            "workdir": spec.workdir, "user": spec.user,
+                            "timeout_sec": spec.timeoutSec,
+                            "max_output_bytes": spec.maxOutputBytes}}
+
 proc parseDispatchRequest*(node: JsonNode): Result[DispatchRequest, string] =
-  ? checkKeys(node, ["op", "run", "browser", "name"], "request")
+  ? checkKeys(node, ["op", "run", "browser", "exec", "name"], "request")
   let op = node{"op"}.getStr("")
   case op
   of "run":
@@ -200,6 +262,9 @@ proc parseDispatchRequest*(node: JsonNode): Result[DispatchRequest, string] =
   of "browser_start":
     let browser = ? parseBrowserSpecNode(node{"browser"})
     ok(DispatchRequest(op: op, browser: browser))
+  of "exec":
+    let execSpec = ? parseExecSpec(node{"exec"})
+    ok(DispatchRequest(op: op, exec: execSpec))
   of "computer_start":
     let run = ? parseRunSpec(node{"run"})
     ok(DispatchRequest(op: op, run: run))

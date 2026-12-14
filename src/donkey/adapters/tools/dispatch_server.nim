@@ -164,6 +164,15 @@ proc handleRequest(req: DispatchRequest; runtimeCmd: string): JsonNode =
       return %*{"ok": false, "error": res.output.strip}
     let resLines = res.output.strip.splitLines
     %*{"ok": true, "id": if resLines.len > 0: resLines[0] else: ""}
+  of "exec":
+    let spec = req.exec
+    let res = runCapture(buildExecArgv(runtimeCmd, spec),
+                         if spec.timeoutSec > 0: spec.timeoutSec
+                         else: DefaultTimeoutSec,
+                         if spec.maxOutputBytes > 0: spec.maxOutputBytes
+                         else: DefaultMaxOutputBytes)
+    %*{"ok": true, "exit_code": res.exitCode, "output": res.output,
+       "truncated": res.truncated, "timed_out": res.timedOut}
   of "computer_start":
     ## O `run -d` pode puxar a imagem: um minuto é pouco, e um kill
     ## deixaria container órfão fora da frota — prazo generoso.

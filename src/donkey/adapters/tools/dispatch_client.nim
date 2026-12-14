@@ -68,6 +68,18 @@ proc toPort*(client: DispatchClient): DispatchPort =
     if resp.isErr:
       return err(resp.error)
     ok(resp.get(){"id"}.getStr(""))
+  result.exec = proc(spec: ExecSpec): Result[RunOnceOutcome, string]
+      {.gcsafe, raises: [].} =
+    let timeoutMs = (if spec.timeoutSec > 0: spec.timeoutSec
+                     else: DefaultTimeoutSec) * 1000 + 30_000
+    let resp = c.call(execRequestJson(spec), timeoutMs)
+    if resp.isErr:
+      return err(resp.error)
+    ok(RunOnceOutcome(
+      exitCode: resp.get(){"exit_code"}.getInt(-1),
+      output: resp.get(){"output"}.getStr(""),
+      truncated: resp.get(){"truncated"}.getBool(false),
+      timedOut: resp.get(){"timed_out"}.getBool(false)))
   result.browserStop = proc(name: string): Result[void, string]
       {.gcsafe, raises: [].} =
     let resp = c.call(%*{"op": "browser_stop", "name": name}, 120_000)

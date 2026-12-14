@@ -286,6 +286,7 @@ proc buildNativeCtx*(uid: UserId;
     tools:        tools,
     approval:     currentApprovalService(),
     dispatch:     currentDispatchPort(),
+    computers:    currentComputers(),
     editorFiles:  currentEditorFiles(),
     githubPolicy: cfg.githubPolicy,
     log:          log,
