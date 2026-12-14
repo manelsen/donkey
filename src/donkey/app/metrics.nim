@@ -63,6 +63,7 @@ type
     version*:            FixedText[MetricKeyBytes]
     outboundFailures*:   Counter        # channel -> count
     webhookFailures*:    Counter        # server type -> count
+    groupDropped*:       Counter        # channel -> group messages dropped unread (W5)
     reminderFailures*:   Counter        # reason -> count
     proactiveWindowOpen*: int            # avaliações com alguma janela aberta
     computersRunning*:    int            # computadores por pessoa de pé (E27.3)
@@ -223,6 +224,12 @@ proc recordOutboundFailure*(channel, reason: string) {.gcsafe, raises: [].} =
     if not gMetricsReady: return
     gMetrics.outboundFailures.inc(channel, 1)
 
+proc recordGroupDropped*(channel: string) {.gcsafe, raises: [].} =
+  ## Uma mensagem de grupo descartada sem leitura pela política do canal (W5).
+  withMetrics:
+    if not gMetricsReady: return
+    gMetrics.groupDropped.inc(channel, 1)
+
 proc recordWebhookFailure*(serverType, reason: string) {.gcsafe, raises: [].} =
   ## Records a webhook processing failure for metrics/observability.
   ## Key: server type (e.g. "wechat", "qq", "wecom").
@@ -303,6 +310,11 @@ proc renderMetrics*(): string {.gcsafe.} =
     res.add("# TYPE donkey_webhook_failures_total counter\n")
     for srv, count in gMetrics.webhookFailures:
       res.add(&"donkey_webhook_failures_total{{server=\"{escapeLabel(srv)}\"}} {count}\n")
+
+    res.add("# HELP donkey_group_dropped_total Group messages dropped unread by channel policy\n")
+    res.add("# TYPE donkey_group_dropped_total counter\n")
+    for ch, count in gMetrics.groupDropped:
+      res.add(&"donkey_group_dropped_total{{channel=\"{escapeLabel(ch)}\"}} {count}\n")
 
     res.add("# HELP donkey_reminder_failures_total Reminder delivery failures by reason\n")
     res.add("# TYPE donkey_reminder_failures_total counter\n")

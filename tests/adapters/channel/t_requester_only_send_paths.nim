@@ -13,6 +13,7 @@ import donkey/core/pipeops
 import donkey/core/outbound/outbound
 import donkey/core/security/dm_policy
 import donkey/domain/message
+import donkey/domain/media/inbound_pure
 import donkey/ports/provider
 import donkey/adapters/memory/md_file
 import donkey/adapters/channel/common_runtime
@@ -810,6 +811,65 @@ proc runTests*() =
       check seen[1].quotedText == "A senha é girassol42."
       check seen[2].quotedText == "a minha pergunta"
       check seen[0].quotedText == ""
+
+    test "WhatsApp GOWA: group dropped by default, admitted when allowed (W-I4)":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var seen: seq[InboundMessage]
+      let capture = proc(msg: InboundMessage) {.gcsafe.} =
+        {.cast(gcsafe).}: seen.add msg
+      let groupBody = readFile("tests/fixtures/gowa/v9.10.0/message-group.json")
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-group" / "ids.tsv")
+      discard whatsapp.pushGowaEvent(wa, parseJson(groupBody))
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("wag"),
+                          msgSeq, capture, logger)
+      check seen.len == 0
+      ## Ligado, o grupo entra pela política normal de grupo dos outros canais.
+      var wa2 = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                       Tmp / "wa-gowa-group2" / "ids.tsv",
+                                       allowGroups = true)
+      discard whatsapp.pushGowaEvent(wa2, parseJson(groupBody))
+      drainWhatsAppEvents(wa2, "628987654321@s.whatsapp.net", sm, env("wag2"),
+                          msgSeq, capture, logger)
+      check seen.len == 1
+
+    test "WhatsApp GOWA: the LID is learned next to the phone (W7)":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var seen: seq[InboundMessage]
+      let capture = proc(msg: InboundMessage) {.gcsafe.} =
+        {.cast(gcsafe).}: seen.add msg
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-lid" / "ids.tsv")
+      let body = readFile("tests/fixtures/gowa/v9.10.0/message-text.json")
+      discard whatsapp.pushGowaEvent(wa, parseJson(body))
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("walid"),
+                          msgSeq, capture, logger)
+      check seen.len == 1
+      let learned = wa.resolver.lookup(ckWhatsApp, "251556368777322")
+      check learned.isSome
+      check learned.get() == seen[0].userId
+
+    test "WhatsApp GOWA: forwarded audio arrives flagged for the STT path":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var seen: seq[InboundMessage]
+      let capture = proc(msg: InboundMessage) {.gcsafe.} =
+        {.cast(gcsafe).}: seen.add msg
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-fwd" / "ids.tsv")
+      var payload = parseJson(readFile("tests/fixtures/gowa/v9.10.0/message-audio.json"))
+      payload["payload"]["forwarding_score"] = %2
+      discard whatsapp.pushGowaEvent(wa, payload)
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("wafwd"),
+                          msgSeq, capture, logger)
+      check seen.len == 1
+      check seen[0].isForwarded
+      check seen[0].mediaKind == imkAudio
 
     test "WhatsApp: another number of the account is served by its bot, tagged with it":
       ## E3.5: the number an event was sent to picks the bot; a number this

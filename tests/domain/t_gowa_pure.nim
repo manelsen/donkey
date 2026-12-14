@@ -1,9 +1,13 @@
 ## E30.1/W2: o modo do WhatsApp (Cloud API padrão, GOWA opt-in) e os JIDs
 ## do GOWA (telefone@s.whatsapp.net, grupo @g.us, LID @lid).
 
-import std/[strutils, unittest]
+import std/[json, strutils, unittest]
 import donkey/core/pipeops
 import donkey/domain/channels/gowa_pure
+import donkey/domain/media/inbound_pure
+
+proc fixture(name: string): JsonNode =
+  parseJson(readFile("tests/fixtures/gowa/v9.10.0/" & name))
 
 proc runTests*() =
   suite "whatsapp mode (E30.1)":
@@ -33,6 +37,70 @@ proc runTests*() =
       check isLidJid("251556368777322@lid")
       check not isLidJid("5511999887766@s.whatsapp.net")
       check isPhoneJid("5511999887766@s.whatsapp.net")
+
+  suite "gowa envelope parsing (E30.2, fixtures v9.10.0)":
+    test "text: phone and LID side by side, device slot from session":
+      let r = parseGowaEvent(fixture("message-text.json"))
+      check r.kind == gmkText
+      check r.rawId == "628123456789"
+      check r.lid == "251556368777322"
+      check r.text == "Hello, how are you?"
+      check r.messageId == "3EB0C127D7BACC83D6A1"
+      check not r.isGroup
+      check not r.isFromMe
+      check not r.forwarded
+      check r.slotId == "628987654321@s.whatsapp.net"  ## sem session_id: device_id
+
+    test "reply carries the quoted id; group is flagged":
+      let reply = parseGowaEvent(fixture("message-reply.json"))
+      check reply.kind == gmkText
+      check reply.replyToId == "3EB0C127D7BACC83D6A1"
+      let group = parseGowaEvent(fixture("message-group.json"))
+      check group.isGroup
+      check group.chatJid.endsWith("@g.us")
+
+    test "media: image, audio and document carry kind and ref":
+      let img = parseGowaEvent(fixture("message-image.json"))
+      check img.kind == gmkMedia
+      check img.mediaKind == imkImage
+      check ".jpeg" in img.mediaRef
+      let audio = parseGowaEvent(fixture("message-audio.json"))
+      check audio.kind == gmkMedia
+      check audio.mediaKind in {imkAudio, imkVoice}
+      check ".ogg" in audio.mediaRef
+      let doc = parseGowaEvent(fixture("message-document.json"))
+      check doc.mediaKind == imkDocument
+      check doc.text == "Monthly report"
+
+    test "is_from_me and forwarding flags ride along":
+      let own = parseGowaEvent(fixture("message-from-me.json"))
+      check own.isFromMe
+      let fwd = parseGowaEvent(parseJson("""{"event":"message","payload":{
+        "id":"X1","chat_id":"5511@s.whatsapp.net","from":"5511@s.whatsapp.net",
+        "is_from_me":false,"body":"oi","forwarding_score":2}}"""))
+      check fwd.forwarded
+
+    test "a LID-only sender has no phone, wings the LID identity":
+      let r = parseGowaEvent(parseJson("""{"event":"message","payload":{
+        "id":"X2","chat_id":"999888@lid","from":"999888@lid",
+        "is_from_me":false,"body":"oi"}}"""))
+      check r.rawId == ""
+      check r.lid == "999888"
+
+    test "device events parse as down with the reason":
+      let out1 = parseGowaEvent(fixture("device-logged-out.json"))
+      check out1.kind == gmkDown
+      check out1.event == "device.logged_out"
+      check "logged out" in out1.downReason
+      let ban = parseGowaEvent(fixture("device-temporary-ban.json"))
+      check ban.kind == gmkDown
+      check ban.event == "device.temporary_ban"
+      check ban.downDetail.len > 0
+
+    test "other events are other; garbage is other, never a crash":
+      check parseGowaEvent(parseJson("{}")).kind == gmkOther
+      check parseGowaEvent(parseJson("""{"event":"message.ack","payload":{}}""")).kind == gmkOther
+      check parseGowaEvent(JsonNode(nil)).kind == gmkOther
 
 when isMainModule:
   runTests()

@@ -59,12 +59,20 @@ type
     mediaId*:       string  ## non-empty for wrkMedia (resolve via Media API)
     mediaKind*:     InboundMediaKind  ## tipo classificado da mídia (E17.3)
     replyToId*:     string  ## the wamid this replies to, if any
+    lid*:           string  ## GOWA (E30.2/W7): LID do remetente, quando veio junto
+    forwarded*:     bool    ## GOWA: forwarding_score > 0 (marcado, E18.2)
+    isGroup*:       bool    ## GOWA: chat_id @g.us
+    mediaDurationSec*: int64  ## GOWA: media_info.seconds
 
 # ── Module-level event queue ───────────────────────────────────────────────────
 
 ## Thread-safe: an `EventQueue` (shared memory, events moved, not copied),
 ## created with the module; the receiving thread pushes, the daemon loop polls.
 var gWaEvents* = initEventQueue[WaRawEvent]("whatsapp")
+
+## Quedas do device GOWA (device.logged_out/temporary_ban): quem drena é o
+## drain do WhatsApp no laço (E31.3: status down + aviso por outro canal).
+var gWaDownEvents* = initEventQueue[GowaParseResult]("whatsapp-gowa-down")
 
 ## Recent message texts by wamid, for reply context: received ones (the
 ## drain) and sent ones (sendChunk), both on the daemon loop.
@@ -129,6 +137,38 @@ proc pushEvent*(payload: JsonNode) =
       ))
     of wmkUnknown:
       discard
+
+proc pushGowaEvent*(payload: JsonNode; allowGroups: bool): GowaParseResult =
+  ## E30.2: um envelope GOWA → fila de eventos ou de quedas.
+  ## Grupo com a política desligada (W5) e mensagem nossa (W-I5) não entram
+  ## em fila nenhuma: não viram turno nem identidade.
+  result = parseGowaEvent(payload)
+  case result.kind
+  of gmkDown:
+    gWaDownEvents.push(result)
+  of gmkText, gmkMedia:
+    if result.isFromMe:
+      discard
+    elif result.isGroup and not allowGroups:
+      discard
+    else:
+      let isMedia = result.kind == gmkMedia
+      gWaEvents.push(WaRawEvent(
+        kind:         (if isMedia: wrkMedia else: wrkText),
+        waUserId:     (if result.rawId.len > 0: result.rawId else: result.lid),
+        lid:          result.lid,
+        text:         result.text,
+        messageId:    result.messageId,
+        phoneNumberId: result.slotId,
+        mediaId:      (if isMedia: gowaMediaRef(result.messageId, result.chatJid) else: ""),
+        mediaKind:    result.mediaKind,
+        replyToId:    result.replyToId,
+        forwarded:    result.forwarded,
+        isGroup:      result.isGroup,
+        mediaDurationSec: result.mediaDurationSec,
+      ))
+  of gmkOther:
+    discard
 
 # ── WhatsAppAdapter ────────────────────────────────────────────────────────────
 
@@ -405,3 +445,11 @@ proc newGowaWhatsAppAdapter*(baseUrl, basicAuth, deviceId: string;
     gowaDeviceId:  deviceId,
     allowGroups:   allowGroups,
   )
+
+proc pushGowaEvent*(a: WhatsAppAdapter; payload: JsonNode): GowaParseResult =
+  ## A versão do adapter: a política de grupo é a dele (W5).
+  pushGowaEvent(payload, a.allowGroups)
+
+proc tryRecvDownEvent*(a: WhatsAppAdapter): (bool, GowaParseResult) =
+  ## Non-blocking poll da fila de quedas do GOWA (E31.3 consome no drain).
+  gWaDownEvents.tryTake()

@@ -10,6 +10,8 @@ import ../../app/approval_runtime
 import whatsapp
 import ../../app/command_dispatch
 import ./common_runtime
+import ../../infra/connection_state
+import ../../domain/supervision_pure
 
 proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
                           whatsappPhoneNumberId: string;
@@ -19,7 +21,8 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
                           handleSessionFallback: proc(msg: InboundMessage) {.gcsafe.};
                           log: Logger = newLogger("wa.outbound");
                           pickNumber: proc(number: string): (ptr WhatsAppAdapter, string) {.gcsafe.} = nil;
-                          noteInbound: proc(userId: UserId; bot: string) {.gcsafe.} = nil) =
+                          noteInbound: proc(userId: UserId; bot: string) {.gcsafe.} = nil;
+                          downNotify: proc(detail: string) {.gcsafe.} = nil) =
   ## With `[[bots]]` on WhatsApp (E3.5) the numbers of the account share this
   ## queue: `pickNumber` gives the adapter and bot of the number an event was
   ## sent to, and `noteInbound` makes that bot the person's before anything
@@ -32,6 +35,17 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
       whatsappPhoneNumberId.len > 0 and waAdapter.accessToken.len > 0
   if not configured:
     return
+
+  ## E30.2/E31.3: quedas do device GOWA marcam o canal down no status e são
+  ## logadas (o aviso por outro canal é ligado pelo chamador, E31.3).
+  var (hasDown, down) = waAdapter.tryRecvDownEvent()
+  while hasDown:
+    superviseState(ckWhatsApp, csDown)
+    log.error("whatsapp gowa: " & down.downDetail &
+              " (device " & down.deviceId & ")")
+    if downNotify != nil:
+      downNotify(down.downDetail)
+    (hasDown, down) = waAdapter.tryRecvDownEvent()
 
   var (hasEvent, event) = waAdapter.tryRecvEvent()
   while hasEvent:
@@ -66,6 +80,9 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
     let userId = auth.userId
     if noteInbound != nil:
       noteInbound(userId, bot)
+    ## W7: o LID que veio junto do telefone passa a resolver para esta pessoa.
+    if event.lid.len > 0 and event.lid != event.waUserId:
+      discard picked[].resolver.learnMapping(ckWhatsApp, event.lid, userId)
 
     if event.phoneNumberId.len > 0 and event.messageId.len > 0:
       picked[].ack(event.phoneNumberId, event.messageId)
@@ -90,6 +107,8 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
       mediaKind: event.mediaKind,
       quotedText: quotedWaText(event.replyToId),
       bot: bot,   ## the turn answers with that bot's persona
+      isForwarded: event.forwarded,
+      mediaDurationSec: event.mediaDurationSec,
     )
 
     if event.kind in {wrkText, wrkInteractive} and event.text.strip.len > 0:

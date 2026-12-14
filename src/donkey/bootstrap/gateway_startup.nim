@@ -208,6 +208,7 @@ proc startOptionalWebhookReceiver*(env: DaemonEnv; qqOneBot: bool; log: Logger;
     whatsappAppSecret:
       if env.whatsappVerifyToken.len > 0: env.whatsappAppSecret else: "",
     whatsappGowaWebhookSecret: env.gowaWebhookSecret,
+    whatsappGowaAllowGroups: env.whatsappAllowGroups,
     wecomToken:
       if env.wecomCorpId.len > 0: env.wecomCallbackToken else: "",
     wechatToken:

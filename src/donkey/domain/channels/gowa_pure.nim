@@ -3,8 +3,9 @@
 ## GOWA webhook speaks (`<phone>@s.whatsapp.net`, `<group>@g.us`, `<id>@lid`).
 ## Envelope/message parsing lives below as the inbound side grows (E30.2).
 
-import std/strutils
+import std/[json, strutils]
 import ../../core/pipeops
+import ../media/inbound_pure
 
 type
   WaMode* = enum
@@ -58,3 +59,119 @@ func isLidJid*(jid: string): bool =
 
 func isPhoneJid*(jid: string): bool =
   jid.strip.endsWith("@s.whatsapp.net")
+
+# ── Webhook envelope parsing (E30.2) ───────────────────────────────────────────
+## Fonte dos shapes: docs/webhook-payload.md do upstream na tag v9.10.0
+## (fixtures derivadas em tests/fixtures/gowa/v9.10.0, provisórias).
+
+type
+  GowaMsgKind* = enum
+    gmkText
+    gmkMedia
+    gmkDown    ## device.logged_out / temporary_ban / reachout_timelock
+    gmkOther   ## ack, reaction, presence, malformado: sem turno
+
+  GowaParseResult* = object
+    kind*:             GowaMsgKind
+    event*:            string
+    slotId*:           string  ## session_id do slot; sem ele, o device_id (JID)
+    deviceId*:         string  ## device_id do envelope (JID do número do device)
+    sessionId*:        string
+    rawId*:            string  ## telefone do remetente (dígitos); vazio se só LID
+    lid*:              string  ## LID do remetente (user part), quando vem junto
+    text*:             string  ## body (ou legenda da mídia)
+    messageId*:        string
+    chatJid*:          string
+    isGroup*:          bool
+    isFromMe*:         bool
+    forwarded*:        bool    ## forwarding_score > 0
+    replyToId*:        string
+    mediaKind*:        InboundMediaKind
+    mediaRef*:         string  ## path/URL da mídia como veio no payload
+    mediaDurationSec*: int64
+    downReason*:       string
+    downDetail*:       string
+
+func gowaMediaRef*(messageId, phoneJid: string): string =
+  ## A referência de mídia que o drain carrega no mediaUrl: o endpoint de
+  ## download do GOWA busca por message id + phone do chat.
+  messageId & "|" & phoneJid
+
+func parseGowaMediaRef*(mediaRef: string): tuple[messageId, phoneJid: string] =
+  let bar = mediaRef.rfind('|')
+  if bar < 0: return (mediaRef, "")
+  (mediaRef[0 ..< bar], mediaRef[bar + 1 .. ^1])
+
+func mediaKindOf(field: string; payload: JsonNode): InboundMediaKind =
+  case field
+  of "image": imkImage
+  of "audio":
+    # media_info.ptt marca nota de voz (caminho de STT dos demais canais).
+    if payload{"media_info"}{"ptt"}.getBool(false): imkVoice else: imkAudio
+  of "video": imkVideo
+  of "document": imkDocument
+  of "sticker": imkSticker
+  else: imkUnknown
+
+func mediaRefOf(node: JsonNode): string =
+  if node == nil: return ""
+  if node.kind == JString: return node.getStr("")
+  let path = node{"path"}.getStr("")
+  if path.len > 0: return path
+  node{"url"}.getStr("")
+
+func parseGowaEvent*(payload: JsonNode): GowaParseResult =
+  ## Um envelope GOWA → resultado puro. Nunca falha: o que não é mensagem
+  ## nem queda vira gmkOther (sem turno), como os status da Cloud API.
+  if payload == nil or payload.kind != JObject:
+    return GowaParseResult(kind: gmkOther)
+  result.event = payload{"event"}.getStr("")
+  result.deviceId = payload{"device_id"}.getStr("")
+  result.sessionId = payload{"session_id"}.getStr("")
+  result.slotId = if result.sessionId.len > 0: result.sessionId
+                  else: result.deviceId
+  let p = payload{"payload"}
+  if p == nil or p.kind != JObject:
+    result.kind = gmkOther
+    return
+  if result.event in ["device.logged_out", "device.temporary_ban",
+                      "device.reachout_timelock"]:
+    result.kind = gmkDown
+    result.downReason = p{"reason"}.getStr("")
+    result.downDetail = result.event & ": " & result.downReason
+    if p{"code"}.getInt(0) != 0:
+      result.downDetail.add " (code " & $p{"code"}.getInt(0) & ")"
+    if p{"expires_at"}.getStr("").len > 0:
+      result.downDetail.add "; expira em " & p{"expires_at"}.getStr("")
+    return
+  if result.event != "message":
+    result.kind = gmkOther
+    return
+  result.messageId = p{"id"}.getStr("")
+  result.chatJid = p{"chat_id"}.getStr("")
+  result.isGroup = isGroupJid(result.chatJid)
+  result.isFromMe = p{"is_from_me"}.getBool(false)
+  result.forwarded = p{"forwarding_score"}.getInt(0) > 0
+  result.replyToId = p{"replied_to_id"}.getStr("")
+  result.text = p{"body"}.getStr("")
+  let fromJid = p{"from"}.getStr("")
+  let fromLid = p{"from_lid"}.getStr("")
+  result.lid = if fromLid.len > 0: jidUser(fromLid)
+               elif isLidJid(fromJid): jidUser(fromJid)
+               else: ""
+  result.rawId = if isPhoneJid(fromJid) or (fromJid.len > 0 and '@' notin fromJid):
+                   jidUser(fromJid)
+                 else: ""
+  for field in ["image", "audio", "video", "document", "sticker"]:
+    let node = p{field}
+    if node != nil:
+      result.kind = gmkMedia
+      result.mediaKind = mediaKindOf(field, p)
+      result.mediaRef = mediaRefOf(node)
+      result.mediaDurationSec = p{"media_info"}{"seconds"}.getInt(0)
+      if result.text.len == 0 and node.kind == JObject:
+        result.text = node{"caption"}.getStr("")
+      return
+  if result.text.len == 0:
+    result.text = p{"interactive_reply"}{"title"}.getStr("")
+  result.kind = if result.text.len > 0: gmkText else: gmkOther
