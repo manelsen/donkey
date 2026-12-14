@@ -23,6 +23,7 @@ const
     "src/donkey/adapters/tools/browser_executor.nim",  ## default do runtime (repassado)
     "src/donkey/app/orchestrator.nim",                 ## default do parâmetro (repassado)
     "src/donkey/app/service_handler.nim",              ## comentário de configuração
+    "src/donkey/bootstrap/wiring.nim",                 ## default do runtime repassado ao executor (E26.2; porta de 236b10b9)
   ]
 
 proc sourceFiles(root: string): seq[string] =
