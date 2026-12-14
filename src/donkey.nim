@@ -105,6 +105,7 @@ import donkey/adapters/tool/mcp_oauth
 import donkey/adapters/tools/browser_executor
 import donkey/adapters/tools/checked_proxy
 import donkey/adapters/tools/dispatch_server
+import donkey/adapters/tools/dispatch_client
 import donkey/domain/tools/browser_pure
 import donkey/adapters/state/runtime_store
 import donkey/adapters/state/schedule_store
@@ -125,6 +126,7 @@ import donkey/adapters/state/pairing_store
 import donkey/adapters/state/approval_store
 import donkey/adapters/secrets/vault
 import donkey/app/approval_runtime
+import donkey/app/dispatch_runtime
 import donkey/app/proactive_runtime
 import donkey/domain/message
 import donkey/domain/proactive_pure
@@ -2807,6 +2809,13 @@ proc main =
   configureApprovalServiceFromEnv(
     newApprovalStore(cfg.home / "state" / "approvals.json").toApprovalPort(), cfg.env,
     newStandingApprovals(cfg.home / "state" / StandingApprovalsFile).toStandingPort())
+  ## E26.2/C4: com DONKEY_DISPATCH_SOCKET definida, o sandbox e o
+  ## navegador rodam pelo despachante e o daemon não fala com o runtime.
+  let dispatchSock = dispatchSocketPath(cfg.env)
+  if dispatchSock.len > 0:
+    configureDispatch(newDispatchClient(dispatchSock).toPort())
+    newLogger(AppSlug).info("dispatch: sandbox and browser go through " &
+                            dispatchSock)
 
   let sandboxPolicy = validateSandboxPolicy(cfg, devMode)
   if sandboxPolicy.isErr:
