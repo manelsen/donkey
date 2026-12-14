@@ -16,6 +16,8 @@ import nimcrypto/sha2
 import ../../core/log
 import ../../core/pipeops
 import ../../domain/tools/code_pure
+import ../../domain/dispatch_pure
+import ../../ports/dispatch
 
 type
   CodeRunResult* = object
@@ -246,6 +248,38 @@ proc runNamedOciProcess*(argv: seq[string]; name: string; timeoutSec, maxOutputB
         log.warn("OCI cleanup could not confirm removal container=" & name &
                  " exit=" & $removal.exitCode & " timeout=" & $removal.timedOut)
 
+proc runCodeThroughDispatch*(dispatch: DispatchPort; image, workspace: string;
+                             uid, gid: int; language: CodeLanguage;
+                             code: string; timeoutSec, maxOutputBytes: int;
+                             name: string):
+    Result[CodeRunResult, string] {.gcsafe, raises: [].} =
+  ## E26.2/C4: o container de `execute_code` roda pelo despachante, que
+  ## monta o argv com o endurecimento fixo. Sem despachante disponível
+  ## não há caminho direto: falha fechada (o port devolve erro).
+  let spec = codeRunSpec(image, workspace, uid, gid, language, code, name,
+                         timeoutSec, maxOutputBytes)
+  let started = getMonoTime()
+  let res = dispatch.runOnce(spec)
+  if res.isErr:
+    return err(res.error)
+  let run = res.get()
+  var ran = CodeRunResult(
+    output: run.output,
+    exitCode: run.exitCode,
+    timedOut: run.timedOut,
+    truncated: run.truncated,
+    durationMs: (getMonoTime() - started).inMilliseconds)
+  ran.sandbox = cskOci
+  ran.containerName = name
+  ran.image = image
+  ran.artifactHash = stringSha256(code)
+  ran.artifactBytes = int64(code.len)
+  if run.exitCode == 125 or
+     (run.exitCode != 0 and ociInfrastructureFailure(run.output)):
+    return err("container runtime failed: " & formatCodeResult(
+      run.output, run.exitCode, run.timedOut, run.truncated))
+  ok(ran)
+
 proc runOciCodeAsync*(runtimeCmd, image, workspace: string;
                       uid, gid: int;
                       language: CodeLanguage;
@@ -345,7 +379,8 @@ proc executeCodeAsync*(sandbox: CodeSandboxKind;
                        language: CodeLanguage;
                        code, wasmPath: string;
                        timeoutSec: int;
-                       maxOutputBytes: int):
+                       maxOutputBytes: int;
+                       dispatch: DispatchPort = DispatchPort()):
                        Future[Result[CodeRunResult, string]] {.async.} =
   case sandbox
   of cskOci:
@@ -354,6 +389,13 @@ proc executeCodeAsync*(sandbox: CodeSandboxKind;
       else: defaultCodeImage(language)
     if effectiveImage.len == 0:
       return err("no container image configured for " & $language)
+    if dispatch.runOnce != nil:
+      ## E26.2/C4: com o despachante disponível, o container é ele quem
+      ## roda (o daemon não fala com o runtime). Despachante inalcançável
+      ## devolve erro do port — falha fechada, sem caminho direto.
+      return runCodeThroughDispatch(dispatch, effectiveImage, workspace,
+                                    uid, gid, language, code, timeoutSec,
+                                    maxOutputBytes, nextContainerName())
     return await runOciCodeAsync(runtimeCmd, effectiveImage, workspace, uid,
                                  gid, language, code, timeoutSec,
                                  maxOutputBytes)

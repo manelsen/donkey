@@ -13,6 +13,7 @@ import ../../core/types
 import ../../domain/tools/code_pure
 import ../../infra/sandbox/code_runner
 import ../../ports/fs
+import ../../ports/dispatch
 import ../sandbox
 import ./fs_tools
 
@@ -215,7 +216,8 @@ proc runCodeRequestAsync*(req: CodeRequest;
                           workspace: string;
                           uid: UserId;
                           channel: ChannelKind;
-                          log: Logger):
+                          log: Logger;
+                          dispatch: DispatchPort = DispatchPort()):
                           Future[Result[CodeExecution, string]] {.async.} =
   let modeErr = modeError(req, cfg)
   if modeErr.len > 0:
@@ -224,7 +226,7 @@ proc runCodeRequestAsync*(req: CodeRequest;
   let run = await executeCodeAsync(
     cfg.sandbox, cfg.runtimeCmd, cfg.image, workspace,
     effectiveUid(), effectiveGid(), req.language, req.code, req.wasmPath,
-    req.timeoutSec, cfg.maxOutputBytes)
+    req.timeoutSec, cfg.maxOutputBytes, dispatch)
   if run.isErr:
     logFailureAudit(req, cfg, uid, channel, preHash, preBytes, log)
     return err(run.error)

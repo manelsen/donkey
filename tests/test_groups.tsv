@@ -323,3 +323,4 @@ g1	tests/app/t_blocking_executor.nim
 g0	tests/adapters/embedding/t_openrouter_embed_job.nim
 g3	tests/domain/t_dispatch_pure.nim
 g3	tests/adapters/tools/t_dispatch_server.nim
+g3	tests/architecture/t_dispatch_boundary.nim

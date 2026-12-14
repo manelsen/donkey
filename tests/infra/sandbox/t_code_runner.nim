@@ -7,6 +7,8 @@ import chronos
 import donkey/core/pipeops
 import donkey/domain/tools/code_pure
 import donkey/infra/sandbox/code_runner
+import donkey/domain/dispatch_pure
+import donkey/ports/dispatch
 
 when defined(linux):
   proc workerWithSigchld(control: ptr Channel[bool]) {.thread.} =
@@ -181,6 +183,40 @@ when defined(linux):
           break
         sleep(25)
       check not alive
+
+    test "with an unreachable dispatcher, execute_code fails closed (E26.2)":
+      ## E26.2/C-I5: configurado o despachante, o daemon não cai para o
+      ## caminho direto — o port devolve erro e nada roda.
+      let dispatch = DispatchPort(
+        runOnce: proc(spec: RunOnceSpec): Result[RunOnceOutcome, string]
+            {.gcsafe, raises: [].} =
+          discard spec
+          err("dispatch unavailable: socket not found"))
+      let res = waitFor executeCodeAsync(
+        cskOci, "docker", "alpine:3.20", "/tmp", 1, 1, clShell,
+        "echo hi", "", 5, 1024, dispatch)
+      check res.isErr
+      check "dispatch unavailable" in res.error
+
+    test "the dispatcher's result becomes a CodeRunResult (E26.2)":
+      var seenImage = ""
+      var seenName = ""
+      let dispatch = DispatchPort(
+        runOnce: proc(spec: RunOnceSpec): Result[RunOnceOutcome, string]
+            {.gcsafe, raises: [].} =
+          {.cast(gcsafe).}:
+            seenImage = spec.image
+            seenName = spec.name
+          ok(RunOnceOutcome(exitCode: 0, output: "oi\n")))
+      let res = waitFor executeCodeAsync(
+        cskOci, "docker", "alpine:3.20", "/tmp", 1, 1, clShell,
+        "echo oi", "", 5, 1024, dispatch)
+      check res.isOk
+      check res.get().output == "oi\n"
+      check res.get().exitCode == 0
+      {.cast(gcsafe).}:
+        check seenImage == "alpine:3.20"
+        check seenName.startsWith("donkey-")
 
     test "missing container runtime fails closed without spawning":
       let res = runOciCode("/nonexistent/docker", "alpine", "/tmp", 1, 1,

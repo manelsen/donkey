@@ -9,6 +9,7 @@
 
 import std/[json, sequtils, strutils]
 import ../core/pipeops
+import ./tools/code_pure
 
 type
   MountSpec* = object
@@ -277,6 +278,32 @@ func buildInspectArgv*(runtimeCmd: string; name: string): seq[string] =
   if not validName(name):
     return @[]
   @[runtimeCmd, "inspect", "-f", "{{.State.Running}}", name]
+
+func codeRunSpec*(image, workspace: string; uid, gid: int;
+                   language: CodeLanguage; code, name: string;
+                   timeoutSec, maxOutputBytes: int): RunOnceSpec =
+  ## E26.2: o pedido de `execute_code` no formato do despachante — o
+  ## MESMO endurecimento que o sandbox já pedia (network=none,
+  ## read-only, tmpfs em /tmp, limites), agora montado onde o runtime
+  ## é chamado. Sem imagem ou sem nome, spec inválida (o parse recusa).
+  var spec = RunOnceSpec(
+    name: name,
+    image: image,
+    workdir: "/workspace",
+    network: false,
+    readOnlyRootfs: true,
+    memoryMb: 512,
+    cpus: 1,
+    pidsLimit: 128,
+    timeoutSec: timeoutSec,
+    maxOutputBytes: maxOutputBytes,
+    mounts: @[MountSpec(source: workspace, target: "/workspace")],
+    env: @[("HOME", "/tmp"), ("XDG_CACHE_HOME", "/tmp/.cache"),
+           ("PYTHONDONTWRITEBYTECODE", "1"), ("PYTHONUNBUFFERED", "1")],
+    cmd: interpreterArgv(language, code))
+  if uid >= 0 and gid >= 0:
+    spec.user = $uid & ":" & $gid
+  spec
 
 proc runOnceRequestJson*(spec: RunOnceSpec): JsonNode =
   var mounts = newJArray()

@@ -90,6 +90,7 @@ import ./session_manager
 import ./approval_runtime
 import ./preference_commands
 import ../ports/approval
+import ../ports/dispatch
 import ./editor_files
 import ./github_token
 import ../domain/gateway/identity_pure   # isApiUserId
@@ -161,6 +162,7 @@ type
     paddockDir*:   string
     replyTo*:      string   ## inbound reply anchor, so a voice note stays in the forum topic
     sandboxMode*:  SandboxMode
+    dispatch*:     DispatchPort  ## E26.2: o despachante (nil = caminho direto de dev)
     sandboxRuntimeCmd*: string
     sandboxImage*: string
     sandboxAllowHostFallback*: bool
@@ -920,7 +922,7 @@ proc executeCodeNativeTool(tc: ToolCallRequest;
                              cfg.timeoutSec, ctx.fs).valueOr:
     return handledError(error)
   let executed = await runCodeRequestAsync(req, cfg, ctx.paddockDir, ctx.uid,
-                                           ctx.channel, ctx.log)
+                                           ctx.channel, ctx.log, ctx.dispatch)
   if executed.isErr:
     return handledError(executed.error)
   handledText(executed.get().text)

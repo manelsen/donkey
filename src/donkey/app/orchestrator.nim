@@ -41,6 +41,7 @@ import ../domain/memory/capture_pure
 import ../domain/turn_trace_pure
 import ./turn_traces
 import ./proactive_runtime
+import ./dispatch_runtime
 import ./otlp_export
 import ./learned_skills
 import ./background_review
@@ -284,6 +285,7 @@ proc buildNativeCtx*(uid: UserId;
     toolWebPolicy: cfg.toolWebPolicy,
     tools:        tools,
     approval:     currentApprovalService(),
+    dispatch:     currentDispatchPort(),
     editorFiles:  currentEditorFiles(),
     githubPolicy: cfg.githubPolicy,
     log:          log,
