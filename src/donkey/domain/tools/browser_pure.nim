@@ -431,6 +431,34 @@ func clickScript*(selector: string): string =
     ");if(!el)return 'not found';el.scrollIntoView({block:'center'});" &
     "el.click();return 'clicked';})()"
 
+func fillLoginScript*(user, password: string): string =
+  ## Fills the login form of the current page WITHOUT submitting: the
+  ## first visible password field and its username companion (the same
+  ## form's autocomplete=username / email / text field before it, else
+  ## the page's). Values go through the native setter plus input/change
+  ## events, like everywhere. The password exists only inside this
+  ## script and the field itself — never in the tool result (C-I3).
+  result = "(function(){" &
+    "var visible=function(el){return el.getClientRects().length>0;};" &
+    "var setVal=function(el,v){" &
+      "var setter=Object.getOwnPropertyDescriptor(" &
+        "window.HTMLInputElement.prototype,'value').set;" &
+      "setter.call(el,v);" &
+      "el.dispatchEvent(new Event('input',{bubbles:true}));" &
+      "el.dispatchEvent(new Event('change',{bubbles:true}));};" &
+    "var pws=[].slice.call(document.querySelectorAll('input[type=\"password\"]'))" &
+      ".filter(visible);" &
+    "if(!pws.length)return 'no-password-field';" &
+    "var pw=pws[0];var form=pw.form;" &
+    "var scope=form||document;" &
+    "var users=[].slice.call(scope.querySelectorAll(" &
+      "'input[autocomplete=\"username\" i],input[type=\"email\" i],' &" &
+      "'input[type=\"text\" i],input:not([type])')).filter(visible);" &
+    "var user=users.filter(function(el){return el!==pw;})[0];" &
+    "if(user)setVal(user," & jsStringLiteral(user) & ");" &
+    "setVal(pw," & jsStringLiteral(password) & ");" &
+    "return 'filled';})()"
+
 func typeScript*(selector, text: string): string =
   ## Focuses the element and replaces its value, firing input/change so
   ## framework listeners see the edit.

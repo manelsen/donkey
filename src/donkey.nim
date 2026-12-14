@@ -129,6 +129,7 @@ import donkey/app/approval_runtime
 import donkey/app/dispatch_runtime
 import donkey/app/computer_runtime
 import donkey/app/browser_gate
+import donkey/app/browser_login
 import donkey/domain/computer_pure
 import donkey/app/proactive_runtime
 import donkey/domain/message
@@ -144,6 +145,8 @@ import donkey/app/orchestrator
 import donkey/app/sandbox
 import donkey/app/ipc_server
 import donkey/adapters/http/gateway_server
+import donkey/adapters/http/screen_server
+import donkey/app/screen_service
 import donkey/app/chat_bridge
 import donkey/acp_cli
 import donkey/app/editor_registry
@@ -228,6 +231,7 @@ type DaemonToolBundle = object
   tools:   seq[ToolDescription]
   browserRuntime: BrowserExecutor
   browserCheckedProxy: CheckedProxy  ## E25.2: mantido vivo enquanto o daemon roda
+  screenService:     ScreenService   ## E29.2: a tela do captcha/2FA (link, frames, entrada)
   mcpStdio: seq[McpClient]   ## listed asynchronously at startup (E5.0)
   mcpHttp:  seq[McpHttpClient]
   skills:   SkillClients     ## one client per skill, shared by sessions
@@ -379,6 +383,8 @@ type DaemonServices = object
   tools:            seq[ToolDescription]
   browserRuntime:   BrowserExecutor
   browserCheckedProxy: CheckedProxy
+  screenService:    ScreenService    ## E29.2: link/frames/entrada da tela
+  screenServer:     ScreenServer     ## E29.2: o servidor HTTP da tela, quando ligado
   mcpStdio:         seq[McpClient]
   mcpHttp:          seq[McpHttpClient]
   skills:           SkillClients
@@ -554,6 +560,29 @@ proc offLoopMcpToken(dir, serverUrl: string; env: Environment): McpHttpTokenAsyn
     except CatchableError as e:
       return err("oauth: " & e.msg)
 
+proc personSecrets(home: string): PersonSecretsPort {.gcsafe.}
+  ## Forward: defined below with the command factories that share it.
+
+proc screenListen(cfg: DonkeyConfig; log: Logger):
+    tuple[bindAddr: string, port: int, valid: bool] =
+  ## E29.2/C7: onde a tela escuta (DONKEY_SCREEN_BIND/PORT; a base pública
+  ## do link é DONKEY_SCREEN_BASE_URL, ex.: o túnel do operador).
+  let bindAddrRaw = cfg.env.get("DONKEY_SCREEN_BIND").strip()
+  let bindAddr = if bindAddrRaw.len > 0: bindAddrRaw else: "127.0.0.1"
+  let portRaw = cfg.env.get("DONKEY_SCREEN_PORT").strip()
+  var port = 9312
+  var valid = true
+  if portRaw.len > 0:
+    try:
+      port = parseInt(portRaw)
+      if port <= 0 or port > 65535:
+        valid = false
+    except ValueError:
+      valid = false
+  if not valid:
+    log.warn("screen: invalid DONKEY_SCREEN_PORT='" & portRaw & "'; screen disabled")
+  (bindAddr, port, valid)
+
 proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
   for entry in loadToolRegistry(cfg.home / "tools.toml"):
     var port: ToolRuntimePort
@@ -636,6 +665,39 @@ proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
       else:
         result.browserCheckedProxy = started.get()
         checkedProxyPort = started.get().port
+    ## E29.2/C7: a tela do captcha/2FA. O serviço nasce antes do executor
+    ## (o link entra na configuração dele); o backend olha o executor por
+    ## um holder preenchido logo abaixo — as rotas HTTP só rodam no laço,
+    ## depois do boot.
+    let (screenBind, screenPort, screenValid) = screenListen(cfg, log)
+    let screenBaseRaw = cfg.env.get("DONKEY_SCREEN_BASE_URL").strip()
+    let screenBaseUrl = if screenBaseRaw.len > 0: screenBaseRaw
+                        else: "http://" & screenBind & ":" & $screenPort
+    var screenExec: BrowserExecutor
+    let screenSvc = newScreenService(
+      backend = ScreenBackend(
+        frame: proc(userId: string): Future[Result[string, string]]
+            {.async, gcsafe.} =
+          if screenExec == nil:
+            return err(Result[string, string], "navegador indisponível")
+          return await screenExec.screen(userId, "frame", ""),
+        input: proc(userId, payloadJson: string): Future[Result[void, string]]
+            {.async, gcsafe.} =
+          if screenExec == nil:
+            return err(Result[void, string], "navegador indisponível")
+          let sent = await screenExec.screen(userId, "input", payloadJson)
+          if sent.isOk:
+            return ok(Result[void, string])
+          return err(Result[void, string], sent.error),
+        stop: proc(userId: string): Future[Result[void, string]]
+            {.async, gcsafe.} =
+          if screenExec == nil:
+            return err(Result[void, string], "navegador indisponível")
+          let stopped = await screenExec.screen(userId, "stop", "")
+          if stopped.isOk:
+            return ok(Result[void, string])
+          return err(Result[void, string], stopped.error)),
+      baseUrl = screenBaseUrl, enabled = screenValid)
     let browserRuntime =
       try:
         newBrowserExecutor(
@@ -647,6 +709,8 @@ proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
           checkedProxyPort = checkedProxyPort,
           gateFactory = gateFactory(newFsAdapter(), cfg.paddocks,
                                     log.child("browser.gate")),
+          loginFactory = browserLoginFactory(personSecrets(cfg.home)),
+          screenLink = screenSvc.createLinkFn(),
           containerRuntime = (if cfg.env.get("DONKEY_BROWSER_RUNTIME").strip.len > 0:
                                 cfg.env.get("DONKEY_BROWSER_RUNTIME").strip
                               else: "docker"),
@@ -655,6 +719,8 @@ proc loadDaemonToolBundle(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
         log.warn("browser disabled: " & e.msg)
         return
     result.browserRuntime = browserRuntime
+    screenExec = browserRuntime
+    result.screenService = screenSvc
     let browserPort = browserRuntime.toRuntimePort()
     let browserSchemas = browserPort.listTools().valueOr:
       @[]
@@ -736,6 +802,7 @@ proc initDaemonServices(cfg: DonkeyConfig;
   result.tools = toolBundle.tools
   result.browserRuntime = toolBundle.browserRuntime
   result.browserCheckedProxy = toolBundle.browserCheckedProxy
+  result.screenService = toolBundle.screenService
   result.mcpStdio = toolBundle.mcpStdio
   result.mcpHttp = toolBundle.mcpHttp
   result.skills = toolBundle.skills
@@ -1277,8 +1344,10 @@ proc editorRandom(n: int): Result[seq[byte], string] {.gcsafe, raises: [].} =
   if not urandom(bytes): return err("no system randomness")
   ok(bytes)
 
-proc personSecrets(home: string): PersonSecretsPort =
+proc personSecrets(home: string): PersonSecretsPort {.gcsafe.} =
   ## Each person's own secrets (E11.2): their vault file, the instance's key.
+  ## gcsafe: o corpo só monta as closures (cada uma já gcsafe); quem chama
+  ## do caminho do tool bundle do navegador roda na cadeia do startDaemon.
   PersonSecretsPort(
     get: proc(userId: UserId; name: string): Result[string, string] {.gcsafe, raises: [].} =
       let vault = ? newPersonVault(home, $userId)
@@ -1425,6 +1494,27 @@ proc setupIpcServer(cfg: DonkeyConfig;
     log.info("IPC socket: " & sockPath)
   except CatchableError as e:
     log.warn("IPC socket disabled: " & e.msg)
+  ## E29.2/C7: o servidor da tela, no mesmo laço do gateway. Sem ele o
+  ## link da ferramenta browser_screen não abre porta nenhuma — o
+  ## serviço fica desabilitado e a ferramenta diz isso por nome.
+  let screenSvc = gatewayInboundCtx.services.screenService
+  if screenSvc != nil and screenSvc.enabled:
+    let (screenBind, screenPort, screenValid) = screenListen(cfg, log)
+    if screenValid:
+      let screenHandler: ScreenHandlerFn =
+        proc(httpMethod, path, cookie, body: string): Future[ScreenResponse]
+            {.async, gcsafe.} =
+          return await screenSvc.handle(httpMethod, path, cookie, body)
+      let screenStart = startScreenServer(screenPort, screenHandler,
+                                          bindAddr = screenBind,
+                                          log = log.child("screen"))
+      if screenStart.isErr:
+        log.error("screen disabled: " & screenStart.error)
+        screenSvc.enabled = false
+      else:
+        gatewayInboundCtx.services.screenServer = screenStart.get()
+        log.info("screen: http://" & screenBind & ":" & $screenPort &
+                 " (link 15 min, uma sessão)")
   let httpPort = resolveGatewayPort(cfg.env.get("DONKEY_HTTP_PORT"))
   let gwStatusFn: GatewayStatusFn = proc(): DaemonStatus {.gcsafe.} =
     ipcStatusFn()
@@ -2691,6 +2781,11 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
       actorStop, ctimer.milliseconds(2_000))
     if not actorsStopped:
       log.warn("daemon shutdown: actor stop deadline elapsed")
+    if ctx.services.screenServer != nil:
+      let screenStopped = await withTimeout(
+        stopScreenServer(ctx.services.screenServer), ctimer.milliseconds(2_000))
+      if not screenStopped:
+        log.warn("daemon shutdown: screen stop deadline elapsed")
     if ctx.services.browserRuntime != nil:
       let browserStopped = await withTimeout(
         ctx.services.browserRuntime.stop(), ctimer.milliseconds(2_000))

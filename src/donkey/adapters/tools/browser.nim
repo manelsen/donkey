@@ -24,6 +24,8 @@ import ../../ports/tool
 import ../../core/pipeops
 import ../../domain/tools/browser_pure
 import ../../domain/browser_gate_pure
+import ../../domain/browser_login_pure
+import ../../domain/screen_pure
 import ../../domain/tools/web_fetch_helpers
 import ../../adapters/channel/ws_client
 import ../network/dns_resolver
@@ -70,6 +72,10 @@ type
     containerName*: string        ## nome do container quando rodando (E25.1)
     gate*: BrowserGateFn          ## E28.1: pedido que muda estado pede autorização
     gateBlocks*: int              ## quantos pedidos o portão barrou
+    login*: BrowserLoginFn        ## E29.1: login do cofre da pessoa, por origem (sem a senha passar pelo modelo)
+    screenLink*: ScreenLinkFn     ## E29.2: abre o link da tela da pessoa (sem frames via tool result)
+    screencastActive*: bool       ## E29.2: a tela do captcha/2FA está sendo transmitida
+    latestScreenFrame*: string    ## E29.2: o último frame (base64 jpeg) recebido
     checkedProxyPort*: int        ## E25.2: porta do proxy conferido no host (0 = desligado)
     timeoutMs*: int               ## per-CDP-command and navigation budget
     shouldStop: BrowserStopCheck
@@ -160,6 +166,35 @@ proc browserTypeSchema*(): ToolSchema =
     }
   )
 
+proc browserFillLoginSchema*(): ToolSchema =
+  ToolSchema(
+    name: "browser_fill_login",
+    description: "Fill the username and password fields of the current page " &
+                 "with the login the person stored in their vault (/senha). " &
+                 "The password never passes through you: you do not supply it, " &
+                 "see it or receive it back. Fills only - submitting still " &
+                 "needs the person's authorization at the browser gate.",
+    inputSchema: %* {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "description": "Optional origin to fill; must match the current page's origin (default: the current page)"
+        }
+      }
+    }
+  )
+
+proc browserScreenSchema*(): ToolSchema =
+  ToolSchema(
+    name: "browser_screen",
+    description: "Open a screen link so the person can solve a captcha or " &
+                 "2FA code herself in the browser. Returns a one-use URL " &
+                 "(15 minutes, one session) for you to relay to her; you " &
+                 "never see the screen frames or what she types.",
+    inputSchema: %* {"type": "object", "properties": {}}
+  )
+
 proc browserScreenshotSchema*(): ToolSchema =
   ToolSchema(
     name: "browser_screenshot",
@@ -179,7 +214,8 @@ proc browserScreenshotSchema*(): ToolSchema =
 
 proc listTools*(bt: BrowserTools): Result[seq[ToolSchema], string] =
   ok(@[browserNavigateSchema(), browserContentSchema(), browserScreenshotSchema(),
-       browserClickSchema(), browserTypeSchema()])
+       browserClickSchema(), browserTypeSchema(), browserFillLoginSchema(),
+       browserScreenSchema()])
 
 # ── Internal CDP Helpers ─────────────────────────────────────────────────────
 
@@ -301,6 +337,24 @@ proc handleCdpEvent*(bt: var BrowserTools; resp: JsonNode) =
           elif kind == brkServiceWorker:
             bt.policyViolation = "service worker script blocked: " & requestUrl
         bt.lastNetworkActivity = epochTime()
+  of "Page.screencastFrame":
+    ## E29.2: o frame vai para a tela da pessoa (servida pelo daemon) e o
+    ## ack libera o próximo. Um frame gigante demais não é guardado — o
+    ## próximo, menor, chega em seguida (everyNthFrame=1).
+    let frameData = params{"data"}.getStr("")
+    if frameData.len > 0 and frameData.len <= 2_000_000:
+      bt.latestScreenFrame = frameData
+      bt.screencastActive = true
+    let sessNode = params{"metadata"}{"sessionId"}
+    let ackSession = if sessNode != nil and sessNode.kind == JInt:
+                       $sessNode.getInt()
+                     elif sessNode != nil:
+                       sessNode.getStr("")
+                     else:
+                       ""
+    if ackSession.len > 0:
+      bt.fireCdpCommand("Page.screencastFrameAck", %*{"sessionId": ackSession})
+    bt.lastNetworkActivity = epochTime()
   of "Network.requestWillBeSent":
     let requestId = params{"requestId"}.getStr("")
     let redirect = params{"redirectResponse"}
@@ -769,6 +823,50 @@ proc takeScreenshot*(bt: var BrowserTools; fullPage: bool): Result[string, strin
                " bytes; retry with fullPage=false or a smaller viewport")
   return ok(pngData)
 
+# ── Screen (E29.2/C7): screencast + remote input for captcha/2FA ──
+
+proc liveScreen*(bt: var BrowserTools; op, payloadJson: string):
+    Result[string, string] =
+  ## One screen operation on this person's browser. Frames and typed
+  ## input exist only between the person's browser and here — never in a
+  ## tool result for the model (destroyed after the frame is served).
+  case op
+  of "start":
+    if bt.process == nil:
+      return err("browser not running - call browser_navigate first")
+    if bt.policyViolation.len > 0:
+      return err("browser policy violation: " & bt.policyViolation)
+    ? activatePage(bt)
+    let started = bt.sendCdpCommand("Page.startScreencast", %*{
+      "format": "jpeg", "quality": 70,
+      "maxWidth": 1280, "maxHeight": 720, "everyNthFrame": 1})
+    if started.isErr:
+      return err("cannot start screencast: " & started.error)
+    bt.screencastActive = true
+    bt.latestScreenFrame = ""
+    ok("started")
+  of "frame":
+    if bt.process == nil:
+      return err("browser not running - call browser_navigate first")
+    ok(bt.latestScreenFrame)
+  of "input":
+    if bt.process == nil:
+      return err("browser not running - call browser_navigate first")
+    let inp = ? parseScreenInput(payloadJson)
+    let (cdpMethod, params) = cdpInput(inp)
+    let sent = bt.sendCdpCommand(cdpMethod, params)
+    if sent.isErr:
+      return err("screen input failed: " & sent.error)
+    ok("sent")
+  of "stop":
+    if bt.screencastActive and bt.process != nil and bt.ws.sock != nil:
+      discard bt.sendCdpCommand("Page.stopScreencast")
+    bt.screencastActive = false
+    bt.latestScreenFrame = ""
+    ok("stopped")
+  else:
+    err("unknown screen op: " & op)
+
 # ── Lifecycle ───────────────────────────────────────────────────────────────
 
 proc resolveBrowserExecutable(bt: BrowserTools): Result[tuple[kind: BrowserBackendKind, exe: string], string] =
@@ -1102,6 +1200,8 @@ proc close*(bt: var BrowserTools) =
   bt.pendingRequestIds.setLen(0)
   bt.lastNetworkActivity = 0.0
   bt.fetchEnabled = false
+  bt.screencastActive = false
+  bt.latestScreenFrame = ""
   bt.blockedRequests = 0
   bt.blockedWebSockets = 0
   bt.blockedServiceWorkers = 0
@@ -1200,6 +1300,66 @@ proc invokeCommand(bt: var BrowserTools; call: ToolCall): Result[ToolResult, str
     return ok(ToolResult(callId: call.id,
       output: $(%*{"status": "typed", "selector": selector}), isError: false))
 
+  of "browser_fill_login":
+    ## E29.1/C6: o login guardado no cofre da pessoa é digitado aqui, pelo
+    ## executor — o modelo não fornece nem recebe a senha (C-I3). A origem
+    ## é conferida ANTES de qualquer leitura do cofre: credencial de uma
+    ## origem nunca é digitada em outra página.
+    let requested = call.input.getOrDefault("origin").getStr("")
+    let originRes = fillOrigin(bt.currentUrl, requested)
+    if originRes.isErr:
+      return ok(browserError(call.id, originRes.error))
+    let origin = originRes.get()
+    if bt.process == nil:
+      return ok(browserError(call.id, "browser not running - call browser_navigate first"))
+    if bt.login == nil:
+      return ok(browserError(call.id, "preenchimento indisponível: cofre de senhas não configurado nesta instância"))
+    var login = bt.login(origin)
+    if login.isErr:
+      return ok(browserError(call.id, login.error))
+    var stored = login.get()
+    if stored.origin != origin:
+      return ok(browserError(call.id, "login guardado para outra origem; nada foi preenchido"))
+    ## A cópia local é zerada em todos os caminhos (try/finally). A
+    ## expressão JS carrega a senha só até o CDP local — inerente ao
+    ## preenchimento; ela nunca volta neste resultado.
+    var evaluated: Result[JsonNode, string]
+    try:
+      evaluated = bt.evaluateWithIsolatedWorld(fillLoginScript(stored.user, stored.password))
+    finally:
+      stored.password = ""
+    if evaluated.isErr:
+      ## Sem o detalhe: o erro do CDP poderia ecoar a expressão (a senha).
+      return ok(browserError(call.id, "fill failed in the browser"))
+    let value = evaluated.get(){"result"}{"value"}.getStr("")
+    if value != "filled":
+      return ok(browserError(call.id, "no login form on this page (" & value & ")"))
+    return ok(ToolResult(callId: call.id,
+      output: $(%*{"status": "filled", "reply": fillLoginReply(stored)}), isError: false))
+
+  of "browser_screen":
+    ## E29.2/C7: liga o screencast aqui (a thread dona do CDP) e abre o
+    ## link de uso único da pessoa. O resultado é só o link — frame e
+    ## entrada não passam pelo histórico da conversa.
+    if bt.process == nil:
+      return ok(browserError(call.id, "browser not running - call browser_navigate first"))
+    let origin = originOf(bt.currentUrl)
+    if origin.len == 0:
+      return ok(browserError(call.id, "no page loaded - browser_navigate first"))
+    if bt.screenLink == nil:
+      return ok(browserError(call.id, "tela indisponível: o servidor de tela não está configurado nesta instância"))
+    let started = bt.liveScreen("start", "")
+    if started.isErr:
+      return ok(browserError(call.id, started.error))
+    let urlRes = bt.screenLink(call.userId, origin)
+    if urlRes.isErr:
+      discard bt.liveScreen("stop", "")
+      return ok(browserError(call.id, urlRes.error))
+    let url = urlRes.get()
+    return ok(ToolResult(callId: call.id,
+      output: $(%*{"url": url, "origin": origin, "expiresMinutes": 15,
+                   "reply": screenOpenedReply(url, origin)}), isError: false))
+
   of "browser_screenshot":
     let fullPageNode = call.input.getOrDefault("fullPage")
     let fullPage = not fullPageNode.isNil and fullPageNode.kind == JBool and fullPageNode.getBool()
@@ -1263,6 +1423,8 @@ proc newBrowserTools*(
   containerRuntime: string = "docker";
   checkedProxyPort: int = 0;
   gate: BrowserGateFn = nil;
+  login: BrowserLoginFn = nil;
+  screenLink: ScreenLinkFn = nil;
 ): BrowserTools =
   var resolvedBackend = backend
   if lightpandaPath.len > 0 and backend == bbAuto:
@@ -1281,6 +1443,8 @@ proc newBrowserTools*(
     containerRuntime: (if containerRuntime.len > 0: containerRuntime else: "docker"),
     checkedProxyPort: checkedProxyPort,
     gate: gate,
+    login: login,
+    screenLink: screenLink,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
     process: nil,
@@ -1303,6 +1467,8 @@ type
     containerRuntime: string
     checkedProxyPort: int
     gateFactory: BrowserGateFactory   ## E28.1: monta o portão por pessoa
+    loginFactory: BrowserLoginFactory ## E29.1: monta o leitor de login por pessoa
+    screenLinkFn: ScreenLinkFn      ## E29.2: abre o link da tela (serviço único do daemon)
     idleTimeoutSeconds: float
     timeoutMs: int
     shouldStop: BrowserStopCheck
@@ -1335,6 +1501,8 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
                              containerRuntime = "docker";
                              checkedProxyPort = 0;
                              gateFactory: BrowserGateFactory = nil;
+                             loginFactory: BrowserLoginFactory = nil;
+                             screenLinkFn: ScreenLinkFn = nil;
                              idleTimeoutSeconds = 900.0;
                              timeoutMs = BrowserDefaultTimeoutMs;
                              shouldStop: BrowserStopCheck = nil
@@ -1351,6 +1519,8 @@ proc newBrowserToolRuntime*(backend: BrowserBackendKind = bbAuto;
     containerRuntime: containerRuntime,
     checkedProxyPort: checkedProxyPort,
     gateFactory: gateFactory,
+    loginFactory: loginFactory,
+    screenLinkFn: screenLinkFn,
     idleTimeoutSeconds: idleTimeoutSeconds,
     timeoutMs: clampBrowserTimeoutMs(timeoutMs),
     shouldStop: shouldStop,
@@ -1455,6 +1625,8 @@ proc invoke*(rt: BrowserToolRuntime; call: ToolCall): Result[ToolResult, string]
       containerRuntime = rt.containerRuntime,
       checkedProxyPort = rt.checkedProxyPort,
       gate = (if rt.gateFactory != nil: rt.gateFactory(call.userId) else: nil),
+      login = (if rt.loginFactory != nil: rt.loginFactory(call.userId) else: nil),
+      screenLink = rt.screenLinkFn,
       timeoutMs = rt.timeoutMs,
       shouldStop = rt.shouldStop,
     )
@@ -1479,6 +1651,29 @@ proc invoke*(rt: BrowserToolRuntime; call: ToolCall): Result[ToolResult, string]
   if rt.byUser[key][].needsRecreate:
     rt.byUser.del(key)
   res
+
+proc screen*(rt: BrowserToolRuntime; userId, op, payloadJson: string):
+    Result[string, string] =
+  ## E29.2: one screen op on that person's browser. A frame poll first
+  ## drains the CDP socket briefly — screencast frames only move while
+  ## this thread is reading it.
+  if not rt.onOwnerThread():
+    return err("browser runtime used from a non-owner thread")
+  let key = browserUserKey(userId)
+  if key notin rt.byUser:
+    return err("browser not running - call browser_navigate first")
+  let bt = rt.byUser[key]
+  if bt[].needsRecreate:
+    return err("browser not running - call browser_navigate first")
+  if op == "frame" and bt[].ws.sock != nil:
+    bt[].drainPendingEvents(80)
+    return bt[].liveScreen(op, payloadJson)
+  let started = bt[].liveScreen(op, payloadJson)
+  if op == "start" and started.isOk and bt[].ws.sock != nil:
+    ## Os primeiros frames chegam logo após o startScreencast responder;
+    ## drenar já deixa o primeiro poll da pessoa com imagem.
+    bt[].drainPendingEvents(80)
+  started
 
 proc close*(rt: BrowserToolRuntime): Result[void, string] =
   if not rt.onOwnerThread():

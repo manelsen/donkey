@@ -150,6 +150,8 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `DONKEY_COMPUTER_MAX_RUNNING` | Most computers running at once (default 4). At the limit the oldest **idle** computer yields its slot; a use with every computer busy waits |
 | `DONKEY_BROWSER_IMAGE` | Browser image to run in its own container (E25.1; empty = browser subprocess inside the daemon, as before). The container receives no instance environment and publishes CDP on loopback only |
 | `DONKEY_BROWSER_RUNTIME` | Container runtime for the browser (default `docker`) |
+| `DONKEY_SCREEN_PORT` / `DONKEY_SCREEN_BIND` | Where the captcha/2FA screen server listens (E29.2; defaults `9312` on loopback, only with the browser on). The page is served only behind a one-use link (15 min, one session) minted by the `browser_screen` tool |
+| `DONKEY_SCREEN_BASE_URL` | Public base URL put in the screen link (e.g. the operator's tunnel forwarding the screen port). Empty = the bind address above |
 | `DONKEY_BROWSER_CHECKED_PROXY` | Set to `1` to route the browser's egress through the checked-address proxy even without a container image (with an image it is always on). Chromium/Edge honour it via `--proxy-server`; Lightpanda currently does not honour `--http-proxy` on navigation (the navigate result carries a warning) |
 | `DONKEY_PROACTIVE_MODEL` | `provider/model` for the fluid proactivity decider (empty = the person's own route) |
 | `DONKEY_PROACTIVE_COST_CAP_USD` | Daily fluid-proactivity spend cap per person in USD (default 0.05); closes the fluid window before any model call |
