@@ -511,7 +511,7 @@ proc loadDaemonEnv*(cfg: DonkeyConfig; log: Logger): DaemonEnv =
   let wecomAgentIdStr = cfg.env.get("WECOM_AGENT_ID")
   result.wecomAgentId =
     if wecomAgentIdStr.len > 0: parseInt(wecomAgentIdStr) else: 0
-  
+
   # WhatsApp Cloud API
   result.whatsappAccessToken = cfg.env.get("WHATSAPP_ACCESS_TOKEN")
   result.whatsappPhoneNumberId = cfg.env.get("WHATSAPP_PHONE_NUMBER_ID")
@@ -658,7 +658,7 @@ proc initDaemonAdapters*(cfg: DonkeyConfig; env: DaemonEnv): DaemonAdapters =
                               cfg.env.get("EMAIL_USER"), cfg.env.get("EMAIL_PASSWORD"),
                               env.identityPath)
   result.cli = newCliAdapter()
-  
+
   # WhatsApp (optional - only if credentials are set)
   if env.whatsappAccessToken.len > 0 and env.whatsappPhoneNumberId.len > 0:
     result.wa = newWhatsAppAdapter(env.whatsappAccessToken, env.whatsappPhoneNumberId,

@@ -650,7 +650,7 @@ proc executeStructuredNativeTool(tc: ToolCallRequest;
   of FsListToolName:
     let pathCtx = parsePathOnly(j, ctx.paddockDir, ctx.log, FsListToolName, ctx.fs).valueOr:
       return handledStructured(usageErrorToolResult(normalizedErrorMessage(error)))
-    return handledStructured(performFsList(ctx.fs, 
+    return handledStructured(performFsList(ctx.fs,
       pathCtx,
       ctx.paddockDir,
       recursive = j.getOrDefault("recursive").getBool(false),
@@ -660,7 +660,7 @@ proc executeStructuredNativeTool(tc: ToolCallRequest;
   of FsReadToolName:
     let pathCtx = parsePathOnly(j, ctx.paddockDir, ctx.log, FsReadToolName, ctx.fs).valueOr:
       return handledStructured(usageErrorToolResult(normalizedErrorMessage(error)))
-    return handledStructured(performFsRead(ctx.fs, 
+    return handledStructured(performFsRead(ctx.fs,
       pathCtx,
       ctx.paddockDir,
       j.getOrDefault("format").getStr("text"),
@@ -670,7 +670,7 @@ proc executeStructuredNativeTool(tc: ToolCallRequest;
       return handledStructured(usageErrorToolResult(normalizedErrorMessage(error)))
     if not j.hasKey("content"):
       return handledStructured(usageErrorToolResult("content is required"))
-    return handledStructured(performFsWrite(ctx.fs, 
+    return handledStructured(performFsWrite(ctx.fs,
       pathCtx,
       ctx.paddockDir,
       j.getOrDefault("mode").getStr("replace"),
