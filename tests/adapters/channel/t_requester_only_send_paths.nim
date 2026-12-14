@@ -46,6 +46,7 @@ type
   Recorded = object
     target: string  ## "METHOD /path?query"
     body:   string
+    headers: string
   ServerArgs = object
     fd: int
 
@@ -79,10 +80,12 @@ proc serve(args: ServerArgs) {.thread.} =
     try:
       let requestLine = client.recvLine(timeout = 5000)
       var contentLength = 0
+      var headers = ""
       while true:
         let line = client.recvLine(timeout = 5000)
         if line.len == 0 or line == "\r\n":
           break
+        headers.add line & "\n" 
         if line.toLowerAscii.startsWith("content-length:"):
           contentLength = parseInt(line.split(':', 1)[1].strip)
       var body = ""
@@ -93,7 +96,7 @@ proc serve(args: ServerArgs) {.thread.} =
       var status = "200 OK"
       {.cast(gcsafe).}:
         withLock gLock:
-          gRequests.add(Recorded(target: target, body: body))
+          gRequests.add(Recorded(target: target, body: body, headers: headers))
           for fragment in gFailPaths:
             if fragment in target:
               status = "500 Internal Server Error"
@@ -870,6 +873,65 @@ proc runTests*() =
       check seen.len == 1
       check seen[0].isForwarded
       check seen[0].mediaKind == imkAudio
+
+    test "WhatsApp GOWA: text goes to /send/message as a JID, with device auth":
+      reset()
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-send" / "ids.tsv")
+      let uid = wa.resolver.resolve(ckWhatsApp, "5511999990007")
+      check wa.send(OutboundMessage(userId: uid, channel: ckWhatsApp,
+                                    text: "oi pelo gowa", replyTo: "3EB0ORIG" )).isOk
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /send/message") and
+        "5511999990007@s.whatsapp.net" in r.body and
+        "oi pelo gowa" in r.body and "3EB0ORIG" in r.body)
+      check anyRequest(proc(r: Recorded): bool =
+        "x-device-id: slot-1" in r.headers.toLowerAscii and
+        "authorization: basic dtpw" in r.headers.toLowerAscii)
+
+    test "WhatsApp GOWA: long text splits and sendReturnId reads the id":
+      reset()
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-split" / "ids.tsv")
+      let uid = wa.resolver.resolve(ckWhatsApp, "5511999990008")
+      let long = "a".repeat(5000)
+      check wa.send(OutboundMessage(userId: uid, channel: ckWhatsApp,
+                                    text: long)).isOk
+      var sends = 0
+      for r in requests():
+        if r.target.startsWith("POST /send/message"): inc sends
+      check sends == 2
+      check wa.sendReturnId(OutboundMessage(userId: uid, channel: ckWhatsApp,
+                                            text: "curto")).get() == "wamid.1"
+
+    test "WhatsApp GOWA: paddock image and voice note upload as multipart":
+      reset()
+      let dir = Tmp / "wa-gowa-files"
+      createDir(dir)
+      writeFile(dir / "foto.png", "png-bytes")
+      writeFile(dir / "nota.ogg", "ogg-bytes")
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-files" / "ids.tsv")
+      let uid = wa.resolver.resolve(ckWhatsApp, "5511999990009")
+      check wa.send(OutboundMessage(userId: uid, channel: ckWhatsApp, text: "foto",
+                                    mediaUrl: "foto.png", mediaRoot: dir)).isOk
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /send/image") and "foto.png" in r.body and
+        "5511999990009@s.whatsapp.net" in r.body)
+      check wa.send(OutboundMessage(userId: uid, channel: ckWhatsApp, text: "",
+                                    mediaUrl: "nota.ogg", mediaRoot: dir)).isOk
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /send/audio") and "ptt" in r.body.toLowerAscii and
+        "nota.ogg" in r.body)
+
+    test "WhatsApp GOWA: ack reads via /message/{id}/read with the sender phone":
+      reset()
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-ack" / "ids.tsv")
+      wa.ackGowa("5511999990010", "3EB0ACKME")
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /message/3EB0ACKME/read") and
+        "5511999990010@s.whatsapp.net" in r.body)
 
     test "WhatsApp: another number of the account is served by its bot, tagged with it":
       ## E3.5: the number an event was sent to picks the bot; a number this

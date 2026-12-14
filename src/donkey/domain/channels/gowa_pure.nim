@@ -60,6 +60,26 @@ func isLidJid*(jid: string): bool =
 func isPhoneJid*(jid: string): bool =
   jid.strip.endsWith("@s.whatsapp.net")
 
+proc parseGowaSendResponse*(body: string): Result[string, string] =
+  ## O envelope SendResponse da spec: `code` SUCCESS com o id em
+  ## `results.message_id`. Tolerante à forma da Cloud (`messages[0].id`),
+  ## que os fakes antigos servem — o id é o que interessa.
+  let node = try:
+    parseJson(body)
+  except CatchableError as e:
+    return err("resposta do GOWA ilegível: " & e.msg)
+  let code = node{"code"}.getStr("")
+  if code.len > 0 and code != "SUCCESS":
+    return err("GOWA " & code & ": " & node{"message"}.getStr(""))
+  var id = node{"results"}{"message_id"}.getStr("")
+  if id.len == 0:
+    let msgs = node{"messages"}
+    if msgs != nil and msgs.kind == JArray and msgs.len > 0:
+      id = msgs[0]{"id"}.getStr("")
+  if id.len == 0:
+    return err("GOWA: resposta sem message id")
+  ok(id)
+
 # ── Webhook envelope parsing (E30.2) ───────────────────────────────────────────
 ## Fonte dos shapes: docs/webhook-payload.md do upstream na tag v9.10.0
 ## (fixtures derivadas em tests/fixtures/gowa/v9.10.0, provisórias).

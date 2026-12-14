@@ -102,5 +102,24 @@ proc runTests*() =
       check parseGowaEvent(parseJson("""{"event":"message.ack","payload":{}}""")).kind == gmkOther
       check parseGowaEvent(JsonNode(nil)).kind == gmkOther
 
+  suite "gowa send responses (E30.3, spec SendResponse)":
+    test "SUCCESS carries the message id under results":
+      let ok = parseGowaSendResponse(
+        """{"code":"SUCCESS","message":"Success","results":{"message_id":"3EB0ABC","status":"sent"}}""")
+      check ok.isOk
+      check ok.get() == "3EB0ABC"
+
+    test "an error envelope names code and message":
+      let bad = parseGowaSendResponse(
+        """{"code":"DEVICE_NOT_FOUND","message":"device not found"}""")
+      check bad.isErr
+      check "DEVICE_NOT_FOUND" in bad.error
+      check "device not found" in bad.error
+
+    test "the Cloud-shaped answer still yields its id (fake-server tolerance)":
+      let ok = parseGowaSendResponse("""{"messages":[{"id":"wamid.1"}]}""")
+      check ok.get() == "wamid.1"
+      check parseGowaSendResponse("não é json").isErr
+
 when isMainModule:
   runTests()

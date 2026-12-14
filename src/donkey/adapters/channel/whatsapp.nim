@@ -15,7 +15,7 @@
 ## Media: The adapter must resolve a media ID to a URL via the Media API
 ##   (GET /{media-id}) before the InboundMessage mediaUrl is useful.
 
-import std/[json, strutils, sysrand]
+import std/[base64, json, strutils, sysrand]
 import ../../core/types
 import ../../core/pipeops
 import ../../core/media_download
@@ -336,12 +336,106 @@ proc sendLocalFile(a: WhatsAppAdapter; toPhone, path, mediaRoot, caption: string
                        mediaMessageBody(toPhone, media.kind, id, opened.name, caption))
   ok()
 
+# ── GOWA sending (E30.3/W8) ───────────────────────────────────────────────────
+
+proc gowaHeaders(a: WhatsAppAdapter; contentType: string): seq[(string, string)] =
+  @[("Authorization", "Basic " & encode(a.gowaBasicAuth)),
+    ("X-Device-Id", a.gowaDeviceId),
+    ("Content-Type", contentType)]
+
+proc gowaPost(a: WhatsAppAdapter; path, body, contentType: string):
+    Result[string, string] =
+  ## POST no GOWA; devolve o message id do envelope SendResponse.
+  let resp = a.http.post(a.gowaBaseUrl & path, body, a.gowaHeaders(contentType))
+  if resp.isErr:
+    return err(resp.error)
+  if resp.get().status < 200 or resp.get().status >= 300:
+    return err("GOWA HTTP " & $resp.get().status & ": " & resp.get().body)
+  parseGowaSendResponse(resp.get().body)
+
+proc sendGowaChunk(a: WhatsAppAdapter; toPhone, text, replyTo: string):
+    Result[void, string] =
+  var body = %* {"phone": phoneJid(toPhone), "message": text}
+  if replyTo.len > 0:
+    body["reply_message_id"] = %replyTo
+  let id = ? a.gowaPost("/send/message", $body, "application/json")
+  rememberWaText(id, text)
+  ok()
+
+proc gowaMediaEndpoint(kind: string): tuple[path, field: string] =
+  case kind
+  of "image": ("/send/image", "image")
+  of "audio": ("/send/audio", "audio")
+  else: ("/send/file", "file")
+
+proc sendGowaLocalFile(a: WhatsAppAdapter; toPhone, path, mediaRoot,
+                       caption: string): Result[void, string] =
+  ## Como o sendLocalFile da Cloud (confinado, com limite por tipo), mas o
+  ## upload é multipart direto do GOWA — áudio .ogg sai como nota de voz.
+  let safePath = ? resolveConfinedMediaPath(mediaRoot, path)
+  var opened = ? openPathComponent(mediaRoot, safePath)
+  let media = waMediaKind(opened.name)
+  let data = opened.readPathComponent(media.limit)
+  opened.closeComponent()
+  let bytes = ? data
+  var raw: array[16, byte]
+  if not urandom(raw): return err("WhatsApp GOWA: no randomness for the upload boundary")
+  var boundary = "donkey-"
+  for b in raw: boundary.add b.toHex(2).toLowerAscii
+  let mime = extractMimeType(opened.name)
+  let (endpoint, field) = gowaMediaEndpoint(media.kind)
+  var fields: seq[(string, string)] = @[("phone", phoneJid(toPhone))]
+  if caption.len > 0:
+    fields.add ("caption", caption)
+  if media.kind == "audio":
+    fields.add ("ptt", if opened.name.toLowerAscii.endsWith(".ogg"): "true" else: "false")
+  discard ? a.gowaPost(endpoint,
+    buildMultipartBody(boundary, field, opened.name, mime, bytes, fields),
+    "multipart/form-data; boundary=" & boundary)
+  ok()
+
+proc sendGowaMediaUrl(a: WhatsAppAdapter; toPhone, url, caption: string):
+    Result[void, string] =
+  ## Link público de mídia: o GOWA busca a URL (campos *_url da spec).
+  let lower = url.toLowerAscii
+  var body = %* {"phone": phoneJid(toPhone)}
+  if caption.len > 0:
+    body["caption"] = %caption
+  var endpoint = "/send/file"
+  if lower.endsWith(".jpg") or lower.endsWith(".jpeg") or lower.endsWith(".png") or
+     lower.endsWith(".gif") or lower.endsWith(".webp"):
+    endpoint = "/send/image"
+    body["image_url"] = %url
+  elif lower.endsWith(".mp3") or lower.endsWith(".ogg") or lower.endsWith(".wav"):
+    endpoint = "/send/audio"
+    body["audio_url"] = %url
+    body["ptt"] = %lower.endsWith(".ogg")
+  else:
+    body["file_url"] = %url
+  discard ? a.gowaPost(endpoint, $body, "application/json")
+  ok()
+
 proc send*(a: WhatsAppAdapter; msg: OutboundMessage): Result[void, string] =
   ## Sends a message to the user's WhatsApp phone number.
   ## Splits messages longer than WaMaxChars into multiple sends.
   ## If msg.mediaUrl is set, sends as media instead of text.
   if a.mode == wamGowa:
-    return err("WhatsApp GOWA: envio ainda não implementado (E30.3)")
+    # E30.3: o mesmo contrato da Cloud (divisão, link, arquivo do paddock),
+    # falando com o GOWA; sem janela de 24h (W8) e nota de voz nativa.
+    let gowaPhone = a.resolver.reverseChannel(msg.userId, ckWhatsApp)
+    if gowaPhone.len == 0:
+      return err("WhatsAppAdapter.send: no WhatsApp ID for user " & $msg.userId)
+    if msg.mediaUrl.len > 0:
+      if msg.mediaUrl.startsWith("http://") or msg.mediaUrl.startsWith("https://"):
+        return a.sendGowaMediaUrl(gowaPhone, msg.mediaUrl, msg.text)
+      if a.sendGowaLocalFile(gowaPhone, msg.mediaUrl, msg.mediaRoot, msg.text).isOk:
+        return ok()
+      return a.sendGowaChunk(gowaPhone,
+        (if msg.text.len > 0: msg.text & "\n\n" else: "") &
+        "(o arquivo não pôde ser enviado)", msg.replyTo)
+    for chunk in splitChunks(msg.text, WaMaxChars):
+      ? a.sendGowaChunk(gowaPhone, chunk, msg.replyTo)
+    return ok()
   let waPhone = a.resolver.reverseChannel(msg.userId, ckWhatsApp)
   if waPhone.len == 0:
     return err("WhatsAppAdapter.send: no WhatsApp ID for user " & $msg.userId)
@@ -383,7 +477,14 @@ proc sendReturnId*(a: WhatsAppAdapter; msg: OutboundMessage): Result[string, str
   ## Sends a single chunk and returns the wamid (message id).
   ## Used by the streaming machinery for subsequent edits.
   if a.mode == wamGowa:
-    return err("WhatsApp GOWA: envio ainda não implementado (E30.3)")
+    let gowaPhone = a.resolver.reverseChannel(msg.userId, ckWhatsApp)
+    if gowaPhone.len == 0:
+      return err("WhatsAppAdapter.sendReturnId: no WhatsApp ID for " & $msg.userId)
+    let chunk = splitChunks(msg.text, WaMaxChars)[0]
+    var body = %* {"phone": phoneJid(gowaPhone), "message": chunk}
+    if msg.replyTo.len > 0:
+      body["reply_message_id"] = %msg.replyTo
+    return a.gowaPost("/send/message", $body, "application/json")
   let waPhone = a.resolver.reverseChannel(msg.userId, ckWhatsApp)
   if waPhone.len == 0:
     return err("WhatsAppAdapter.sendReturnId: no WhatsApp ID for " & $msg.userId)
@@ -394,6 +495,13 @@ proc sendReturnId*(a: WhatsAppAdapter; msg: OutboundMessage): Result[string, str
     "type": "text",
     "text": {"body": chunk},
   }) >>= extractMsgId
+
+proc ackGowa*(a: WhatsAppAdapter; senderPhone, messageId: string) =
+  ## Marca como lida no GOWA (POST /message/{id}/read); erro não bloqueia.
+  if a.mode != wamGowa:
+    return
+  discard a.gowaPost("/message/" & messageId & "/read",
+                     $(%* {"phone": phoneJid(senderPhone)}), "application/json")
 
 proc ack*(a: WhatsAppAdapter; phoneNumberId, messageId: string) =
   ## Marks a message as read via the Messages API status update.

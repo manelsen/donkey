@@ -84,7 +84,10 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
     if event.lid.len > 0 and event.lid != event.waUserId:
       discard picked[].resolver.learnMapping(ckWhatsApp, event.lid, userId)
 
-    if event.phoneNumberId.len > 0 and event.messageId.len > 0:
+    if picked[].mode == wamGowa:
+      if event.messageId.len > 0:
+        picked[].ackGowa(event.waUserId, event.messageId)
+    elif event.phoneNumberId.len > 0 and event.messageId.len > 0:
       picked[].ack(event.phoneNumberId, event.messageId)
 
     let approvalReply = tryHandleApprovalInput(userId, event.text)
