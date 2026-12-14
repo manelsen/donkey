@@ -102,6 +102,9 @@ func validEnvKey(key: string): bool =
 
 func checkKeys(node: JsonNode; allowed: openArray[string];
                where: string): Result[void, string] =
+  ## Um campo ausente chega como nil: recusa nomeada, nunca SIGSEGV.
+  if node.isNil:
+    return err("dispatch: missing " & where & " object")
   if node.kind != JObject:
     return err("dispatch: " & where & " must be an object")
   for key, _ in node.pairs:
