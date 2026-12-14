@@ -12,6 +12,7 @@ import ../../config/environment
 import ../../config/loader
 import ../../core/app_meta
 import ../../core/pipeops
+import ../../domain/computer_pure
 import ../../domain/dispatch_pure
 
 proc dispatchSocketPath*(env: Environment): string =
@@ -163,10 +164,26 @@ proc handleRequest(req: DispatchRequest; runtimeCmd: string): JsonNode =
       return %*{"ok": false, "error": res.output.strip}
     let resLines = res.output.strip.splitLines
     %*{"ok": true, "id": if resLines.len > 0: resLines[0] else: ""}
+  of "computer_start":
+    ## O `run -d` pode puxar a imagem: um minuto é pouco, e um kill
+    ## deixaria container órfão fora da frota — prazo generoso.
+    let res = runCapture(buildComputerStartArgv(runtimeCmd, req.run), 900,
+                         65_536)
+    if res.exitCode != 0:
+      return %*{"ok": false, "error": res.output.strip}
+    let idLines = res.output.strip.splitLines
+    %*{"ok": true, "id": if idLines.len > 0: idLines[0] else: ""}
   of "browser_stop":
     let res = runCapture(buildBrowserStopArgv(runtimeCmd, req.name), 30,
                          65_536)
     if res.exitCode != 0:
+      return %*{"ok": false, "error": res.output.strip}
+    %*{"ok": true}
+  of "volume_remove":
+    let volume = ComputerVolumePrefix & req.name[ComputerNamePrefix.len .. ^1]
+    let res = runCapture(@[runtimeCmd, "volume", "rm", "-f", volume], 60,
+                         65_536)
+    if res.exitCode != 0 and "no such volume" notin res.output.toLowerAscii:
       return %*{"ok": false, "error": res.output.strip}
     %*{"ok": true}
   of "inspect":

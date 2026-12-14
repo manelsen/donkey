@@ -10,8 +10,14 @@ type DispatchPort* = object
                    Result[RunOnceOutcome, string] {.gcsafe, raises: [].}
   browserStart*: proc(spec: BrowserSpec):
                    Result[string, string] {.gcsafe, raises: [].}
+  computerStart*: proc(spec: RunOnceSpec):
+                   Result[string, string] {.gcsafe, raises: [].}
+    ## E27.1: sobe o computador (detached, nomeado, com o volume da pessoa).
   browserStop*:  proc(name: string):
                    Result[void, string] {.gcsafe, raises: [].}
+  volumeRemove*: proc(name: string):
+                   Result[void, string] {.gcsafe, raises: [].}
+    ## C-I7: o volume nomeado da pessoa sai junto com ela.
   inspect*:      proc(name: string):
                    Result[bool, string] {.gcsafe, raises: [].}
 
@@ -29,10 +35,18 @@ proc unavailableDispatch*(): DispatchPort =
         {.gcsafe, raises: [].} =
       discard spec
       err("dispatch unavailable: no dispatcher configured"),
+    computerStart: proc(spec: RunOnceSpec): Result[string, string]
+        {.gcsafe, raises: [].} =
+      discard spec
+      err("dispatch unavailable: no dispatcher configured"),
     browserStop: proc(name: string): Result[void, string]
         {.gcsafe, raises: [].} =
       discard name
       fail(),
+    volumeRemove: proc(name: string): Result[void, string]
+        {.gcsafe, raises: [].} =
+      discard name
+      err("dispatch unavailable: no dispatcher configured"),
     inspect: proc(name: string): Result[bool, string]
         {.gcsafe, raises: [].} =
       discard name

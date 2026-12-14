@@ -200,6 +200,14 @@ proc parseDispatchRequest*(node: JsonNode): Result[DispatchRequest, string] =
   of "browser_start":
     let browser = ? parseBrowserSpecNode(node{"browser"})
     ok(DispatchRequest(op: op, browser: browser))
+  of "computer_start":
+    let run = ? parseRunSpec(node{"run"})
+    ok(DispatchRequest(op: op, run: run))
+  of "volume_remove":
+    let name = node{"name"}.getStr("")
+    if not validName(name):
+      return err("dispatch: invalid volume target")
+    ok(DispatchRequest(op: op, name: name))
   of "browser_stop", "inspect":
     let name = node{"name"}.getStr("")
     if not validName(name):
@@ -329,6 +337,13 @@ proc runOnceRequestJson*(spec: RunOnceSpec): JsonNode =
        "pids_limit": spec.pidsLimit, "tmpfs": tmpfs, "env": envObj,
        "cmd": cmd, "timeout_sec": spec.timeoutSec,
        "max_output_bytes": spec.maxOutputBytes}}
+
+proc computerStartRequestJson*(spec: RunOnceSpec): JsonNode =
+  ## O computador da pessoa é um `run -d` nomeado: o mesmo spec validado,
+  ## com o argv de start do computer_pure montado no despachante.
+  var base = runOnceRequestJson(spec)
+  base["op"] = %"computer_start"
+  base
 
 proc browserStartRequestJson*(spec: BrowserSpec): JsonNode =
   var args = newJArray()
