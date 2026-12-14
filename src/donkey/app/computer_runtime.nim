@@ -51,7 +51,8 @@ proc publishFleet(rt: ComputerRuntime) {.gcsafe, raises: [].} =
   for c in rt.fleet:
     if c.state == csRunning:
       inc running
-      memoryMb += ComputerDefaultMemoryMb
+      ## O limite REAL daquela máquina, não um padrão (PR-Agent no #371).
+      memoryMb += (if c.memoryMb > 0: c.memoryMb else: ComputerDefaultMemoryMb)
   recordComputerRunning(running)
   recordComputerMemoryMb(memoryMb)
 
@@ -90,7 +91,8 @@ proc ensure*(rt: ComputerRuntime; userId: string; paddockDir: string;
     rt.fleet[index].startedMs = nowMs
   else:
     rt.fleet.add Computer(name: plan.name, userId: userId, state: csRunning,
-                          lastUsedMs: nowMs, startedMs: nowMs)
+                          lastUsedMs: nowMs, startedMs: nowMs,
+                          memoryMb: spec.memoryMb)
   rt.publishFleet()
   ok(ComputerUse(action: caStart, name: plan.name))
 
@@ -144,4 +146,6 @@ proc remove*(rt: ComputerRuntime; userId: string;
   if volumeGone.isErr:
     return err(volumeGone.error)
   rt.fleet.keepItIf(it.userId != userId)
+  ## O gauge da frota não pode ficar velho depois de uma remoção.
+  rt.publishFleet()
   ok()
