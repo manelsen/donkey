@@ -12,6 +12,7 @@ import donkey/adapters/identity/identity_resolver
 import donkey/core/pipeops
 import donkey/core/types
 import donkey/domain/bots_pure
+import donkey/domain/channels/gowa_pure
 import donkey/domain/message
 
 proc tempIds(tag: string): string =
@@ -41,6 +42,30 @@ proc runTests*() =
       let (bots, problems) = buildWhatsAppBots(specs(), primary)
       check bots.slots.len == 0
       check problems.len == 2 and "WHATSAPP_ACCESS_TOKEN" in problems[0]
+
+    test "a gowa bot is a GOWA adapter by slot, no Meta token needed":
+      let gowa = GowaConfig(baseUrl: "http://127.0.0.1:3000", basicAuth: "u:p",
+                            webhookSecret: "s3", deviceId: "")
+      var primary = newWhatsAppAdapter("", "", tempIds("gowa"))
+      let (bots, problems) = buildWhatsAppBots(validateBots(@[
+        BotSpec(name: "gowa1", channel: "whatsapp", mode: "gowa", deviceId: "slot-1")])[0],
+        primary, gowa)
+      check problems.len == 0
+      check bots.slots.len == 1
+      check bots.slots[0].adapter.mode == wamGowa
+      check bots.slots[0].adapter.gowaDeviceId == "slot-1"
+      check bots.slots[0].adapter.gowaBaseUrl == "http://127.0.0.1:3000"
+      ## O slot é a chave de roteamento (como o phone_number_id na Cloud).
+      let (picked, name) = botForNumber(addr bots, addr primary, "slot-1")
+      check name == "gowa1" and picked == addr bots.slots[0].adapter
+
+    test "a gowa bot without complete GOWA config is reported, not run":
+      var primary = newWhatsAppAdapter("", "", tempIds("gowa-bad"))
+      let (bots, problems) = buildWhatsAppBots(validateBots(@[
+        BotSpec(name: "gowa1", channel: "whatsapp", mode: "gowa", deviceId: "slot-1")])[0],
+        primary, GowaConfig())
+      check bots.slots.len == 0
+      check problems.len == 1 and "GOWA" in problems[0]
 
     test "a bot cannot reuse the default number":
       let primary = newWhatsAppAdapter("acct-token", "222", tempIds("dup"))

@@ -97,6 +97,7 @@ type
     matrixToken*:             string
     whatsappVerifyToken*:     string
     whatsappAppSecret*:       string
+    whatsappGowaWebhookSecret*: string  ## E30.2: segredo HMAC do modo GOWA (vazio = sem rota GOWA)
     wecomToken*:              string   ## WECOM_CALLBACK_TOKEN
     wechatToken*:             string   ## WECHAT_CALLBACK_TOKEN
     qqOneBotEnabled*:         bool     ## mounted by the daemon only when

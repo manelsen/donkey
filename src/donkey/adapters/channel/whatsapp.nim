@@ -22,6 +22,9 @@ import ../../core/media_download
 import ../../domain/message
 import ../../domain/media/inbound_pure
 import ../../domain/channels/whatsapp_pure
+import ../../domain/channels/gowa_pure
+
+export gowa_pure
 import ../../ports/http
 import ../../ports/channel
 import ../../domain/media/audio_pure   # buildMultipartBody
@@ -132,10 +135,16 @@ proc pushEvent*(payload: JsonNode) =
 type
   WhatsAppAdapter* = object
     accessToken*:    string
-    phoneNumberId*:  string   ## business phone number id for sending
+    phoneNumberId*:  string   ## business phone number id for sending (Cloud);
+                              ## no GOWA, o slot do device (chave de roteamento)
     apiBase*:        string   ## override for testing
     resolver*:       IdentityResolver
     http*:           StdHttpAdapter
+    mode*:           WaMode   ## wamCloud (padrão) ou wamGowa (E30.1)
+    gowaBaseUrl*:    string   ## endpoint do GOWA (W3: container próprio)
+    gowaBasicAuth*:  string
+    gowaDeviceId*:   string   ## slot no GOWA (X-Device-Id)
+    allowGroups*:    bool     ## GOWA: grupo entra no turno (W5, padrão desligado)
 
 func authHeader(a: WhatsAppAdapter): (string, string) =
   ("Authorization", "Bearer " & a.accessToken)
@@ -191,6 +200,8 @@ proc downloadMediaFile*(a: WhatsAppAdapter; mediaId: string): Result[seq[byte], 
 proc downloadFile*(a: WhatsAppAdapter; mediaId: string): Result[FileDownload, string] =
   ## Downloads a WhatsApp media file by its media ID.
   ## Returns FileDownload with metadata and content.
+  if a.mode == wamGowa:
+    return err("WhatsApp GOWA: download ainda não implementado (E30.4)")
   let data = ? a.downloadMediaFile(mediaId)
   
   # Try to get file metadata from Media API
@@ -289,6 +300,8 @@ proc send*(a: WhatsAppAdapter; msg: OutboundMessage): Result[void, string] =
   ## Sends a message to the user's WhatsApp phone number.
   ## Splits messages longer than WaMaxChars into multiple sends.
   ## If msg.mediaUrl is set, sends as media instead of text.
+  if a.mode == wamGowa:
+    return err("WhatsApp GOWA: envio ainda não implementado (E30.3)")
   let waPhone = a.resolver.reverseChannel(msg.userId, ckWhatsApp)
   if waPhone.len == 0:
     return err("WhatsAppAdapter.send: no WhatsApp ID for user " & $msg.userId)
@@ -329,6 +342,8 @@ proc extractMsgId(j: JsonNode): Result[string, string]
 proc sendReturnId*(a: WhatsAppAdapter; msg: OutboundMessage): Result[string, string] =
   ## Sends a single chunk and returns the wamid (message id).
   ## Used by the streaming machinery for subsequent edits.
+  if a.mode == wamGowa:
+    return err("WhatsApp GOWA: envio ainda não implementado (E30.3)")
   let waPhone = a.resolver.reverseChannel(msg.userId, ckWhatsApp)
   if waPhone.len == 0:
     return err("WhatsAppAdapter.sendReturnId: no WhatsApp ID for " & $msg.userId)
@@ -343,6 +358,8 @@ proc sendReturnId*(a: WhatsAppAdapter; msg: OutboundMessage): Result[string, str
 proc ack*(a: WhatsAppAdapter; phoneNumberId, messageId: string) =
   ## Marks a message as read via the Messages API status update.
   ## Errors are silently ignored — ack failures must not block processing.
+  if a.mode == wamGowa:
+    return  ## E30.3 liga o /message/{id}/read do GOWA
   discard a.postJson(phoneNumberId & "/messages", %* {
     "messaging_product": "whatsapp",
     "status": "read",
@@ -371,4 +388,20 @@ proc newWhatsAppAdapter*(accessToken:   string;
     apiBase:       apiBase,
     resolver:      newIdentityResolver(identityPath),
     http:          newStdHttpAdapter(),
+  )
+
+proc newGowaWhatsAppAdapter*(baseUrl, basicAuth, deviceId: string;
+                             identityPath: string;
+                             allowGroups = false): WhatsAppAdapter =
+  ## Um número via GOWA (E30.1/W2): o slot é o device_id do envio e a chave
+  ## de roteamento (phoneNumberId carrega o slot, como botForNumber espera).
+  WhatsAppAdapter(
+    phoneNumberId: deviceId,
+    resolver:      newIdentityResolver(identityPath),
+    http:          newStdHttpAdapter(),
+    mode:          wamGowa,
+    gowaBaseUrl:   baseUrl.strip(leading = false, trailing = true, chars = {'/'}),
+    gowaBasicAuth: basicAuth,
+    gowaDeviceId:  deviceId,
+    allowGroups:   allowGroups,
   )

@@ -24,7 +24,13 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
   ## queue: `pickNumber` gives the adapter and bot of the number an event was
   ## sent to, and `noteInbound` makes that bot the person's before anything
   ## is sent. Without it only the default number is served.
-  if whatsappPhoneNumberId.len == 0 or waAdapter.accessToken.len == 0:
+  ## E30.1: no modo GOWA o "configurado" é endpoint + slot, sem token Meta.
+  let configured =
+    if waAdapter.mode == wamGowa:
+      waAdapter.gowaDeviceId.len > 0 and waAdapter.gowaBaseUrl.len > 0
+    else:
+      whatsappPhoneNumberId.len > 0 and waAdapter.accessToken.len > 0
+  if not configured:
     return
 
   var (hasEvent, event) = waAdapter.tryRecvEvent()
