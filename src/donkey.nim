@@ -104,6 +104,7 @@ import donkey/adapters/tool/mcp_http_client
 import donkey/adapters/tool/mcp_oauth
 import donkey/adapters/tools/browser_executor
 import donkey/adapters/tools/checked_proxy
+import donkey/adapters/tools/dispatch_server
 import donkey/domain/tools/browser_pure
 import donkey/adapters/state/runtime_store
 import donkey/adapters/state/schedule_store
@@ -2719,6 +2720,14 @@ proc main =
 
   if args.len >= 3 and args[0] == SandboxExecCommand:
     quit(runSandboxWorker(newProcessAdapter(), args[1], args[2]))
+
+  # E26.1 (C4): o despachante — o único processo com o runtime de
+  # containers. O daemon fala com ele pelo socket Unix.
+  if args.len >= 2 and args[0] == DispatchCommand:
+    let runtimeCmd =
+      if args.len >= 3 and args[1].strip.len > 0: args[1]
+      else: "docker"
+    quit(serveDispatchLoop(dispatchSocketPath(readEnvironment()), runtimeCmd))
 
   # The editor's side (E10.1) needs no config, and stdout is its protocol.
   if args.len >= 1 and args[0] == "acp":
