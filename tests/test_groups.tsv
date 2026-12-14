@@ -326,3 +326,5 @@ g3	tests/adapters/tools/t_dispatch_server.nim
 g3	tests/architecture/t_dispatch_boundary.nim
 g3	tests/domain/t_computer_pure.nim
 g3	tests/app/t_computer_runtime.nim
+g3	tests/domain/t_browser_gate_pure.nim
+g3	tests/app/t_browser_gate.nim
