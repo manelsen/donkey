@@ -93,7 +93,7 @@ proc runTests*() =
       check page.status == 200
       check "text/html" in page.head
       check ("donkey_screen=" & SessionCookie) in page.head
-      check LinkToken in page.body
+      check "frame.jpg" in page.body
 
     test "frames need the cookie; strangers and unknown routes do not pass":
       let framed = request("GET", "/screen/" & LinkToken & "/frame.jpg",

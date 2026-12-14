@@ -74,7 +74,7 @@ proc serveScreenConnection(conn: GatewayConnection; handler: ScreenHandlerFn)
   var cookieHeader = ""
   var contentLength = 0
   var headerCount = 0
-  while headerCount <= MaxScreenHeaders:
+  while true:
     let line = await conn.readLine(8192, deadline)
     if line.isErr:
       return
@@ -82,6 +82,9 @@ proc serveScreenConnection(conn: GatewayConnection; handler: ScreenHandlerFn)
     if text.len == 0:
       break
     inc headerCount
+    if headerCount > MaxScreenHeaders:
+      await respond(413, "text/plain; charset=utf-8", "cabeçalhos demais", "")
+      return
     let kv = text.split(':', 1)
     if kv.len == 2:
       let name = kv[0].strip().toLowerAscii

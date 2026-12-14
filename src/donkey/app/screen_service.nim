@@ -67,7 +67,9 @@ proc createLink*(svc: ScreenService; userId, origin: string):
   if not svc.enabled:
     return err("a tela do navegador não está configurada nesta instância")
   let token = svc.newToken()
-  if token.len < 16:
+  ## Token é credencial de URL: charset de URL, sem exceção — um token
+  ## gerado fora do hex padrão nunca vira link torto nem HTML torto.
+  if token.len < 16 or not token.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '-', '_'}):
     return err("não consegui gerar um link de tela seguro")
   discard createScreenSession(svc.sessions, token, userId, origin, svc.nowMs())
   ok(svc.baseUrl & "/screen/" & token)
@@ -90,17 +92,17 @@ const ScreenPageHtml* = """<!doctype html>
 <img id="f" alt="tela do navegador">
 <p><button id="close">Terminar</button></p>
 <script>
-const token = "__TOKEN__", img = document.getElementById('f');
+const here = location.pathname, img = document.getElementById('f');
 async function tick(){
   try{
-    const r = await fetch('/screen/' + token + '/frame.jpg');
+    const r = await fetch(here + '/frame.jpg');
     if(r.status == 200){ const b = await r.blob(); img.src = URL.createObjectURL(b); }
     else if(r.status == 403){ document.body.innerHTML = 'A tela expirou ou foi encerrada.'; return; }
   }catch(e){}
   setTimeout(tick, 400);
 }
 tick();
-function send(o){ fetch('/screen/' + token + '/input', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(o)}).catch(()=>{}); }
+function send(o){ fetch(here + '/input', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(o)}).catch(()=>{}); }
 function pos(e){
   const r = img.getBoundingClientRect();
   const sx = img.naturalWidth / Math.max(r.width, 1), sy = img.naturalHeight / Math.max(r.height, 1);
@@ -112,7 +114,7 @@ img.addEventListener('pointerup', e=>{ const p = pos(e); send({kind:'mouse', act
 document.addEventListener('keydown', e=>{ send({kind:'key', action:'down', key:e.key}); if(['Backspace','Tab',' '].includes(e.key)) e.preventDefault(); });
 document.addEventListener('keyup', e=>{ send({kind:'key', action:'up', key:e.key}); });
 document.getElementById('close').onclick = async()=>{
-  await fetch('/screen/' + token + '/close', {method:'POST'});
+  await fetch(here + '/close', {method:'POST'});
   document.body.innerHTML = 'Tela encerrada. Volte à conversa com o Donkey.';
 };
 </script>
@@ -127,10 +129,19 @@ proc handle*(svc: ScreenService; httpMethod, path, cookie, body: string):
   ## (adapters/http/screen_server) is a thin reader/writer around this.
   let cleanPath = path.split('?')[0]
   let parts = cleanPath.strip(leading = true, trailing = true, chars = {'/'}).split('/')
-  if parts.len < 2 or parts[0] != "screen" or parts[1].len == 0:
+  ## O segmento "screen" pode vir sob um prefixo (base pública com path,
+  ## ex.: túnel em https://host/donkey/screen/…): procura-se ele, em vez
+  ## de exigir a raiz. A página busca frame/input por path relativo ao
+  ## seu próprio URL, pelo mesmo motivo.
+  var screenIdx = -1
+  for i, part in parts:
+    if part == "screen":
+      screenIdx = i
+      break
+  if screenIdx < 0 or screenIdx + 1 >= parts.len or parts[screenIdx + 1].len == 0:
     return textResponse(404, "não encontrado")
-  let token = parts[1]
-  let rest = if parts.len > 2: parts[2] else: ""
+  let token = parts[screenIdx + 1]
+  let rest = if screenIdx + 2 < parts.len: parts[screenIdx + 2] else: ""
   let now = svc.nowMs()
   let verb = httpMethod.strip().toUpperAscii
 
@@ -147,10 +158,13 @@ proc handle*(svc: ScreenService; httpMethod, path, cookie, body: string):
       return textResponse(403, claimed.error)
     var resp = ScreenResponse(status: 200,
                               contentType: "text/html; charset=utf-8",
-                              body: ScreenPageHtml.replace("__TOKEN__", token))
+                              body: ScreenPageHtml)
     if bindCookie.len > 0:
+      ## Path=/ (não /screen/<token>): com base pública com prefixo, o
+      ## navegador não mandaria o cookie de volta. O valor é aleatório
+      ## por sessão — escopo de path aqui não compra segurança.
       resp.setCookie = ScreenCookieName & "=" & bindCookie &
-        "; HttpOnly; Path=/screen/" & token & "; Max-Age=900; SameSite=Strict"
+        "; HttpOnly; Path=/; Max-Age=900; SameSite=Strict"
     return resp
 
   if verb == "GET" and rest == "frame.jpg":

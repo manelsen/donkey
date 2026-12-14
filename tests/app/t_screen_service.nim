@@ -58,7 +58,7 @@ proc runTests*() =
       let page = waitFor svc.handle("GET", "/screen/tokenlinkA123456789", "", "")
       check page.status == 200
       check page.contentType.startsWith("text/html")
-      check "tokenlinkA123456789" in page.body
+      check "frame.jpg" in page.body
       check "cookievalA123456789" in page.setCookie
 
       ## Outro visitante, sem o cookie, é recusado já na página.
@@ -81,6 +81,28 @@ proc runTests*() =
       check sent.status == 200
       check inputs[].len == 1
       check inputs[][0].startsWith("u1|")
+
+    test "routes work under a public-base path prefix (tunnel with path)":
+      let (backend, frames, _, _) = fakeBackend()
+      frames[].add encode("jpeg-under-prefix")
+      let (gen, _) = deterministicTokens(@["tokenlinkA123456789", "cookievalA123456789"])
+      let svc = newScreenService(backend = backend, baseUrl = "https://host.example/donkey",
+                                 newToken = gen, nowMs = proc(): int64 {.gcsafe, raises: [CatchableError].} = 0)
+      check svc.createLink("u1", "https://loja.example").get() ==
+        "https://host.example/donkey/screen/tokenlinkA123456789"
+      let page = waitFor svc.handle("GET", "/donkey/screen/tokenlinkA123456789", "", "")
+      check page.status == 200
+      let framed = waitFor svc.handle("GET", "/donkey/screen/tokenlinkA123456789/frame.jpg",
+                                      "cookievalA123456789", "")
+      check framed.status == 200
+      check framed.body == "jpeg-under-prefix"
+
+    test "a token outside the URL charset never becomes a link":
+      let (backend, _, _, _) = fakeBackend()
+      let svc = newScreenService(backend = backend, baseUrl = "http://h",
+                                 newToken = proc(): string {.gcsafe, raises: [CatchableError].} = "tok com espaco/e<barra>",
+                                 nowMs = proc(): int64 {.gcsafe, raises: [CatchableError].} = 0)
+      check svc.createLink("u1", "https://loja.example").isErr
 
     test "closing the page revokes the link and stops the screencast":
       let (backend, _, _, stops) = fakeBackend()
