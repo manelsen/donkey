@@ -9,6 +9,7 @@ import ../core/pipeops
 import ../domain/computer_pure
 import ../domain/dispatch_pure
 import ../ports/dispatch
+import ./metrics
 
 type
   ComputerRuntime* = ref object
@@ -51,6 +52,9 @@ proc ensure*(rt: ComputerRuntime; userId: string; paddockDir: string;
   let plan = planComputerUse(rt.fleet, userId, nowMs, rt.idleTimeoutMs,
                              rt.maxRunning)
   if plan.action == caWait:
+    ## E27.3: frota cheia e nada ocioso é um evento contável, não um
+    ## erro silencioso.
+    recordComputerLimitReached()
     return err("no computer available now: every computer is in use; " &
                "try again shortly")
   if plan.victim.len > 0:
@@ -76,6 +80,7 @@ proc ensure*(rt: ComputerRuntime; userId: string; paddockDir: string;
   else:
     rt.fleet.add Computer(name: plan.name, userId: userId, state: csRunning,
                           lastUsedMs: nowMs, startedMs: nowMs)
+  rt.observe()
   ok(ComputerUse(action: caStart, name: plan.name))
 
 proc exec*(rt: ComputerRuntime; userId: string; paddockDir: string;
@@ -102,6 +107,17 @@ proc exec*(rt: ComputerRuntime; userId: string; paddockDir: string;
         c.lastUsedMs = nowMs
   ran
 
+proc observe(rt: ComputerRuntime) {.gcsafe, raises: [].} =
+  ## E27.3: publica o tamanho e a memória reservada da frota de pé.
+  var running = 0
+  var memoryMb = 0
+  for c in rt.fleet:
+    if c.state == csRunning:
+      inc running
+      memoryMb += ComputerDefaultMemoryMb
+  recordComputerRunning(running)
+  recordComputerMemoryMb(memoryMb)
+
 proc sweep*(rt: ComputerRuntime; nowMs: int64): seq[string] {.gcsafe, raises: [].} =
   ## The heartbeat calls this: idle computers go down and free their slots.
   rt.refresh(nowMs)
@@ -111,6 +127,7 @@ proc sweep*(rt: ComputerRuntime; nowMs: int64): seq[string] {.gcsafe, raises: []
   for c in rt.fleet.mitems:
     if c.name in result:
       c.state = csStopped
+  rt.observe()
 
 proc remove*(rt: ComputerRuntime; userId: string;
              nowMs: int64): Result[void, string] {.gcsafe, raises: [].} =

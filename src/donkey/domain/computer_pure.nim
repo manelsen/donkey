@@ -38,6 +38,7 @@ type
 const
   DefaultMaxRunning* = 4
   DefaultIdleTimeoutMs* = 900_000'i64   ## 15 minutos parado
+  ComputerDefaultMemoryMb* = 1536       ## teto de memória por computador (E27.3)
   ComputerNamePrefix* = "donkey-pc-"
   ComputerVolumePrefix* = "donkey-vol-"
   ComputerPaddockTarget* = "/paddock"

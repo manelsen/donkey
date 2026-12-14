@@ -27,6 +27,9 @@ Every label set is capped at 64 values; the rest is counted under `_other`.
 | `donkey_reminder_failures_total` | counter | reason | reminder delivery failures |
 | `donkey_schedule_runs_total` | counter | outcome | scheduled runs handed to a session (`sent`/`failed`) |
 | `donkey_schedule_missed_total` | counter | — | scheduled occurrences that did not run |
+| `donkey_computers_running` | gauge | — | persistent computers currently up (E27.3) |
+| `donkey_computers_memory_mb` | gauge | — | memory reserved by the running computers |
+| `donkey_computers_limit_reached_total` | counter | — | tool uses that found every computer busy |
 | `donkey_sessions_active` | gauge | — | sessions with a running agent |
 | `donkey_start_time_seconds` | gauge | — | daemon start, Unix seconds |
 | `donkey_build_info` | gauge | version | always 1 |
