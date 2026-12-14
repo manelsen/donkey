@@ -156,7 +156,9 @@ proc cdpInput*(inp: ScreenInput): tuple[cdpMethod: string, params: JsonNode] =
     return ("Input.dispatchMouseEvent", %*{
       "type": cdpType, "x": inp.x, "y": inp.y, "button": "left",
       "clickCount": (if inp.action == "down": 1 else: 0)})
-  let text = if inp.key.len == 1: inp.key else: ""
+  ## Texto só no keyDown: no keyUp ele não digita nada e, em algumas
+  ## páginas, o caractere repetido entra duas vezes.
+  let text = if inp.action != "up" and inp.key.len == 1: inp.key else: ""
   ("Input.dispatchKeyEvent", %*{
     "type": (if inp.action == "up": "keyUp" else: "keyDown"),
     "key": inp.key, "text": text,

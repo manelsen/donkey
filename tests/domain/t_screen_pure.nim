@@ -93,6 +93,11 @@ proc runTests*() =
       check params{"key"}.getStr() == "a"
       check params{"text"}.getStr() == "a"
 
+      ## No keyUp o texto some: repetir o caractere no up duplicaria a digitação.
+      let up = parseScreenInput("""{"kind":"key","action":"up","key":"a"}""").get()
+      check cdpInput(up).params{"type"}.getStr() == "keyUp"
+      check cdpInput(up).params{"text"}.getStr() == ""
+
       let enter = parseScreenInput("""{"kind":"key","action":"down","key":"Enter"}""").get()
       check cdpInput(enter).params{"windowsVirtualKeyCode"}.getInt() == 13
       check cdpInput(enter).params{"text"}.getStr() == ""
