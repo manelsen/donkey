@@ -1,0 +1,39 @@
+## The dispatch port (E26.1, C4): how the daemon asks the dispatcher
+## process (the only one with the container runtime) to run things.
+## Implementations fail closed: no dispatcher, no containers.
+
+import ../core/pipeops
+import ../domain/dispatch_pure
+
+type DispatchPort* = object
+  runOnce*:      proc(spec: RunOnceSpec):
+                   Result[RunOnceOutcome, string] {.gcsafe, raises: [].}
+  browserStart*: proc(spec: BrowserSpec):
+                   Result[string, string] {.gcsafe, raises: [].}
+  browserStop*:  proc(name: string):
+                   Result[void, string] {.gcsafe, raises: [].}
+  inspect*:      proc(name: string):
+                   Result[bool, string] {.gcsafe, raises: [].}
+
+proc unavailableDispatch*(): DispatchPort =
+  ## The fail-closed default: an unfilled field (or this whole port,
+  ## when no dispatcher is configured) never silently runs locally.
+  let fail = proc(): Result[void, string] {.gcsafe, raises: [].} =
+    err("dispatch unavailable: no dispatcher configured")
+  DispatchPort(
+    runOnce: proc(spec: RunOnceSpec): Result[RunOnceOutcome, string]
+        {.gcsafe, raises: [].} =
+      discard spec
+      err("dispatch unavailable: no dispatcher configured"),
+    browserStart: proc(spec: BrowserSpec): Result[string, string]
+        {.gcsafe, raises: [].} =
+      discard spec
+      err("dispatch unavailable: no dispatcher configured"),
+    browserStop: proc(name: string): Result[void, string]
+        {.gcsafe, raises: [].} =
+      discard name
+      fail(),
+    inspect: proc(name: string): Result[bool, string]
+        {.gcsafe, raises: [].} =
+      discard name
+      err("dispatch unavailable: no dispatcher configured"))

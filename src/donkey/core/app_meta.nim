@@ -23,6 +23,10 @@ const
   ConfigFileName*    = "donkey.toml"
   EnvFileName*       = "donkey.env"
   SockFileName*      = "donkey.sock"
+  DispatchCommand*   = "dispatch"
+    ## E26.1 (C4): o subcomando/processo que fica com o runtime de containers.
+  DispatchSockFileName* = "dispatch.sock"
+    ## Donde o despachante escuta; o daemon fala com ele por aqui.
   LogFileName*       = "donkey.log"
   ServiceUnitName*   = "donkey.service"
   ConfigSectionName* = "donkey"
