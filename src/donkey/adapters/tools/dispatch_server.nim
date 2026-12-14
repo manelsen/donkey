@@ -50,6 +50,8 @@ type CaptureResult = object
 
 proc runCapture(argv: seq[string]; timeoutSec: int;
                 maxBytes: int): CaptureResult =
+  if argv.len == 0:
+    return CaptureResult(exitCode: -1, output: "dispatch: invalid runtime argv")
   ## Run argv via fork/exec with our own pipe (stdout+stderr merged),
   ## drained non-blockingly — bounded by deadline and output cap, no
   ## pipe deadlock, no shell anywhere in the path.
@@ -85,12 +87,6 @@ proc runCapture(argv: seq[string]; timeoutSec: int;
     discard posix.close(fds[1])
     return CaptureResult(exitCode: -1, output: "dispatch: fork failed")
   if pid == 0:
-    block:
-      let mfd = posix.open("/tmp/disp_child_marker", posix.O_WRONLY or posix.O_CREAT or posix.O_APPEND, 0o644)
-      if mfd >= 0:
-        let markerText = "child pre-exec\n"
-        discard posix.write(mfd, addr markerText[0], markerText.len)
-        discard posix.close(mfd)
     discard posix.close(fds[0])
     discard posix.dup2(fds[1], posix.STDOUT_FILENO)
     discard posix.dup2(fds[1], posix.STDERR_FILENO)
@@ -129,7 +125,7 @@ proc runCapture(argv: seq[string]; timeoutSec: int;
       discard posix.waitpid(pid, status, 0)
       exited = true
       break
-    sleep(10)
+    sleep(25)
   while true:
     let n = posix.read(readFd, addr buf[0], buf.len)
     if n <= 0:
@@ -195,15 +191,27 @@ proc handleConn(transport: StreamTransport; runtimeCmd: string) {.async: (raises
   ## returning -1), so the transport is Chronos — the same pattern
   ## as the daemon's IPC server (app/ipc_server).
   try:
-    let data = await transport.readLine(sep = "\n")
+    ## Lê até o terminador acumulando com teto: um cliente que mande bytes
+    ## sem `\n` é recusado no limite, não bufferizado sem fim.
+    var data = ""
+    var buf = newSeq[byte](8192)
+    while true:
+      let n = await transport.readOnce(addr buf[0], buf.len)
+      if n <= 0:
+        break
+      data.add cast[string](buf[0 ..< n])
+      if data.len > MaxRequestBytes:
+        discard await transport.write($(%*{"ok": false,
+          "error": "dispatch: request too large"}) & "\n")
+        transport.close()
+        return
+      if '\n' in data:
+        break
     if data.len == 0:
       transport.close()
       return
-    if data.len > MaxRequestBytes:
-      discard await transport.write($(%*{"ok": false,
-        "error": "dispatch: request too large"}) & "\n")
-      transport.close()
-      return
+    if '\n' in data:
+      data = data[0 ..< data.find('\n')]
     let parsed = try:
       parseDispatchRequest(parseJson(data))
     except CatchableError as e:
@@ -225,8 +233,16 @@ proc serveDispatchLoop*(socketPath: string; runtimeCmd: string): int =
   let parent = parentDir(socketPath)
   if parent.len > 0:
     createDir(parent)
+  ## Só remove um socket órfão: um caminho comum (arquivo, diretório)
+  ## nunca é apagado por um erro de configuração da env.
   if socketExistsForServe(socketPath):
-    removeFile(socketPath)
+    var st: Stat
+    if posix.stat(socketPath.cstring, st) == 0 and S_ISSOCK(st.st_mode):
+      removeFile(socketPath)
+    else:
+      stderr.writeLine "dispatch: " & socketPath &
+                       " exists and is not a socket; refusing to remove it"
+      return 1
   proc onConnection(server: StreamServer;
                     transport: StreamTransport) {.async: (raises: []).} =
     await handleConn(transport, runtimeCmd)
