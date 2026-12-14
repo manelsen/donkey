@@ -157,6 +157,9 @@ proc runTests*() =
                            nowMs = 1_000_100, timeoutSec = 30,
                            maxOutputBytes = 1024)
       check second.isOk
+      ## Um comando que rodou conta como uso: a varredura não para a máquina
+      ## no meio de uma sessão de trabalho (PR-Agent no #370).
+      check rt.sweep(nowMs = 1_000_200).len == 0
 
     test "without a dispatcher the computer fails closed":
       let rt = newComputerRuntime(unavailableDispatch(), idleTimeoutMs = 900_000,

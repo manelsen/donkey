@@ -93,7 +93,14 @@ proc exec*(rt: ComputerRuntime; userId: string; paddockDir: string;
   let spec = ExecSpec(name: computerContainerName(userId), cmd: cmd,
                       workdir: "/workspace", user: "1000:1000",
                       timeoutSec: timeoutSec, maxOutputBytes: maxOutputBytes)
-  rt.dispatch.exec(spec)
+  let ran = rt.dispatch.exec(spec)
+  ## PR-Agent no #370: um comando que rodou é USO — sem tocar o lastUsedMs
+  ## a varredura pararia a máquina no meio de uma sessão de trabalho.
+  if ran.isOk:
+    for c in rt.fleet.mitems:
+      if c.userId == userId:
+        c.lastUsedMs = nowMs
+  ran
 
 proc sweep*(rt: ComputerRuntime; nowMs: int64): seq[string] {.gcsafe, raises: [].} =
   ## The heartbeat calls this: idle computers go down and free their slots.

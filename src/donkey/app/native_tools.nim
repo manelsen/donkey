@@ -536,7 +536,14 @@ proc executeShellNativeTool(tc: ToolCallRequest;
       if ran.isErr:
         return handledError("Error: " & ran.error)
       let run = ran.get()
-      return handledText(formatSandboxResult(run.output, run.exitCode))
+      ## Timeout e corte de saída não podem sumir: a pessoa precisa saber
+      ## que o comando não terminou (o caminho direto também diz).
+      var text = formatSandboxResult(run.output, run.exitCode)
+      if run.timedOut:
+        text.add "\n[timeout]"
+      if run.truncated:
+        text.add "\n[output truncated]"
+      return handledText(text)
     return handledOutcome(sandboxBash(ctx.process, ctx.fs, bashCtx.command, ctx.paddockDir,
                         ctx.sandboxMode, ctx.sandboxImage, ctx.sandboxRuntimeCmd,
                         ctx.sandboxAllowHostFallback, ctx.sandboxAllowNetwork,
