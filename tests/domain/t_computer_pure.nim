@@ -71,6 +71,25 @@ proc runTests*() =
       check plan.action == caWait
       check plan.victim == ""
 
+    test "a stopped computer of an existing person still counts on the limit":
+      ## PR-Agent no #368: subir a máquina parada de quem já está na frota
+      ## não pode furar o limite.
+      let fleet = @[
+        computer("donkey-pc-a", "a", csRunning, 1_000_000),
+        computer("donkey-pc-b", "b", csRunning, 1_000_000),
+        computer("donkey-pc-c", "c", csStopped, 0),
+      ]
+      let plan = planComputerUse(fleet, "c", nowMs = 1_000_100,
+                                 idleTimeoutMs = 900_000, maxRunning = 2)
+      check plan.action == caWait
+
+    test "the person's volume is removed with her (C-I7)":
+      let argv = buildVolumeRemoveArgv("docker", "alice")
+      check argv[0] == "docker"
+      check argv[1] == "volume"
+      check argv.contains("donkey-vol-alice")
+      check buildVolumeRemoveArgv("docker", "").len == 0
+
     test "idle computers are stopped by the sweep":
       let fleet = @[
         computer("donkey-pc-a", "a", csRunning, 0),          ## ocioso

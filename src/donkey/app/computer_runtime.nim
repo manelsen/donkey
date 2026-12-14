@@ -115,5 +115,9 @@ proc remove*(rt: ComputerRuntime; userId: string;
   let stopped = rt.dispatch.browserStop(target.name)
   if stopped.isErr:
     return err(stopped.error)
+  ## C-I7: o disco vai junto — sem isso, recriar a pessoa herdaria dados.
+  let volumeGone = rt.dispatch.volumeRemove(target.name)
+  if volumeGone.isErr:
+    return err(volumeGone.error)
   rt.fleet.keepItIf(it.userId != userId)
   ok()

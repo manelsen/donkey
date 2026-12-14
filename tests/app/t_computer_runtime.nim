@@ -105,6 +105,8 @@ proc runTests*() =
       check rt.remove("alice", nowMs = 1_000_100).isOk
       let removed = readFile(root / "removed.txt")
       check "donkey-pc-alice" in removed
+      ## C-I7: o volume também sai (o argv do runtime registra o `volume rm`).
+      check "volume rm -f donkey-vol-alice" in readFile(root / "argv.log")
 
     test "at the limit an idle computer yields; a busy fleet makes the use wait":
       let root = getTempDir() / "donkey_pc_test3"

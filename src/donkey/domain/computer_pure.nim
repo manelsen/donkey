@@ -76,9 +76,8 @@ func planComputerUse*(fleet: openArray[Computer]; userId: string;
     if c.userId == userId:
       if c.state == csRunning:
         result.action = caReuse
-      else:
-        result.action = caStart
-      return
+        return
+      break   ## tem máquina, mas parada: subir conta no limite também
   let running = fleet.filterIt(it.state == csRunning)
   if running.len < max(maxRunning, 1):
     result.action = caStart
@@ -108,6 +107,14 @@ func planIdleStop*(fleet: openArray[Computer]; nowMs: int64;
   for c in fleet:
     if c.state == csRunning and nowMs - c.lastUsedMs >= idleTimeoutMs:
       result.add c.name
+
+func buildVolumeRemoveArgv*(runtimeCmd: string; userId: string): seq[string] =
+  ## C-I7: apagar a pessoa apaga o disco dela também — o container sai e o
+  ## volume nomeado vai junto (senão a mesma pessoa recriada herdaria dados).
+  let volume = computerVolumeName(userId)
+  if volume.len == 0:
+    return @[]
+  @[runtimeCmd, "volume", "rm", "-f", volume]
 
 func planRemoval*(fleet: openArray[Computer]; userId: string): Computer =
   ## The computer (and volume) that goes away with the person (C-I7).
