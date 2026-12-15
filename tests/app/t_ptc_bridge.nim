@@ -2,7 +2,7 @@
 ## aplica token→allowlist→orçamento e despacha pela função injetada. O
 ## teste de integração roda o stub Python de verdade quando há python3.
 
-import std/[json, os, osproc, streams, strutils, unittest]
+import std/[json, os, osproc, strutils, unittest]
 import chronos
 import donkey/core/pipeops
 import donkey/app/ptc_bridge
@@ -151,13 +151,16 @@ print(tools.read_file(path='nota.txt'))
       let bridge = newPtcBridge("tok", @["read_file"], fakeDispatchFactory(calls))
       check preparePtcWorkspace(fs, ws, "tok").isOk
       proc runScript(name, body: string): string =
+        ## Via arquivo, não pipe: ler depois do waitForExit travaria se o
+        ## filho enchesse o buffer do pipe antes de sair (review no #384).
         writeFile(ws / name, body)
-        let child = startProcess("python3", args = @[name], workingDir = ws,
-                                 options = {poUsePath, poStdErrToStdOut})
+        let child = startProcess("/bin/sh", args = @["-c",
+          "python3 " & name & " > out.txt 2>&1"], workingDir = ws,
+          options = {poUsePath})
         let code = child.waitForExit(15000)
-        result = child.outputStream.readAll()
         check code == 0
         child.close()
+        result = readFile(ws / "out.txt")
       let first = runScript("s1.py", """
 import sys
 sys.path.insert(0, '.ptc')
