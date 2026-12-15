@@ -22,7 +22,7 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
                           log: Logger = newLogger("wa.outbound");
                           pickNumber: proc(number: string): (ptr WhatsAppAdapter, string) {.gcsafe.} = nil;
                           noteInbound: proc(userId: UserId; bot: string) {.gcsafe.} = nil;
-                          downNotify: proc(detail: string) {.gcsafe.} = nil) =
+                          downNotify: proc(detail, device: string) {.gcsafe.} = nil) =
   ## With `[[bots]]` on WhatsApp (E3.5) the numbers of the account share this
   ## queue: `pickNumber` gives the adapter and bot of the number an event was
   ## sent to, and `noteInbound` makes that bot the person's before anything
@@ -44,7 +44,7 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
     log.error("whatsapp gowa: " & down.downDetail &
               " (device " & down.deviceId & ")")
     if downNotify != nil:
-      downNotify(down.downDetail)
+      downNotify(down.downDetail, down.deviceId)
     (hasDown, down) = waAdapter.tryRecvDownEvent()
 
   var (hasEvent, event) = waAdapter.tryRecvEvent()

@@ -150,5 +150,20 @@ proc runTests*() =
       check gowaMediaRef("M1", "5511@s.whatsapp.net") == "M1|5511@s.whatsapp.net"
       check parseGowaMediaRef("M1|5511@s.whatsapp.net") == ("M1", "5511@s.whatsapp.net")
 
+  suite "gowa pairing and status (E31.2, spec)":
+    test "the pair code comes from results.pair_code":
+      let ok = parseGowaPairCode(
+        """{"code":"SUCCESS","message":"Login with code started","results":{"device_id":"slot-1","pair_code":"ABCD-1234"}}""")
+      check ok.isOk
+      check ok.get() == "ABCD-1234"
+      check parseGowaPairCode("""{"code":"ERROR","message":"boom"}""").isErr
+
+    test "device status reads connected and logged-in flags":
+      let st = parseGowaDeviceStatus(
+        """{"code":"SUCCESS","results":{"device_id":"slot-1","is_connected":true,"is_logged_in":false}}""")
+      check st.isOk
+      check st.get().connected
+      check not st.get().loggedIn
+
 when isMainModule:
   runTests()

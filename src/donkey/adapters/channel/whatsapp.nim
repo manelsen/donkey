@@ -526,6 +526,27 @@ proc sendReturnId*(a: WhatsAppAdapter; msg: OutboundMessage): Result[string, str
     "text": {"body": chunk},
   }) >>= extractMsgId
 
+proc requestPairingCode*(a: WhatsAppAdapter; phone: string): Result[string, string] =
+  ## E31.3: um código novo de pareamento para o slot, no aviso de queda
+  ## (POST /devices/{slot}/login/code?phone=… da spec).
+  if a.mode != wamGowa:
+    return err("pareamento por código é do modo GOWA")
+  let digits = block:
+    var acc = ""
+    for c in jidUser(phone.strip):
+      if c in {'0'..'9'}: acc.add c
+    acc
+  if digits.len == 0:
+    return err("telefone inválido para pareamento: " & phone)
+  let resp = a.http.post(a.gowaBaseUrl & "/devices/" & a.gowaDeviceId &
+                         "/login/code?phone=" & digits, "",
+                         a.gowaHeaders("application/json"))
+  if resp.isErr:
+    return err(resp.error)
+  if resp.get().status < 200 or resp.get().status >= 300:
+    return err("GOWA HTTP " & $resp.get().status & ": " & resp.get().body)
+  parseGowaPairCode(resp.get().body)
+
 proc ackGowa*(a: WhatsAppAdapter; senderPhone, messageId: string) =
   ## Marca como lida no GOWA (POST /message/{id}/read); erro não bloqueia.
   if a.mode != wamGowa:

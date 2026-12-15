@@ -527,6 +527,7 @@ proc loadDaemonEnv*(cfg: DonkeyConfig; log: Logger): DaemonEnv =
   result.gowaDeviceId = cfg.env.get("WHATSAPP_GOWA_DEVICE_ID")
   result.whatsappAllowGroups =
     cfg.env.get("WHATSAPP_ALLOW_GROUPS").strip.toLowerAscii in ["1", "true", "yes"]
+  result.operatorUserId = cfg.env.get("DONKEY_OPERATOR_USER_ID")
   block:
     var anyGowa = result.whatsappMode == wamGowa
     for bot in cfg.bots:

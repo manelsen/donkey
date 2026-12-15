@@ -116,6 +116,7 @@ type DaemonEnv* = object
   gowaWebhookSecret*: string  ## WHATSAPP_GOWA_WEBHOOK_SECRET
   gowaDeviceId*:      string  ## WHATSAPP_GOWA_DEVICE_ID (slot do número padrão)
   whatsappAllowGroups*: bool  ## WHATSAPP_ALLOW_GROUPS=1 (W5: desligado por padrão)
+  operatorUserId*:    string  ## DONKEY_OPERATOR_USER_ID: recebe o aviso de queda do GOWA (E31.3)
   wecomCallbackToken*: string
   wechatCallbackToken*: string
   retiredWebhookPorts*: seq[string]

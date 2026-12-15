@@ -37,6 +37,10 @@ import donkey/core/commands/command_routing
 import donkey/app/command_dispatch
 import donkey/app/session_manager
 import donkey/infra/event_queue
+import donkey/infra/connection_state
+import donkey/domain/supervision_pure
+import donkey/config/types
+import donkey/ctl/whatsapp as ctlWa
 import donkey/domain/agent_message
 import donkey/core/types
 
@@ -60,7 +64,7 @@ const CannedBody = """{"ok":true,"code":0,"errcode":0,"retcode":0,"status":"ok",
 "tenant_access_token":"t","expire":7200,"access_token":"t","expires_in":7200,
 "channel":{"id":"D1"},"id":"D1","messages":[{"id":"wamid.1"}],
 "result":{"message_id":1},"data":{"message_id":"om_1"},
-"results":{"message_id":"wamid.1","media_type":"image","filename":"x.png",
+"results":{"message_id":"wamid.1","media_type":"image","filename":"x.png","pair_code":"ABCD-1234","is_connected":true,"is_logged_in":true,
 "file_url":"/statics/media/x.png","file_size":3}}"""
 
 proc serve(args: ServerArgs) {.thread.} =
@@ -948,6 +952,61 @@ proc runTests*() =
         "phone=" in r.target and "5511999990011" in r.target)
       check anyRequest(proc(r: Recorded): bool =
         r.target.startsWith("GET /statics/media/x.png"))
+
+    test "WhatsApp: same phone on Cloud and GOWA is the same person (W-I3)":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var seen: seq[InboundMessage]
+      let capture = proc(msg: InboundMessage) {.gcsafe.} =
+        {.cast(gcsafe).}: seen.add msg
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-wi3" / "ids.tsv")
+      whatsapp.pushEvent(%* {"entry": [{"changes": [{"value": {
+        "metadata": {"phone_number_id": "628987654321@s.whatsapp.net"},
+        "messages": [{"from": "628123456789", "id": "wamid.cloud1",
+                      "type": "text", "text": {"body": "pela cloud"}}]}}]}]})
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("wawi3"), msgSeq, capture, logger)
+      check seen.len == 1
+      discard whatsapp.pushGowaEvent(wa, parseJson(
+        readFile("tests/fixtures/gowa/v9.10.0/message-text.json")))
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("wawi3"), msgSeq, capture, logger)
+      check seen.len == 2
+      check seen[1].userId == seen[0].userId
+
+    test "WhatsApp GOWA: a down event marks the channel down and notifies (W-I2)":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var notified = ""
+      let notify = proc(detail, device: string) {.gcsafe.} =
+        {.cast(gcsafe).}: notified = detail & "|" & device
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-down" / "ids.tsv")
+      discard whatsapp.pushGowaEvent(wa, parseJson(
+        readFile("tests/fixtures/gowa/v9.10.0/device-logged-out.json")))
+      drainWhatsAppEvents(wa, "slot-1", sm, env("wadown"), msgSeq, noop, logger,
+                          downNotify = notify)
+      check supervisionOf(ckWhatsApp) == csDown
+      check "logged out" in notified
+
+    test "ctl whatsapp pair/status against the GOWA device endpoints":
+      reset()
+      let cfg = DonkeyConfig(env: environmentOf([
+        ("WHATSAPP_GOWA_URL", base()), ("WHATSAPP_GOWA_BASIC_AUTH", "u:p"),
+        ("WHATSAPP_GOWA_WEBHOOK_SECRET", "s3"),
+        ("WHATSAPP_GOWA_DEVICE_ID", "slot-1")]))
+      let paired = ctlWa.ctlWhatsappPair(cfg, "+55 11 99999-0011")
+      check paired.isOk
+      check "ABCD-1234" in paired.get()
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /devices/slot-1/login/code") and
+        "5511999990011" in r.target)
+      let status = ctlWa.ctlWhatsappStatus(cfg)
+      check status.isOk
+      check "connected" in status.get().toLowerAscii
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("GET /devices/slot-1/status"))
 
     test "WhatsApp: another number of the account is served by its bot, tagged with it":
       ## E3.5: the number an event was sent to picks the bot; a number this

@@ -1268,7 +1268,31 @@ proc buildDaemonGatewayDrainer(ctx: DaemonContext;
           pickNumber = proc(number: string): (ptr WhatsAppAdapter, string) {.gcsafe.} =
             botForNumber(addr ctx.adapters.waBots, addr ctx.adapters.wa, number),
           noteInbound = proc(userId: UserId; bot: string) {.gcsafe.} =
-            noteInbound(ctx.adapters.waBots, userId, bot))
+            noteInbound(ctx.adapters.waBots, userId, bot),
+          downNotify = proc(detail, device: string) {.gcsafe.} =
+            let operator = UserId(ctx.env.operatorUserId)
+            if $operator == "":
+              return
+            var text = "WhatsApp (GOWA) caiu: " & detail & "\n"
+            if detail.startsWith("device.logged_out"):
+              let code = ctx.adapters.wa.requestPairingCode(device)
+              if code.isOk:
+                text.add "Código de pareamento: " & code.get() & "\n" &
+                  "No celular: Configurações > Aparelhos conectados > " &
+                  "Conectar aparelho > Conectar com número de telefone.\n"
+              else:
+                text.add "Pareie de novo: donkey ctl whatsapp pair <telefone>\n"
+            text.add "Estado: donkey ctl whatsapp status"
+            let ports = buildRuntimeOutboundPorts(ctx.adapters)
+            if ctx.env.telegramToken.len > 0:
+              discard ports.telegram.send(OutboundMessage(
+                userId: operator, channel: ckTelegram, text: text))
+            elif ctx.env.discordToken.len > 0:
+              discard ports.discord.send(OutboundMessage(
+                userId: operator, channel: ckDiscord, text: text))
+            elif ctx.adapters.signal.account.len > 0:
+              discard ports.signal.send(OutboundMessage(
+                userId: operator, channel: ckSignal, text: text)))
         true
       ),
     drainEmail = proc(): bool =

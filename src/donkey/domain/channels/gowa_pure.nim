@@ -60,6 +60,38 @@ func isLidJid*(jid: string): bool =
 func isPhoneJid*(jid: string): bool =
   jid.strip.endsWith("@s.whatsapp.net")
 
+proc parseGowaPairCode*(body: string): Result[string, string] =
+  ## A resposta de login-with-code: results.pair_code é o código a digitar
+  ## no celular (spec LoginWithCodeResponse/DeviceLoginWithCodeResponse).
+  let node = try:
+    parseJson(body)
+  except CatchableError as e:
+    return err("resposta de pareamento ilegível: " & e.msg)
+  let code = node{"code"}.getStr("")
+  if code.len > 0 and code != "SUCCESS":
+    return err("GOWA " & code & ": " & node{"message"}.getStr(""))
+  let pairCode = node{"results"}{"pair_code"}.getStr("")
+  if pairCode.len == 0:
+    return err("GOWA: pareamento sem código na resposta")
+  ok(pairCode)
+
+type
+  GowaDeviceStatus* = object
+    connected*: bool
+    loggedIn*:  bool
+
+proc parseGowaDeviceStatus*(body: string): Result[GowaDeviceStatus, string] =
+  ## GET /devices/{id}/status (spec DeviceStatusResponse).
+  let node = try:
+    parseJson(body)
+  except CatchableError as e:
+    return err("status do GOWA ilegível: " & e.msg)
+  let code = node{"code"}.getStr("")
+  if code.len > 0 and code != "SUCCESS":
+    return err("GOWA " & code & ": " & node{"message"}.getStr(""))
+  ok(GowaDeviceStatus(connected: node{"results"}{"is_connected"}.getBool(false),
+                      loggedIn: node{"results"}{"is_logged_in"}.getBool(false)))
+
 proc parseGowaSendResponse*(body: string): Result[string, string] =
   ## O envelope SendResponse da spec: `code` SUCCESS com o id em
   ## `results.message_id`. Tolerante à forma da Cloud (`messages[0].id`),
