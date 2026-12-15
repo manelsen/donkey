@@ -154,8 +154,9 @@ print(tools.read_file(path='nota.txt'))
         writeFile(ws / name, body)
         let child = startProcess("python3", args = @[name], workingDir = ws,
                                  options = {poUsePath, poStdErrToStdOut})
-        discard child.waitForExit(15000)
+        let code = child.waitForExit(15000)
         result = child.outputStream.readAll()
+        check code == 0
         child.close()
       let first = runScript("s1.py", """
 import sys
@@ -164,7 +165,7 @@ from donkey_tools import tools
 tools.state['total'] = 41
 print('ok')
 """)
-      check "ok" in first
+      check first.strip() == "ok"
       let second = runScript("s2.py", """
 import sys
 sys.path.insert(0, '.ptc')
@@ -172,7 +173,7 @@ from donkey_tools import tools
 tools.state['total'] = tools.state.get('total', 0) + 1
 print(tools.state['total'])
 """)
-      check "42" in second
+      check second.strip() == "42"
       cleanupPtcWorkspace(fs, ws / ".ptc")
       check fileExists(ws / ".ptc-state" / "state.json")
       check not dirExists(ws / ".ptc")
