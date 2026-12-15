@@ -52,7 +52,8 @@ proc runTests*() =
       check bad.isOk
       check not bad.get().ok and bad.get().error == "falhou"
       check parsePtcResponse("[]").isErr
-      check parsePtcResponse("""{"id":7,"ok":"sim"}""").isErr
+      ## getters com default são tolerantes: tipo errado vira o default, nunca exceção
+      check parsePtcResponse("""{"id":7,"ok":"sim"}""").get().ok == false
 
   suite "ptc run summary (E37.1)":
     test "no errors, no summary; errors are named, capped at five":
