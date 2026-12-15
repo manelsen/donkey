@@ -2,9 +2,11 @@
 # PRD WhatsApp via GOWA: o WhatsApp como as pessoas usam, com o risco à vista
 
 > **Situação em 14/12/2026:** aprovada em princípio pelo mantenedor ("GOWA
-> vai bem", 27/11) e **W2 a W8 confirmadas como propostas em 14/12** pelo
-> mantenedor: o GOWA entra como **segundo modo** do canal WhatsApp, ao
-> lado da Cloud API, nos termos da tabela do §3.
+> vai bem", 27/11), **W2 a W8 confirmadas como propostas em 14/12** e
+> **E30.0–E32.2 executadas** na branch `feat/whatsapp-gowa`: o GOWA entrou
+> como **segundo modo** do canal WhatsApp, ao lado da Cloud API, nos termos
+> da tabela do §3, com as fixtures derivadas da spec oficial da tag pinada
+> (emenda do §6; re-gravação de tráfego real pendente de número pareado).
 >
 > **Depende de:** nada novo; independe das outras PRDs da quinta rodada e
 > pode ser executada a qualquer momento. Destrava a proatividade no WhatsApp
