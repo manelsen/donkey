@@ -1,0 +1,121 @@
+## E38.1/P1–P5: a ponte PTC sonda os arquivos de requisição no workspace,
+## aplica token→allowlist→orçamento e despacha pela função injetada. O
+## teste de integração roda o stub Python de verdade quando há python3.
+
+import std/[json, os, osproc, strutils, unittest]
+import chronos
+import donkey/core/pipeops
+import donkey/app/ptc_bridge
+import donkey/adapters/filesystem/fs_adapter
+import donkey/domain/tools/ptc_pure
+
+const Tmp = "/tmp/donkey_ptc_bridge_tests"
+
+proc fakeDispatchFactory(calls: ref int): PtcDispatchFn =
+  let c = calls
+  result = proc(req: PtcRequest): Future[PtcResponse] {.async.} =
+    {.cast(gcsafe).}:
+      inc c[]
+    if req.tool == "grep":
+      return PtcResponse(id: req.id, ok: false, error: "grep falhou")
+    return PtcResponse(id: req.id, ok: true,
+                       result: "resultado de " & req.tool)
+
+proc freshWs(tag: string): string =
+  result = Tmp / tag
+  if dirExists(result): removeDir(result)
+  createDir(result)
+
+proc writeReq(ws, id, token, tool, args: string) =
+  let dir = ws / ".ptc" / "requests"
+  createDir(dir)
+  writeFile(dir / id & ".json",
+            "{\"id\":\"" & id & "\",\"token\":\"" & token &
+            "\",\"tool\":\"" & tool & "\",\"args\":" & args & "}")
+
+proc readResp(ws, id: string): PtcResponse =
+  let body = readFile(ws / ".ptc" / "responses" / id & ".json")
+  parsePtcResponse(body).get()
+
+proc runTests*() =
+  suite "ptc bridge (E38.1)":
+    test "a valid request is dispatched and answered in a response file":
+      let ws = freshWs("ok")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["web_search"], fakeDispatchFactory(calls))
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      writeReq(ws, "r1", "tok", "web_search", """{"query":"oi"}""")
+      check (waitFor bridge.ptcPollOnce(fs, ws / ".ptc")) == 1
+      check calls[] == 1
+      check readResp(ws, "r1").ok
+      check readResp(ws, "r1").result == "resultado de web_search"
+
+    test "bad token, wrong tool and spent budget are refused without dispatch":
+      let ws = freshWs("refusals")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["web_search"], fakeDispatchFactory(calls),
+                                maxCalls = 1)
+      discard preparePtcWorkspace(fs, ws, "tok")
+      writeReq(ws, "bad", "errado", "web_search", "{}")
+      writeReq(ws, "wrong", "tok", "bash", "{}")
+      writeReq(ws, "good", "tok", "web_search", "{}")
+      writeReq(ws, "over", "tok", "web_search", "{}")
+      discard waitFor bridge.ptcPollOnce(fs, ws / ".ptc")
+      check calls[] == 1  ## só o "good" despachou; recusas não consomem
+      check readResp(ws, "bad").ok == false
+      check "token" in readResp(ws, "bad").error
+      check "bash" in readResp(ws, "wrong").error
+      check readResp(ws, "good").ok
+      check not readResp(ws, "over").ok
+
+    test "a dispatch error lands in the log and the summary":
+      let ws = freshWs("errlog")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["grep"], fakeDispatchFactory(calls))
+      discard preparePtcWorkspace(fs, ws, "tok")
+      writeReq(ws, "r1", "tok", "grep", """{"pattern":"x"}""")
+      discard waitFor bridge.ptcPollOnce(fs, ws / ".ptc")
+      let resp = readResp(ws, "r1")
+      check not resp.ok
+      check "grep falhou" in resp.error
+      check "grep" in ptcErrorSummary(bridge.log)
+      check "grep falhou" in ptcErrorSummary(bridge.log)
+
+    test "integration: a real Python script calls tools through the bridge":
+      if findExe("python3").len == 0:
+        echo "skip: python3 indisponível"
+        return
+      let ws = freshWs("py")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["read_file"], fakeDispatchFactory(calls))
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      writeFile(ws / "nota.txt", "conteúdo secreto do teste")
+      let script = """
+import sys
+sys.path.insert(0, '.ptc')
+from donkey_tools import tools
+print(tools.read_file(path='nota.txt'))
+"""
+      writeFile(ws / "script.py", script)
+      let poll = ptcPollLoop(bridge, fs, ws / ".ptc")
+      let child = startProcess("python3", args = @["script.py"],
+                              workingDir = ws,
+                              options = {poUsePath, poStdErrToStdOut})
+      var exited = false
+      var spins = 0
+      while not exited and spins < 600:
+        exited = child.peekExitCode() != -1
+        if not exited:
+          waitFor sleepAsync(milliseconds(50))
+          inc spins
+      check exited
+      bridge.stopped = true
+      discard waitFor poll.withTimeout(milliseconds(3000))
+      check calls[] == 1
+
+when isMainModule:
+  runTests()

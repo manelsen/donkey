@@ -777,14 +777,18 @@ const
     "Run a short Python, JavaScript, shell or WASI program inside an isolated sandbox. " &
     "Network is disabled, the workspace is the only writable mount, output is capped and the " &
     "run is killed on timeout. Requires sandbox.mode='oci' (python/javascript/shell) or " &
-    "sandbox.mode='wasm' (language='wasm'). This tool is approval-gated by default."
+    "sandbox.mode='wasm' (language='wasm'). This tool is approval-gated by default. " &
+    "With with_tools=true (python only), the script can call read-only tools " &
+    "(web_search, web_fetch, read_file, find, grep, inspect_image, current_time) " &
+    "from inside via the generated `tools` object, and only its stdout returns."
   ExecuteCodeToolSchema* =
     "{\"type\":\"object\",\"properties\":{" &
     "\"language\":{\"type\":\"string\",\"enum\":[\"python\",\"javascript\",\"shell\",\"wasm\"]," &
     "\"description\":\"Runtime to execute\"}," &
     "\"code\":{\"type\":\"string\",\"description\":\"Source code (not used for wasm)\"}," &
     "\"wasm_path\":{\"type\":\"string\",\"description\":\"Path to a .wasm module inside the workspace (wasm only)\"}," &
-    "\"timeout_sec\":{\"type\":\"integer\",\"description\":\"Wall-clock timeout in seconds (default: 10, max: 60)\"}" &
+    "\"timeout_sec\":{\"type\":\"integer\",\"description\":\"Wall-clock timeout in seconds (default: 10, max: 60)\"}," &
+    "\"with_tools\":{\"type\":\"boolean\",\"description\":\"Let the python script call read-only tools from inside via the `tools` object (E38)\"}" &
     "},\"required\":[\"language\"]}"
 
 # ── session_search ────────────────────────────────────────────────────────────
