@@ -57,11 +57,11 @@ contexto (o que também serve ao E33, contexto econômico).
 | P3 | **Allowlist v1 só de leitura:** `web_search`, `web_fetch`, `read_file`, `find`, `grep`, `inspect_image`, `current_time` ∩ ferramentas da sessão (∩ `allowedTools` se subagente restrito). Escrita/`terminal`/`bash` ficam para a fase 2, com o desenho de aprovação avaliado. |
 | P4 | **Opt-in por chamada:** `execute_code` ganha `with_tools: true`. Sem ele, o comportamento de hoje não muda em nada a forma (o script roda como sempre, sem `.ptc`). |
 | P5 | **Limites espelhando o Hermes:** orçamento de 50 chamadas por execução (recusas não consomem), token por execução em arquivo `0600` dentro do `.ptc` (nunca em argv/env), timeout é o do `execute_code`, e o resultado final carrega o resumo de erros das chamadas que falharam — script que ignora erro não finge sucesso. |
-| P6 | **Persistente, mas fora do computador da pessoa (decidido 14/12):** o kernel persistente (variáveis/sessão entre execuções) roda num **container mínimo só com o interpretador**, um por pessoa, sob demanda e com desligamento por ociosidade — nunca dentro do computador da pessoa, cuja pegada (navegador+shell, centenas de MB) não deve ser paga por quem só quer chamar ferramentas do script. Kernel como processo do daemon no host está fora: código do modelo nunca roda fora do sandbox. Escrita com aprovação e stub JS completam a fase 2; o protocolo de arquivos da fase 1 não muda — o palco é que troca. |
+| P6 | **Persistência só de dados por ora (decidido 14/12); kernel vivo depois, fora do computador:** o stub mantém um `state` (dict JSON) persistido em `.ptc-state/state.json` no workspace entre execuções one-shot — pegada ociosa zero, sem processo residente. O kernel vivo (variáveis em memória entre execuções), quando houver uso real que o justifique, roda num **container mínimo só com o interpretador**, um por pessoa, sob demanda e com desligamento por ociosidade — nunca dentro do computador da pessoa (a pegada dele é do computador, não do script) e nunca como processo do daemon no host (código do modelo só em sandbox). Escrita com aprovação e stub JS completam a fase 2; o protocolo de arquivos não muda. |
 
 ## 4. Fora de escopo
 
-- Kernel persistente e estado entre execuções (P6).
+- Kernel vivo com estado em memória entre execuções (P6: persistência de dados já entra na fase 1).
 - Ferramentas de escrita/`terminal`/`bash` dentro do script (P3).
 - Backends remotos (o Donkey só tem sandbox local/Docker por despachante).
 - Mudar o tool loop das chamadas diretas (uma chamada por turno continua o caminho normal).
@@ -109,4 +109,4 @@ Os de sempre (`CLAUDE.md`). Mais:
 
 ### E39 — Depois (desenho, sem implementação nesta entrega)
 
-Escrita com aprovação dentro do script, kernel persistente em container mínimo próprio (P6) e stub JS — etapas a detalhar quando a fase 1 estiver medida em uso.
+Escrita com aprovação dentro do script, kernel vivo em container mínimo próprio (P6) e stub JS — etapas a detalhar quando a fase 1 estiver medida em uso.
