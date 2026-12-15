@@ -165,5 +165,14 @@ proc runTests*() =
       check st.get().connected
       check not st.get().loggedIn
 
+  suite "gowa endpoint exposure (E32.1/W4)":
+    test "loopback or https is fine; plain http off-loopback is exposed":
+      check not gowaEndpointExposed("http://127.0.0.1:3000")
+      check not gowaEndpointExposed("http://localhost:3000")
+      check not gowaEndpointExposed("https://gowa.example.com")
+      check gowaEndpointExposed("http://192.168.1.50:3000")
+      check gowaEndpointExposed("http://gowa.local:3000")
+      check not gowaEndpointExposed("")
+
 when isMainModule:
   runTests()

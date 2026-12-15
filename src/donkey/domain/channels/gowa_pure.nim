@@ -60,6 +60,18 @@ func isLidJid*(jid: string): bool =
 func isPhoneJid*(jid: string): bool =
   jid.strip.endsWith("@s.whatsapp.net")
 
+func gowaEndpointExposed*(url: string): bool =
+  ## W4: o endpoint do GOWA com credenciais em claro fora do loopback.
+  ## Loopback (127.0.0.1/localhost/::1) em http é o deployment esperado;
+  ## https em qualquer host não vaza credencial; http remoto vaza.
+  let value = url.strip
+  if value.len == 0: return false
+  let parsed = parseUri(value)
+  if parsed.scheme.toLowerAscii == "https":
+    return false
+  let host = parsed.hostname.toLowerAscii
+  host notin ["127.0.0.1", "localhost", "::1"]
+
 proc parseGowaPairCode*(body: string): Result[string, string] =
   ## A resposta de login-with-code: results.pair_code é o código a digitar
   ## no celular (spec LoginWithCodeResponse/DeviceLoginWithCodeResponse).
