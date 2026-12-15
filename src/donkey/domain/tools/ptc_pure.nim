@@ -80,8 +80,8 @@ proc parsePtcRequest*(body: string): Result[PtcRequest, string] =
                args: (if node{"args"} == nil: %*{} else: node{"args"}))
   except CatchableError as e:
     return err("requisição ptc inválida: " & e.msg)
-  if req.id.len == 0 or req.tool.len == 0:
-    return err("requisição ptc incompleta: faltou id ou tool")
+  if req.id.len == 0 or req.tool.len == 0 or req.token.len == 0:
+    return err("requisição ptc incompleta: faltou id, token ou tool")
   if not req.id.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '-', '_'}):
     return err("requisição ptc inválida: id com caracteres de caminho")
   if req.args.kind != JObject:

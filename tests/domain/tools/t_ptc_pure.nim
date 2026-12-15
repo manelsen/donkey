@@ -41,6 +41,7 @@ proc runTests*() =
       check parsePtcRequest("""{"id":123,"tool":"web_search"}""").isErr
       check parsePtcRequest("""{"id":"../fora","tool":"web_search"}""").isErr
       check parsePtcRequest("""{"id":"r1"}""").isErr
+      check parsePtcRequest("""{"id":"r1","tool":"web_search"}""").isErr
 
     test "response round-trips ok/result and error shapes":
       let ok = parsePtcResponse(encodePtcResponse(PtcResponse(
