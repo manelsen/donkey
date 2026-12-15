@@ -97,6 +97,8 @@ type
     matrixToken*:             string
     whatsappVerifyToken*:     string
     whatsappAppSecret*:       string
+    whatsappGowaWebhookSecret*: string  ## E30.2: segredo HMAC do modo GOWA (vazio = sem rota GOWA)
+    whatsappGowaAllowGroups*: bool      ## W5: grupo entra (padrão: descartado sem leitura)
     wecomToken*:              string   ## WECOM_CALLBACK_TOKEN
     wechatToken*:             string   ## WECHAT_CALLBACK_TOKEN
     qqOneBotEnabled*:         bool     ## mounted by the daemon only when
@@ -438,7 +440,34 @@ proc handleWhatsAppGet(cfg: WebhookConfig; req: WebhookRequest): WebhookResponse
     return forbidden()
   plainResp(200, echoed)
 
+proc handleWhatsAppGowa(cfg: WebhookConfig; req: WebhookRequest;
+                        payload: JsonNode): WebhookResponse =
+  ## E30.2: a rota do GOWA no mesmo path. Sem segredo configurado ou sem
+  ## assinatura válida: 401 sem detalhes (W-I1) e nada chega a um turno.
+  if cfg.whatsappGowaWebhookSecret.len == 0:
+    return plainResp(401, "unauthorized")
+  let signature = req.header("x-hub-signature-256")
+  let expected = "sha256=" & hmacSha256Hex(cfg.whatsappGowaWebhookSecret, req.body)
+  if not safeEquals(signature, expected):
+    return plainResp(401, "unauthorized")
+  let parsed = whatsapp.pushGowaEvent(payload, cfg.whatsappGowaAllowGroups)
+  if parsed.isGroup and parsed.kind in {gmkText, gmkMedia} and
+     not cfg.whatsappGowaAllowGroups:
+    recordGroupDropped("whatsapp")
+  plainResp(200)
+
 proc handleWhatsAppPost(cfg: WebhookConfig; req: WebhookRequest): WebhookResponse =
+  ## Um envelope GOWA (campo `event` de topo) toma a rota GOWA; o resto é
+  ## a Cloud API, como sempre. Espiar o JSON não tem efeito: sem assinatura
+  ## válida do modo certo, nada é enfileirado (W-I1).
+  let peeked = parsePayload(req.body)
+  if peeked.isOk:
+    let ev = peeked.get().getOrDefault("event").getStr("")
+    ## Marcador de envelope GOWA: campo `event` de topo + `device_id` — a
+    ## Cloud não manda nenhum dos dois nesse nível.
+    if ev.len > 0 and (ev.startsWith("message") or ev.startsWith("device.")) and
+       peeked.get().hasKey("device_id"):
+      return handleWhatsAppGowa(cfg, req, peeked.get())
   ## POSTs cannot be trusted without an app secret for the payload MAC.
   if cfg.whatsappAppSecret.len == 0:
     return forbidden()
@@ -455,10 +484,13 @@ proc handleWhatsAppPost(cfg: WebhookConfig; req: WebhookRequest): WebhookRespons
   plainResp(200)
 
 proc handleWhatsApp(cfg: WebhookConfig; req: WebhookRequest): WebhookResponse =
-  if cfg.whatsappVerifyToken.len == 0:
-    return notFound()
+  ## GET de verificação é só da Cloud; o POST atende os dois modos (o
+  ## envelope decide, a assinatura de cada modo é conferida no seu ramo).
   case req.httpMethod
-  of "GET":  handleWhatsAppGet(cfg, req)
+  of "GET":
+    if cfg.whatsappVerifyToken.len == 0:
+      return notFound()
+    handleWhatsAppGet(cfg, req)
   of "POST": handleWhatsAppPost(cfg, req)
   else:      methodNotAllowed()
 

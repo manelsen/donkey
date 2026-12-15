@@ -20,6 +20,8 @@ type
     agent*:         string       ## {home}/agents/<agent>.md; "" = default persona
     tokenEnv*:      string       ## Telegram, Discord: the variable with the token
     phoneNumberId*: string       ## WhatsApp: the number in the shared account
+    mode*:          string       ## WhatsApp: ""/cloud (Meta) ou gowa (ponte GOWA, E30.1)
+    deviceId*:      string       ## WhatsApp gowa: o slot no GOWA (header X-Device-Id)
     appId*:         string       ## Teams: the bot's App ID
     secretEnv*:     string       ## Teams: the variable with its password
     certEnv*:       string       ## Teams: the variable with the path of its certificate PEM
@@ -41,7 +43,8 @@ func kindOf(channel: string; kind: var ChannelKind): bool =
 func credentialOf(b: BotSpec): string =
   ## What tells two bots of one channel apart.
   case b.kind
-  of ckWhatsApp: b.phoneNumberId
+  of ckWhatsApp:
+    if b.mode.strip.toLowerAscii == "gowa": b.deviceId else: b.phoneNumberId
   of ckTeams: b.appId
   else: b.tokenEnv
 
@@ -56,7 +59,13 @@ func problemOf(b: BotSpec): string =
     if b.tokenEnv.strip.len == 0:
       return "bot " & b.name & ": token_env is missing"
   of ckWhatsApp:
-    if b.phoneNumberId.strip.len == 0:
+    let mode = b.mode.strip.toLowerAscii
+    if mode notin ["", "cloud", "gowa"]:
+      return "bot " & b.name & ": mode must be cloud or gowa"
+    if mode == "gowa":
+      if b.deviceId.strip.len == 0:
+        return "bot " & b.name & ": device_id is missing (mode=gowa)"
+    elif b.phoneNumberId.strip.len == 0:
       return "bot " & b.name & ": phone_number_id is missing"
   of ckTeams:
     if b.appId.strip.len == 0 or b.secretEnv.strip.len == 0:

@@ -334,3 +334,4 @@ g3	tests/app/t_browser_login.nim
 g3	tests/domain/t_screen_pure.nim
 g3	tests/app/t_screen_service.nim
 g3	tests/app/t_screen_http.nim
+g3	tests/domain/t_gowa_pure.nim

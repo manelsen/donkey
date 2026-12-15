@@ -1,0 +1,50 @@
+# WhatsApp via GOWA (E32.1/W3+W4) — exemplo, não é o compose da instância.
+#
+# O GOWA é uma ponte NÃO oficial (whatsmeow): conecta como um aparelho
+# vinculado a um número comum. O número pode ser deslogado ou suspenso a
+# qualquer momento. Use um número dedicado.
+#
+# Como usar:
+#   1. defina os segredos: defina no ambiente do shell (ou no .env do compose)
+#        GOWA_BASIC_AUTH      user:pass          (basic auth da API do GOWA)
+#        WHATSAPP_WEBHOOK_SECRET=<segredo>      (HMAC do webhook; o mesmo valor
+#                                                vai para WHATSAPP_GOWA_WEBHOOK_SECRET do Donkey)
+#   2. docker compose -f deploy/whatsapp-gowa.compose.yaml up -d
+#   3. crie um device e pareie o número (ou deixe o Donkey pedir o código):
+#        donkey ctl whatsapp pair <telefone>
+#        donkey ctl whatsapp status
+#   4. no Donkey (donkey.env / cofre):
+#        WHATSAPP_MODE=gowa
+#        WHATSAPP_GOWA_URL=http://127.0.0.1:3017
+#        WHATSAPP_GOWA_BASIC_AUTH=<o mesmo user:pass>
+#        WHATSAPP_GOWA_WEBHOOK_SECRET=<o mesmo segredo>
+#        WHATSAPP_GOWA_DEVICE_ID=<slot criado no GOWA>
+#
+# A porta é publicada SÓ no loopback (W4): o GOWA serve mídia sob /statics
+# sem autenticação e vê todas as mensagens — nunca publique em 0.0.0.0.
+services:
+  gowa:
+    # v9.10.0 fixada por digest (W3); atualizar = trocar o digest e regravar
+    # as fixtures de tests/fixtures/gowa/ (dev/gowa/extrair_fixtures.py).
+    image: ghcr.io/aldinokemal/go-whatsapp-web-multidevice@sha256:026f31c4d2e3fb448a7cc1abbb3319a7ddc25d51ed9136f2ea7ae0b03219a53c
+    restart: unless-stopped
+    environment:
+      APP_BASIC_AUTH: "${GOWA_BASIC_AUTH:?defina GOWA_BASIC_AUTH (user:pass)}"
+      APP_UI_AUTO_UPDATE: "false"
+      MCP_ENABLED: "false"
+      WHATSAPP_AUTO_REPLY: ""
+      WHATSAPP_AUTO_MARK_READ: "false"
+      WHATSAPP_AUTO_REJECT_CALL: "false"
+      WHATSAPP_AUTO_DOWNLOAD_MEDIA: "false"
+      WHATSAPP_WEBHOOK: "${DONKEY_WEBHOOK_URL:-http://host.docker.internal:8080/webhook/whatsapp}"
+      WHATSAPP_WEBHOOK_SECRET: "${WHATSAPP_WEBHOOK_SECRET:?defina WHATSAPP_WEBHOOK_SECRET}"
+      WHATSAPP_WEBHOOK_EVENTS: "message,device.logged_out,device.temporary_ban"
+    ports:
+      - "127.0.0.1:3017:3000"
+    volumes:
+      - gowa_data:/app/storages
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  gowa_data:

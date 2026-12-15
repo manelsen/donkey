@@ -347,6 +347,8 @@ proc parseBotSpecs*(doc: TomlValueRef): seq[BotSpec] =
       agent: entry.getOrDefault("agent").getStr().strip(),
       tokenEnv: entry.getOrDefault("token_env").getStr().strip(),
       phoneNumberId: entry.getOrDefault("phone_number_id").getStr().strip(),
+      mode: entry.getOrDefault("mode").getStr().strip(),
+      deviceId: entry.getOrDefault("device_id").getStr().strip(),
       appId: entry.getOrDefault("app_id").getStr().strip(),
       secretEnv: entry.getOrDefault("secret_env").getStr().strip(),
       certEnv: entry.getOrDefault("cert_env").getStr().strip())

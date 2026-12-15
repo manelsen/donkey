@@ -158,6 +158,11 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `DONKEY_PROACTIVE_COST_PER_1M_USD` | Estimated decider cost per 1M tokens in USD (default 2.0) |
 | `DONKEY_SESSION_RETENTION_DAYS` | Remove session transcripts in each paddock's `sessions/` older than this many days, checked hourly (the newest session of each person is never removed). Unset or `0` keeps everything; `ctl session prune` remains the manual path |
 | `TELEGRAM_BOT_TOKEN` | Telegram channel token |
+| `WHATSAPP_MODE` | `cloud` (default) or `gowa` for the default number (E30.1; see [WhatsApp via GOWA](../topics/channels.md#whatsapp-via-gowa)) |
+| `WHATSAPP_GOWA_URL` / `WHATSAPP_GOWA_DEVICE_ID` | GOWA endpoint and device slot for the default number |
+| `WHATSAPP_GOWA_BASIC_AUTH` / `WHATSAPP_GOWA_WEBHOOK_SECRET` | GOWA credentials — vault secrets, see [Secrets](../topics/secrets.md#whatsapp-via-gowa) |
+| `WHATSAPP_ALLOW_GROUPS` | `1` admits GOWA group messages to turns; off by default (W5) |
+| `DONKEY_OPERATOR_USER_ID` | User notified on another channel when the GOWA device falls (E31.3) |
 | `DISCORD_BOT_TOKEN` | Discord channel token |
 | `DONKEY_DISCORD_ALLOWED_CHANNELS` | Comma-separated Discord server or channel ids the bot serves (`*` = all). Other servers are ignored before any identity is created. DMs follow the DM policy. Empty serves every server |
 | `DONKEY_DISCORD_REQUIRE_MENTION` | `1`/`true`/`yes`/`on`: in a server, answer only messages that mention the bot or reply to it. DMs are unaffected. Off by default |

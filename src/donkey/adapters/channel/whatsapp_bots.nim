@@ -8,6 +8,7 @@
 ## outbound path asks. Media ids belong to the account, so any adapter
 ## downloads them.
 
+import std/strutils
 import ../../core/types
 import ../../domain/bots_pure
 import ./whatsapp
@@ -23,10 +24,24 @@ type
     affinity*: BotAffinity
 
 proc buildWhatsAppBots*(specs: openArray[BotSpec];
-                        primary: WhatsAppAdapter): (WhatsAppBots, seq[string]) =
+                        primary: WhatsAppAdapter;
+                        gowa = GowaConfig()): (WhatsAppBots, seq[string]) =
+  ## E30.1/W2: um bot `mode=gowa` é um adapter GOWA no seu slot, sem token
+  ## da Meta; os demais seguem Cloud com a conta do número padrão.
   var bots = WhatsAppBots()
   var problems: seq[string]
   for spec in botsOf(specs, ckWhatsApp):
+    if spec.mode.strip.toLowerAscii == "gowa":
+      if not gowa.settingsComplete:
+        problems.add "bot " & spec.name & ": WhatsApp GOWA settings incomplete " &
+                     "(WHATSAPP_GOWA_URL, WHATSAPP_GOWA_BASIC_AUTH, " &
+                     "WHATSAPP_GOWA_WEBHOOK_SECRET)"
+        continue
+      var adapter = newGowaWhatsAppAdapter(gowa.baseUrl, gowa.basicAuth,
+                                           spec.deviceId, "", gowa.allowGroups)
+      adapter.resolver = primary.resolver
+      bots.slots.add WhatsAppBotSlot(name: spec.name, adapter: adapter)
+      continue
     if primary.accessToken.len == 0 or primary.phoneNumberId.len == 0:
       problems.add "bot " & spec.name & ": WhatsApp bots use the account of " &
                    "WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID, which are not set"

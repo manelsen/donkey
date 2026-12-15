@@ -483,6 +483,84 @@ proc runTests*() =
       let cfg = WebhookConfig(whatsappVerifyToken: "wa-verify")
       check handleWebhookRequest(cfg, mkReq("POST", WhatsAppPath, "{}")).status == 403
 
+  suite "webhook receiver — WhatsApp GOWA (E30.2)":
+
+    proc gowaCfg(): WebhookConfig =
+      WebhookConfig(whatsappGowaWebhookSecret: "gowa-secret")
+
+    proc drainWa(wa: var WhatsAppAdapter) =
+      while wa.tryRecvEvent()[0]: discard
+      while wa.tryRecvDownEvent()[0]: discard
+
+    test "signed GOWA text dispatches as a WhatsApp event":
+      clearQueues()
+      var wa = newGowaWhatsAppAdapter("http://127.0.0.1:3000", "u:p", "slot-1",
+                                      HookTmp / "wa-gowa.tsv")
+      drainWa(wa)
+      let body = readFile("tests/fixtures/gowa/v9.10.0/message-text.json")
+      let sig = "sha256=" & hmacSha256Hex("gowa-secret", body)
+      let resp = handleWebhookRequest(gowaCfg(), mkReq("POST", WhatsAppPath, body,
+        headers = [("X-Hub-Signature-256", sig)]))
+      check resp.status == 200
+      let (hasEvent, event) = wa.tryRecvEvent()
+      check hasEvent
+      check event.waUserId == "628123456789"
+      check event.lid == "251556368777322"
+      check event.text == "Hello, how are you?"
+
+    test "unsigned or wrongly-signed GOWA POST is 401 with no details (W-I1)":
+      clearQueues()
+      var wa = newGowaWhatsAppAdapter("http://127.0.0.1:3000", "u:p", "slot-1",
+                                      HookTmp / "wa-gowa2.tsv")
+      drainWa(wa)
+      let body = readFile("tests/fixtures/gowa/v9.10.0/message-text.json")
+      let unsigned = handleWebhookRequest(gowaCfg(),
+        mkReq("POST", WhatsAppPath, body))
+      check unsigned.status == 401
+      check unsigned.body.strip.toLowerAscii notin ["hello, how are you?"]
+      let bad = handleWebhookRequest(gowaCfg(), mkReq("POST", WhatsAppPath, body,
+        headers = [("X-Hub-Signature-256", "sha256=deadbeef")]))
+      check bad.status == 401
+      check not wa.tryRecvEvent()[0]
+
+    test "a GOWA envelope without a configured secret goes nowhere":
+      clearQueues()
+      var wa = newGowaWhatsAppAdapter("http://127.0.0.1:3000", "u:p", "slot-1",
+                                      HookTmp / "wa-gowa3.tsv")
+      drainWa(wa)
+      let body = readFile("tests/fixtures/gowa/v9.10.0/message-text.json")
+      let sig = "sha256=" & hmacSha256Hex("anything", body)
+      let resp = handleWebhookRequest(WebhookConfig(),
+        mkReq("POST", WhatsAppPath, body, headers = [("X-Hub-Signature-256", sig)]))
+      check resp.status == 401
+      check not wa.tryRecvEvent()[0]
+
+    test "our own GOWA message never becomes an event (W-I5)":
+      clearQueues()
+      var wa = newGowaWhatsAppAdapter("http://127.0.0.1:3000", "u:p", "slot-1",
+                                      HookTmp / "wa-gowa4.tsv")
+      drainWa(wa)
+      let body = readFile("tests/fixtures/gowa/v9.10.0/message-from-me.json")
+      let sig = "sha256=" & hmacSha256Hex("gowa-secret", body)
+      let resp = handleWebhookRequest(gowaCfg(), mkReq("POST", WhatsAppPath, body,
+        headers = [("X-Hub-Signature-256", sig)]))
+      check resp.status == 200
+      check not wa.tryRecvEvent()[0]
+
+    test "a logged-out device event lands on the down queue":
+      clearQueues()
+      var wa = newGowaWhatsAppAdapter("http://127.0.0.1:3000", "u:p", "slot-1",
+                                      HookTmp / "wa-gowa5.tsv")
+      drainWa(wa)
+      let body = readFile("tests/fixtures/gowa/v9.10.0/device-logged-out.json")
+      let sig = "sha256=" & hmacSha256Hex("gowa-secret", body)
+      let resp = handleWebhookRequest(gowaCfg(), mkReq("POST", WhatsAppPath, body,
+        headers = [("X-Hub-Signature-256", sig)]))
+      check resp.status == 200
+      let (hasDown, down) = wa.tryRecvDownEvent()
+      check hasDown
+      check down.event == "device.logged_out"
+
   suite "webhook receiver — exposure guard":
 
     test "unknown path is not found":

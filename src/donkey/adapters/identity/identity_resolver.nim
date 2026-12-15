@@ -136,6 +136,23 @@ proc lookup*(r: IdentityResolver; kind: ChannelKind; rawId: string): Option[User
   else:
     none(UserId)
 
+proc learnMapping*(r: IdentityResolver; kind: ChannelKind; rawId: string;
+                     userId: UserId): bool =
+  ## W7 (E31.1): liga um rawId secundário (o LID que veio junto do telefone)
+  ## ao usuário já resolvido pelo principal, persistindo. Conflito com uma
+  ## identidade já gravada nunca é sobrescrito: devolve false.
+  let key = channelKey(kind, rawId)
+  if key notin r.store:
+    discard r.loadPersistedMappings()
+  if key in r.store:
+    return r.store[key] == userId
+  r.store[key] = userId
+  let us = $userId
+  if us notin r.reverseMap:
+    r.reverseMap[us] = @[]
+  r.reverseMap[us].add(key)
+  r.save().isOk
+
 proc reverseChannel*(r: IdentityResolver; userId: UserId; kind: ChannelKind): string =
   ## Reverse lookup: UserId + channel kind → raw channel user ID.
   ## Returns "" if not found.

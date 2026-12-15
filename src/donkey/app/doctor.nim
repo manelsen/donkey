@@ -18,6 +18,7 @@ import ../core/diagnostics
 import ../config/environment
 import ../config/types
 import ../domain/providers/descriptors
+import ../domain/channels/gowa_pure
 import ../domain/insights_pure
 import ./credential_runtime
 import ./turn_traces
@@ -83,6 +84,22 @@ proc checkApiKey*(env: Environment; name: string; envVar: string): DiagResult =
   ## Checks whether an API key environment variable is set.
   ##   ``checkApiKey(cfg.env, "OpenRouter", "OPENROUTER_API_KEY") |> markWarn``
   apiKeyResult(env.get(envVar), envVar) |>-> toDiagResult(name)
+
+proc checkGowaLoopback*(env: Environment): DiagResult =
+  ## E32.1/W4: com o modo GOWA ligado, o endpoint em http fora do loopback
+  ## exporia credenciais e mídia (o GOWA serve /statics sem autenticação).
+  const name = "WhatsApp GOWA"
+  let gowaOn = env.get("WHATSAPP_MODE").strip.toLowerAscii == "gowa"
+  if not gowaOn:
+    return DiagResult(name: name, status: dsOk,
+                      detail: "modo GOWA desligado (Cloud API)")
+  let url = env.get("WHATSAPP_GOWA_URL")
+  if gowaEndpointExposed(url):
+    return DiagResult(name: name, status: dsErr,
+      detail: "endpoint GOWA em http fora do loopback: " & url &
+              " — publique a porta só no loopback ou use https (W4)")
+  DiagResult(name: name, status: dsOk,
+             detail: "endpoint GOWA em " & (if url.len > 0: url else: "(sem URL)") & " (loopback/https)")
 
 proc checkPgvector*(env: Environment): DiagResult =
   ## Checks for Postgres + pgvector extension (optional in F1 mode).
@@ -246,6 +263,7 @@ proc runDoctorChecks*(process: ProcessRuntimePort; fs: FsRuntimePort;
   if cfg.sandboxMode == smOci:
     result.add checkContainerRuntime(process, cfg.sandboxRuntimeCmd)
   result.add checkPgvector(cfg.env)
+  result.add checkGowaLoopback(cfg.env)
   for (name, envVar) in AuxKeyChecks:
     result.add checkApiKey(cfg.env, name, envVar) |> markWarn
   ## One credential probe per primary env: opencode-go and zen share

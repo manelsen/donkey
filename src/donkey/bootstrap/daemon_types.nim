@@ -31,6 +31,7 @@ import donkey/app/tool_loop_runtime
 import donkey/core/outbound/outbound
 import donkey/domain/channels/line_policy
 import donkey/domain/message
+import donkey/domain/channels/gowa_pure
 import donkey/ports/memory
 import donkey/ports/provider
 import donkey/ports/runtime_state
@@ -109,6 +110,13 @@ type DaemonEnv* = object
   matrixWebhookToken*: string
   whatsappVerifyToken*: string
   whatsappAppSecret*: string
+  whatsappMode*:      WaMode  ## E30.1/W2: cloud (padrão) ou gowa, por número
+  gowaBaseUrl*:       string  ## WHATSAPP_GOWA_URL
+  gowaBasicAuth*:     string  ## WHATSAPP_GOWA_BASIC_AUTH
+  gowaWebhookSecret*: string  ## WHATSAPP_GOWA_WEBHOOK_SECRET
+  gowaDeviceId*:      string  ## WHATSAPP_GOWA_DEVICE_ID (slot do número padrão)
+  whatsappAllowGroups*: bool  ## WHATSAPP_ALLOW_GROUPS=1 (W5: desligado por padrão)
+  operatorUserId*:    string  ## DONKEY_OPERATOR_USER_ID: recebe o aviso de queda do GOWA (E31.3)
   wecomCallbackToken*: string
   wechatCallbackToken*: string
   retiredWebhookPorts*: seq[string]

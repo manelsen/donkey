@@ -33,6 +33,17 @@ proc runTests*() =
       check "phone_number_id" in problems[1]
       check "secret_env" in problems[2]
 
+    test "a WhatsApp gowa bot needs a device slot, not a Meta number":
+      let (bots, problems) = validateBots(@[
+        BotSpec(name: "gowa1", channel: "whatsapp", mode: "gowa", deviceId: "slot-1"),
+        BotSpec(name: "gowa2", channel: "whatsapp", mode: "gowa"),
+        BotSpec(name: "bad", channel: "whatsapp", mode: "telegram", phoneNumberId: "1")])
+      check bots.len == 1
+      check bots[0].name == "gowa1"
+      check problems.len == 2
+      check "device_id" in problems[0]
+      check "mode" in problems[1]
+
     test "a channel without multi-bot support is refused by name":
       let (bots, problems) = validateBots(@[BotSpec(name: "x", channel: "line", tokenEnv: "T")])
       check bots.len == 0

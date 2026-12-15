@@ -80,6 +80,7 @@ import donkey/core/pipeops
 import donkey/core/security/dm_policy
 import donkey/core/outbound/outbound
 import donkey/domain/message
+import donkey/domain/channels/gowa_pure
 import donkey/domain/providers/descriptors
 import donkey/domain/tools/browser_pure
 import donkey/ports/channel
@@ -513,6 +514,29 @@ proc loadDaemonEnv*(cfg: DonkeyConfig; log: Logger): DaemonEnv =
   # WhatsApp Cloud API
   result.whatsappAccessToken = cfg.env.get("WHATSAPP_ACCESS_TOKEN")
   result.whatsappPhoneNumberId = cfg.env.get("WHATSAPP_PHONE_NUMBER_ID")
+  ## E30.1/W2: modo por número. Inválido avisa e cai para a Cloud API.
+  let waMode = parseWhatsAppMode(cfg.env.get("WHATSAPP_MODE"))
+  if waMode.isErr:
+    log.warn(waMode.error & "; usando a Cloud API")
+    result.whatsappMode = wamCloud
+  else:
+    result.whatsappMode = waMode.get()
+  result.gowaBaseUrl = cfg.env.get("WHATSAPP_GOWA_URL")
+  result.gowaBasicAuth = cfg.env.get("WHATSAPP_GOWA_BASIC_AUTH")
+  result.gowaWebhookSecret = cfg.env.get("WHATSAPP_GOWA_WEBHOOK_SECRET")
+  result.gowaDeviceId = cfg.env.get("WHATSAPP_GOWA_DEVICE_ID")
+  result.whatsappAllowGroups =
+    cfg.env.get("WHATSAPP_ALLOW_GROUPS").strip.toLowerAscii in ["1", "true", "yes"]
+  result.operatorUserId = cfg.env.get("DONKEY_OPERATOR_USER_ID")
+  block:
+    var anyGowa = result.whatsappMode == wamGowa
+    for bot in cfg.bots:
+      if bot.kind == ckWhatsApp and bot.mode.strip.toLowerAscii == "gowa":
+        anyGowa = true
+    if anyGowa:
+      log.warn("WhatsApp via GOWA (não oficial): o número pode ser deslogado " &
+               "ou suspenso a qualquer momento, e o GOWA vê e guarda as " &
+               "mensagens e a mídia. Recomendado um número dedicado.")
 
   # HTTP webhook receiver (Slack / Feishu / DingTalk / Matrix / WhatsApp)
   let webhookPortStr = cfg.env.get("DONKEY_WEBHOOK_PORT")
@@ -589,6 +613,12 @@ proc loadDaemonEnv*(cfg: DonkeyConfig; log: Logger): DaemonEnv =
     cfg.env.get("MATRIX_ACCESS_TOKEN").len > 0
   result.qqOneBotSecret = cfg.env.get("QQ_ONEBOT_SECRET")
 
+proc daemonGowaConfig*(env: DaemonEnv): GowaConfig =
+  ## As settings GOWA do ambiente, no formato que adapter/bots consomem.
+  GowaConfig(baseUrl: env.gowaBaseUrl, basicAuth: env.gowaBasicAuth,
+             webhookSecret: env.gowaWebhookSecret, deviceId: env.gowaDeviceId,
+             allowGroups: env.whatsappAllowGroups)
+
 proc initDaemonAdapters*(cfg: DonkeyConfig; env: DaemonEnv): DaemonAdapters =
   result.tg = newTelegramAdapter(
     env.telegramToken, env.identityPath,
@@ -658,10 +688,20 @@ proc initDaemonAdapters*(cfg: DonkeyConfig; env: DaemonEnv): DaemonAdapters =
   result.cli = newCliAdapter()
 
   # WhatsApp (optional - only if credentials are set)
-  if env.whatsappAccessToken.len > 0 and env.whatsappPhoneNumberId.len > 0:
+  if env.whatsappMode == wamGowa:
+    let gcfg = daemonGowaConfig(env)
+    if gcfg.isComplete:
+      result.wa = newGowaWhatsAppAdapter(gcfg.baseUrl, gcfg.basicAuth,
+                                         gcfg.deviceId, env.identityPath,
+                                         env.whatsappAllowGroups)
+    else:
+      result.waBotProblems.add "WHATSAPP_MODE=gowa com GOWA incompleto " &
+        "(WHATSAPP_GOWA_URL/_BASIC_AUTH/_WEBHOOK_SECRET/_DEVICE_ID); WhatsApp desligado"
+  elif env.whatsappAccessToken.len > 0 and env.whatsappPhoneNumberId.len > 0:
     result.wa = newWhatsAppAdapter(env.whatsappAccessToken, env.whatsappPhoneNumberId,
                                    env.identityPath)
-  (result.waBots, result.waBotProblems) = buildWhatsAppBots(cfg.bots, result.wa)
+  (result.waBots, result.waBotProblems) = buildWhatsAppBots(cfg.bots, result.wa,
+                                                            daemonGowaConfig(env))
 
   # Signal (optional - requires a running signal-cli daemon socket)
   let signalAccount = cfg.env.get("SIGNAL_ACCOUNT").strip()

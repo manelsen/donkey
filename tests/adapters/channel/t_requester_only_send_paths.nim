@@ -13,6 +13,7 @@ import donkey/core/pipeops
 import donkey/core/outbound/outbound
 import donkey/core/security/dm_policy
 import donkey/domain/message
+import donkey/domain/media/inbound_pure
 import donkey/ports/provider
 import donkey/adapters/memory/md_file
 import donkey/adapters/channel/common_runtime
@@ -36,6 +37,10 @@ import donkey/core/commands/command_routing
 import donkey/app/command_dispatch
 import donkey/app/session_manager
 import donkey/infra/event_queue
+import donkey/infra/connection_state
+import donkey/domain/supervision_pure
+import donkey/config/types
+import donkey/ctl/whatsapp as ctlWa
 import donkey/domain/agent_message
 import donkey/core/types
 
@@ -45,6 +50,7 @@ type
   Recorded = object
     target: string  ## "METHOD /path?query"
     body:   string
+    headers: string
   ServerArgs = object
     fd: int
 
@@ -57,7 +63,9 @@ initLock(gLock)
 const CannedBody = """{"ok":true,"code":0,"errcode":0,"retcode":0,"status":"ok",
 "tenant_access_token":"t","expire":7200,"access_token":"t","expires_in":7200,
 "channel":{"id":"D1"},"id":"D1","messages":[{"id":"wamid.1"}],
-"result":{"message_id":1},"data":{"message_id":"om_1"}}"""
+"result":{"message_id":1},"data":{"message_id":"om_1"},
+"results":{"message_id":"wamid.1","media_type":"image","filename":"x.png","pair_code":"ABCD-1234","is_connected":true,"is_logged_in":true,
+"file_url":"/statics/media/x.png","file_size":3}}"""
 
 proc serve(args: ServerArgs) {.thread.} =
   let server = newSocket(SocketHandle(args.fd), AF_INET, SOCK_STREAM,
@@ -78,10 +86,12 @@ proc serve(args: ServerArgs) {.thread.} =
     try:
       let requestLine = client.recvLine(timeout = 5000)
       var contentLength = 0
+      var headers = ""
       while true:
         let line = client.recvLine(timeout = 5000)
         if line.len == 0 or line == "\r\n":
           break
+        headers.add line & "\n" 
         if line.toLowerAscii.startsWith("content-length:"):
           contentLength = parseInt(line.split(':', 1)[1].strip)
       var body = ""
@@ -92,7 +102,7 @@ proc serve(args: ServerArgs) {.thread.} =
       var status = "200 OK"
       {.cast(gcsafe).}:
         withLock gLock:
-          gRequests.add(Recorded(target: target, body: body))
+          gRequests.add(Recorded(target: target, body: body, headers: headers))
           for fragment in gFailPaths:
             if fragment in target:
               status = "500 Internal Server Error"
@@ -810,6 +820,193 @@ proc runTests*() =
       check seen[1].quotedText == "A senha é girassol42."
       check seen[2].quotedText == "a minha pergunta"
       check seen[0].quotedText == ""
+
+    test "WhatsApp GOWA: group dropped by default, admitted when allowed (W-I4)":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var seen: seq[InboundMessage]
+      let capture = proc(msg: InboundMessage) {.gcsafe.} =
+        {.cast(gcsafe).}: seen.add msg
+      let groupBody = readFile("tests/fixtures/gowa/v9.10.0/message-group.json")
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-group" / "ids.tsv")
+      discard whatsapp.pushGowaEvent(wa, parseJson(groupBody))
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("wag"),
+                          msgSeq, capture, logger)
+      check seen.len == 0
+      ## Ligado, o grupo entra pela política normal de grupo dos outros canais.
+      var wa2 = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                       Tmp / "wa-gowa-group2" / "ids.tsv",
+                                       allowGroups = true)
+      discard whatsapp.pushGowaEvent(wa2, parseJson(groupBody))
+      drainWhatsAppEvents(wa2, "628987654321@s.whatsapp.net", sm, env("wag2"),
+                          msgSeq, capture, logger)
+      check seen.len == 1
+
+    test "WhatsApp GOWA: the LID is learned next to the phone (W7)":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var seen: seq[InboundMessage]
+      let capture = proc(msg: InboundMessage) {.gcsafe.} =
+        {.cast(gcsafe).}: seen.add msg
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-lid" / "ids.tsv")
+      let body = readFile("tests/fixtures/gowa/v9.10.0/message-text.json")
+      discard whatsapp.pushGowaEvent(wa, parseJson(body))
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("walid"),
+                          msgSeq, capture, logger)
+      check seen.len == 1
+      let learned = wa.resolver.lookup(ckWhatsApp, "251556368777322@lid")
+      check learned.isSome
+      check learned.get() == seen[0].userId
+
+    test "WhatsApp GOWA: forwarded audio arrives flagged for the STT path":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var seen: seq[InboundMessage]
+      let capture = proc(msg: InboundMessage) {.gcsafe.} =
+        {.cast(gcsafe).}: seen.add msg
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-fwd" / "ids.tsv")
+      var payload = parseJson(readFile("tests/fixtures/gowa/v9.10.0/message-audio.json"))
+      payload["payload"]["forwarding_score"] = %2
+      discard whatsapp.pushGowaEvent(wa, payload)
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("wafwd"),
+                          msgSeq, capture, logger)
+      check seen.len == 1
+      check seen[0].isForwarded
+      check seen[0].mediaKind == imkAudio
+
+    test "WhatsApp GOWA: text goes to /send/message as a JID, with device auth":
+      reset()
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-send" / "ids.tsv")
+      let uid = wa.resolver.resolve(ckWhatsApp, "5511999990007")
+      check wa.send(OutboundMessage(userId: uid, channel: ckWhatsApp,
+                                    text: "oi pelo gowa", replyTo: "3EB0ORIG" )).isOk
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /send/message") and
+        "5511999990007@s.whatsapp.net" in r.body and
+        "oi pelo gowa" in r.body and "3EB0ORIG" in r.body)
+      check anyRequest(proc(r: Recorded): bool =
+        "x-device-id: slot-1" in r.headers.toLowerAscii and
+        "authorization: basic dtpw" in r.headers.toLowerAscii)
+
+    test "WhatsApp GOWA: long text splits and sendReturnId reads the id":
+      reset()
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-split" / "ids.tsv")
+      let uid = wa.resolver.resolve(ckWhatsApp, "5511999990008")
+      let long = "a".repeat(5000)
+      check wa.send(OutboundMessage(userId: uid, channel: ckWhatsApp,
+                                    text: long)).isOk
+      var sends = 0
+      for r in requests():
+        if r.target.startsWith("POST /send/message"): inc sends
+      check sends == 2
+      check wa.sendReturnId(OutboundMessage(userId: uid, channel: ckWhatsApp,
+                                            text: "curto")).get() == "wamid.1"
+
+    test "WhatsApp GOWA: paddock image and voice note upload as multipart":
+      reset()
+      let dir = Tmp / "wa-gowa-files"
+      createDir(dir)
+      writeFile(dir / "foto.png", "png-bytes")
+      writeFile(dir / "nota.ogg", "ogg-bytes")
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-files" / "ids.tsv")
+      let uid = wa.resolver.resolve(ckWhatsApp, "5511999990009")
+      check wa.send(OutboundMessage(userId: uid, channel: ckWhatsApp, text: "foto",
+                                    mediaUrl: "foto.png", mediaRoot: dir)).isOk
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /send/image") and "foto.png" in r.body and
+        "5511999990009@s.whatsapp.net" in r.body)
+      check wa.send(OutboundMessage(userId: uid, channel: ckWhatsApp, text: "",
+                                    mediaUrl: "nota.ogg", mediaRoot: dir)).isOk
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /send/audio") and "ptt" in r.body.toLowerAscii and
+        "nota.ogg" in r.body)
+
+    test "WhatsApp GOWA: ack reads via /message/{id}/read with the sender phone":
+      reset()
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-ack" / "ids.tsv")
+      wa.ackGowa("5511999990010", "3EB0ACKME")
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /message/3EB0ACKME/read") and
+        "5511999990010@s.whatsapp.net" in r.body)
+
+    test "WhatsApp GOWA: media downloads via the download endpoint, then the file":
+      reset()
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-dl" / "ids.tsv")
+      let got = wa.downloadFile("3EB0DL|5511999990011@s.whatsapp.net")
+      check got.isOk
+      check got.get().fileName == "x.png"
+      check got.get().data.len > 0
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("GET /message/3EB0DL/download") and
+        "phone=" in r.target and "5511999990011" in r.target)
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("GET /statics/media/x.png"))
+
+    test "WhatsApp: same phone on Cloud and GOWA is the same person (W-I3)":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var seen: seq[InboundMessage]
+      let capture = proc(msg: InboundMessage) {.gcsafe.} =
+        {.cast(gcsafe).}: seen.add msg
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-wi3" / "ids.tsv")
+      whatsapp.pushEvent(%* {"entry": [{"changes": [{"value": {
+        "metadata": {"phone_number_id": "628987654321@s.whatsapp.net"},
+        "messages": [{"from": "628123456789", "id": "wamid.cloud1",
+                      "type": "text", "text": {"body": "pela cloud"}}]}}]}]})
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("wawi3"), msgSeq, capture, logger)
+      check seen.len == 1
+      discard whatsapp.pushGowaEvent(wa, parseJson(
+        readFile("tests/fixtures/gowa/v9.10.0/message-text.json")))
+      drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("wawi3"), msgSeq, capture, logger)
+      check seen.len == 2
+      check seen[1].userId == seen[0].userId
+
+    test "WhatsApp GOWA: a down event marks the channel down and notifies (W-I2)":
+      reset()
+      var sm = openSessions()
+      var msgSeq = 0
+      var notified = ""
+      let notify = proc(detail, device: string) {.gcsafe.} =
+        {.cast(gcsafe).}: notified = detail & "|" & device
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-down" / "ids.tsv")
+      discard whatsapp.pushGowaEvent(wa, parseJson(
+        readFile("tests/fixtures/gowa/v9.10.0/device-logged-out.json")))
+      drainWhatsAppEvents(wa, "slot-1", sm, env("wadown"), msgSeq, noop, logger,
+                          downNotify = notify)
+      check supervisionOf(ckWhatsApp) == csDown
+      check "logged out" in notified
+
+    test "ctl whatsapp pair/status against the GOWA device endpoints":
+      reset()
+      let cfg = DonkeyConfig(env: environmentOf([
+        ("WHATSAPP_GOWA_URL", base()), ("WHATSAPP_GOWA_BASIC_AUTH", "u:p"),
+        ("WHATSAPP_GOWA_WEBHOOK_SECRET", "s3"),
+        ("WHATSAPP_GOWA_DEVICE_ID", "slot-1")]))
+      let paired = ctlWa.ctlWhatsappPair(cfg, "+55 11 99999-0011")
+      check paired.isOk
+      check "ABCD-1234" in paired.get()
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("POST /devices/slot-1/login/code") and
+        "5511999990011" in r.target)
+      let status = ctlWa.ctlWhatsappStatus(cfg)
+      check status.isOk
+      check "connected" in status.get().toLowerAscii
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("GET /devices/slot-1/status"))
 
     test "WhatsApp: another number of the account is served by its bot, tagged with it":
       ## E3.5: the number an event was sent to picks the bot; a number this

@@ -718,6 +718,64 @@ agent     = "suporte"      # {home}/agents/suporte.toml
 
 ---
 
+## WhatsApp via GOWA
+
+The WhatsApp channel has **two modes per number** (W1/W2): the official
+Meta Cloud API (default) and the **GOWA** bridge
+(`go-whatsapp-web-multidevice`, MIT, over whatsmeow) running in its own
+container. The mode is chosen per number: `WHATSAPP_MODE=gowa` for the
+default number, or `mode = "gowa"` (plus `device_id = "<slot>"`) on a
+`[[bots]]` entry. Identity is the same either way: the person is their
+phone number, so switching modes keeps the same user, memory and sessions.
+
+**It is not official.** The GOWA connects as a linked device on a regular
+number. WhatsApp can log the number out or temporarily ban it at any
+moment, and the GOWA sees and stores every message and media file. Use a
+dedicated number, keep the GOWA port on loopback only (the example
+compose in `deploy/whatsapp-gowa.compose.yaml` pins the image by digest
+and publishes `127.0.0.1:3017:3000`), and expect the bridge to need a
+manual update when WhatsApp changes its protocol.
+
+Configuration (Donkey side):
+
+| Variable | Meaning |
+|---|---|
+| `WHATSAPP_MODE` | `cloud` (default) or `gowa` for the default number |
+| `WHATSAPP_GOWA_URL` | GOWA endpoint (loopback in the example) |
+| `WHATSAPP_GOWA_BASIC_AUTH` | `user:password` for the GOWA API |
+| `WHATSAPP_GOWA_WEBHOOK_SECRET` | HMAC secret of the GOWA webhook (same value as the container's `WHATSAPP_WEBHOOK_SECRET`) |
+| `WHATSAPP_GOWA_DEVICE_ID` | Device slot in the GOWA (the `X-Device-Id` of sends) |
+| `WHATSAPP_ALLOW_GROUPS` | `1` lets group messages reach a turn; **off by default** — group traffic is dropped unread (with a metric) |
+| `DONKEY_OPERATOR_USER_ID` | User notified (Telegram → Discord → Signal, first configured) when the GOWA device falls; unset = log + status only |
+
+Pairing and status, from the operator terminal:
+
+```bash
+donkey ctl whatsapp pair <telefone>   # fresh pairing code for the slot
+ donkey ctl whatsapp status            # connected / logged in?
+```
+
+Notes:
+
+- **Groups are off by default** (W5). With the policy on, group messages
+  follow the same group policy as the other channels.
+- **Voice notes** sent by the person arrive as audio and are transcribed
+  like other channels; the Donkey's own voice replies go out as native
+  voice notes (`ptt`). Forwarded messages are flagged as forwarded.
+- **LID senders**: when WhatsApp hides the phone number, the sender
+  arrives by LID. When phone and LID arrive together the pair is learned
+  and stored; a LID-only sender is a new person until the phone shows up
+  in the same conversation.
+- **When the number falls** (`device.logged_out` / `device.temporary_ban`),
+  the channel is marked `down` in the status, the log says why, and the
+  operator user (above) gets a message on another channel — with a fresh
+  pairing code on logout. It never warns through the WhatsApp that fell.
+- Media received is downloaded through the GOWA's own download endpoint
+  (25 MB channel cap), so the Donkey fetches bytes from the loopback
+  bridge, never from WhatsApp's media CDN directly.
+
+---
+
 ## CLI
 
 The CLI is not part of the outbound capability matrix. It is an operational

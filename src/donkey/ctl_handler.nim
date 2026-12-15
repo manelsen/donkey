@@ -53,7 +53,8 @@ import ctl/sessions
 import ctl/skills
 import ctl/providers
 import ctl/schedule
-export user, pairing, approval, secrets, sessions, skills, providers, schedule
+import ctl/whatsapp
+export user, pairing, approval, secrets, sessions, skills, providers, schedule, whatsapp
 
 # ── ctl user commands ──────────────────────────────────────────────────────────
 
@@ -378,6 +379,18 @@ proc dispatchCtl*(cfg: DonkeyConfig;
   if args[1] == "user" and args.len >= 4 and args[2] == "allow":
     let res = ctlUserRevoke(memory, args[3], false)
     if res.isErr: echo res.error; return 1
+    return 0
+
+  # ── whatsapp (E31.2, modo GOWA) ──
+  if args[1] == "whatsapp" and args.len >= 4 and args[2] == "pair":
+    let r = ctlWhatsappPair(cfg, args[3])
+    if r.isErr: echo r.error; return 1
+    echo r.get()
+    return 0
+  if args[1] == "whatsapp" and args.len >= 3 and args[2] == "status":
+    let r = ctlWhatsappStatus(cfg)
+    if r.isErr: echo r.error; return 1
+    echo r.get()
     return 0
 
   # ── editors (E10.2) ──

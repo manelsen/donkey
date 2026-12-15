@@ -22,6 +22,18 @@ let noEnv = Environment()
 
 
 proc runTests*() =
+  suite "doctor — WhatsApp GOWA (E32.1/W4)":
+
+    test "http off-loopback GOWA endpoint is an error; loopback is ok":
+      let exposed = checkGowaLoopback(environmentOf([
+        ("WHATSAPP_MODE", "gowa"), ("WHATSAPP_GOWA_URL", "http://192.168.1.50:3000")]))
+      check exposed.status == dsErr
+      let loopback = checkGowaLoopback(environmentOf([
+        ("WHATSAPP_MODE", "gowa"), ("WHATSAPP_GOWA_URL", "http://127.0.0.1:3000")]))
+      check loopback.status == dsOk
+      let unconfigured = checkGowaLoopback(environmentOf([]))
+      check unconfigured.status == dsOk
+
   suite "doctor — checkApiKey":
 
     test "returns dsErr when env var is not set":
