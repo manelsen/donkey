@@ -811,12 +811,11 @@ proc executeCodeNativeTool(tc: ToolCallRequest;
                                            ctx.channel, ctx.log, ctx.dispatch)
   if bridge != nil:
     bridge.stopped = true
-    ## O script pode ter escrito a última requisição ao sair: drena o que a
-    ## varredura em curso não pegou antes de limpar e resumir.
-    var spins = 0
-    while bridge.polling and spins < 200:
+    ## O script pode ter escrito a última requisição ao sair: espera a
+    ## varredura em curso terminar (sem teto: um despacho lento não pode
+    ## sumir do resumo/limpeza) e drena o que ela não pegou antes de limpar.
+    while bridge.polling:
       await sleepAsync(chronos.milliseconds(25))
-      inc spins
     discard await bridge.ptcPollOnce(ctx.fs, rpcDir)
     cleanupPtcWorkspace(ctx.fs, rpcDir)
   if executed.isErr:

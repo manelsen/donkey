@@ -117,5 +117,29 @@ print(tools.read_file(path='nota.txt'))
       discard waitFor poll.withTimeout(milliseconds(3000))
       check calls[] == 1
 
+    test "stopping the poll loop waits for an in-flight dispatch":
+      let ws = freshWs("drain")
+      let fs = newFsAdapter()
+      let calls = new int
+      let slow: PtcDispatchFn = proc(req: PtcRequest): Future[PtcResponse] {.async.} =
+        await sleepAsync(milliseconds(250))
+        {.cast(gcsafe).}:
+          inc calls[]
+        return PtcResponse(id: req.id, ok: true, result: "lento")
+      let bridge = newPtcBridge("tok", @["web_search"], slow)
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      writeReq(ws, "r1", "tok", "web_search", "{}")
+      let poll = ptcPollLoop(bridge, fs, ws / ".ptc")
+      var spins = 0
+      while not bridge.polling and spins < 200:
+        waitFor sleepAsync(milliseconds(10))
+        inc spins
+      check bridge.polling
+      bridge.stopped = true
+      discard waitFor poll.withTimeout(milliseconds(3000))
+      check calls[] == 1
+      check readResp(ws, "r1").ok
+      check readResp(ws, "r1").result == "lento"
+
 when isMainModule:
   runTests()
