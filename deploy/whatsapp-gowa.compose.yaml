@@ -5,7 +5,7 @@
 # qualquer momento. Use um número dedicado.
 #
 # Como usar:
-#   1. copinhe os segredos: defina no ambiente do shell (ou no .env do compose)
+#   1. defina os segredos: defina no ambiente do shell (ou no .env do compose)
 #        GOWA_BASIC_AUTH      user:pass          (basic auth da API do GOWA)
 #        WHATSAPP_WEBHOOK_SECRET=<segredo>      (HMAC do webhook; o mesmo valor
 #                                                vai para WHATSAPP_GOWA_WEBHOOK_SECRET do Donkey)
