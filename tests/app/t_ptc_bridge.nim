@@ -181,5 +181,28 @@ print(tools.state['total'])
       check fileExists(ws / ".ptc-state" / "state.json")
       check not dirExists(ws / ".ptc")
 
+    test "the stub recreates a missing .ptc-state dir on save":
+      if findExe("python3").len == 0:
+        echo "skip: python3 indisponível"
+        return
+      let ws = freshWs("state-missing")
+      let fs = newFsAdapter()
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      removeDir(ws / ".ptc-state")
+      writeFile(ws / "s.py", """
+import sys
+sys.path.insert(0, '.ptc')
+from donkey_tools import tools
+tools.state['total'] = 7
+print('ok')
+""")
+      let child = startProcess("/bin/sh", args = @["-c",
+        "python3 s.py > out.txt 2>&1"], workingDir = ws, options = {poUsePath})
+      let code = child.waitForExit(15000)
+      child.close()
+      check code == 0
+      check readFile(ws / "out.txt").strip() == "ok"
+      check fileExists(ws / ".ptc-state" / "state.json")
+
 when isMainModule:
   runTests()
