@@ -6,7 +6,7 @@
 ## files. Transport is files because the OCI sandbox has no network and
 ## the workspace mount is the one surface OCI and Wasm share (P1).
 
-import std/[json]
+import std/[json, strutils]
 import ../../core/pipeops
 import ../builtin_tools
 import ../more_tools
@@ -73,12 +73,17 @@ proc parsePtcRequest*(body: string): Result[PtcRequest, string] =
     return err("requisição ptc ilegível: " & e.msg)
   if node.kind != JObject:
     return err("requisição ptc ilegível: não é um objeto")
-  let req = PtcRequest(id: node{"id"}.getStr(""),
-                       token: node{"token"}.getStr(""),
-                       tool: node{"tool"}.getStr(""),
-                       args: (if node{"args"} == nil: %*{} else: node{"args"}))
+  let req = try:
+    PtcRequest(id: node{"id"}.getStr(""),
+               token: node{"token"}.getStr(""),
+               tool: node{"tool"}.getStr(""),
+               args: (if node{"args"} == nil: %*{} else: node{"args"}))
+  except CatchableError as e:
+    return err("requisição ptc inválida: " & e.msg)
   if req.id.len == 0 or req.tool.len == 0:
     return err("requisição ptc incompleta: faltou id ou tool")
+  if not req.id.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '-', '_'}):
+    return err("requisição ptc inválida: id com caracteres de caminho")
   if req.args.kind != JObject:
     return err("requisição ptc inválida: args precisa ser um objeto")
   ok(req)
@@ -92,10 +97,15 @@ proc parsePtcResponse*(body: string): Result[PtcResponse, string] =
     parseJson(body)
   except CatchableError as e:
     return err("resposta ptc ilegível: " & e.msg)
-  ok(PtcResponse(id: node{"id"}.getStr(""),
-                 ok: node{"ok"}.getBool(false),
-                 result: node{"result"}.getStr(""),
-                 error: node{"error"}.getStr("")))
+  if node.kind != JObject:
+    return err("resposta ptc ilegível: não é um objeto")
+  try:
+    ok(PtcResponse(id: node{"id"}.getStr(""),
+                   ok: node{"ok"}.getBool(false),
+                   result: node{"result"}.getStr(""),
+                   error: node{"error"}.getStr("")))
+  except CatchableError as e:
+    err("resposta ptc inválida: " & e.msg)
 
 func ptcErrorSummary*(calls: seq[PtcCallLog]): string =
   ## O resumo que o resultado do execute_code carrega: um script que ignora
@@ -155,8 +165,12 @@ def call_tool(name, **kwargs):
     deadline = time.time() + float(os.environ.get("DONKEY_PTC_TIMEOUT_S", "900"))
     while time.time() < deadline:
         if os.path.exists(resp_path):
-            with open(resp_path) as fh:
-                resp = json.load(fh)
+            try:
+                with open(resp_path) as fh:
+                    resp = json.load(fh)
+            except (OSError, ValueError):
+                time.sleep(0.05)
+                continue
             if resp.get("ok"):
                 return resp.get("result", "")
             raise ToolError(resp.get("error", "erro da ferramenta"))
@@ -176,7 +190,9 @@ tools = _Tools()
 
 func ptcStubPreamble*(script: string): string =
   ## O preâmbulo que o daemon cola antes do script do modelo quando
-  ## `with_tools` está ligado: `tools` vira o objeto de chamadas.
+  ## `with_tools` está ligado: `tools` vira o objeto de chamadas. O daemon
+  ## grava `PtcPythonStub` em `.ptc/donkey_tools.py` antes de rodar
+  ## (preparePtcWorkspace); sem esse arquivo o import falha nomeado.
   "import sys\n" &
     "sys.path.insert(0, '.ptc')\n" &
     "from donkey_tools import tools, call_tool, ToolError\n" & script

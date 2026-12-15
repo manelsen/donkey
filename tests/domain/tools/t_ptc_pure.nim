@@ -38,6 +38,8 @@ proc runTests*() =
       check req.get().tool == "web_search"
       check req.get().args{"query"}.getStr() == "oi"
       check parsePtcRequest("não é json").isErr
+      check parsePtcRequest("""{"id":123,"tool":"web_search"}""").isErr
+      check parsePtcRequest("""{"id":"../fora","tool":"web_search"}""").isErr
       check parsePtcRequest("""{"id":"r1"}""").isErr
 
     test "response round-trips ok/result and error shapes":
@@ -49,6 +51,8 @@ proc runTests*() =
         id: "r2", ok: false, error: "falhou")))
       check bad.isOk
       check not bad.get().ok and bad.get().error == "falhou"
+      check parsePtcResponse("[]").isErr
+      check parsePtcResponse("""{"id":7,"ok":"sim"}""").isErr
 
   suite "ptc run summary (E37.1)":
     test "no errors, no summary; errors are named, capped at five":
