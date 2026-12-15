@@ -61,7 +61,7 @@ mensagem acima.
   WebSocket (Discord, Slack Socket Mode, QQ oficial, Mattermost), IRC e
   IMAP/SMTP do canal de e-mail resolvem dentro do `connect` do stdlib, uma
   vez por conexão, sem esta conferência. Estão inventariadas em
-  `docs/relatorios/PRD-rede-base.md`.
+  the git history (baseline report removed with the old PRDs).
 - **Processos filhos**: MCP stdio e skills Deno resolvem fora do daemon
   (o Deno sob suas flags `--allow-*`); Signal/SimpleX são locais (unix
   socket/loopback).

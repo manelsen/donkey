@@ -330,7 +330,7 @@ The deployment checklist is [`docs/hardening.md`](docs/hardening.md).
 | Keep secrets | [`docs/topics/secrets.md`](docs/topics/secrets.md) |
 | Run and compare the tests | [`docs/testing.md`](docs/testing.md) |
 | Harden a deployment | [`docs/hardening.md`](docs/hardening.md) |
-| See what comes next | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
+| See what comes next | [`ROADMAP.md`](ROADMAP.md) |
 
 ---
 

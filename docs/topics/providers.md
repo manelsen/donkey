@@ -129,11 +129,12 @@ errors do not rotate: they are not the key's fault.
 The plural env alone also marks the provider as available, so a pool does not
 need a duplicate single key.
 
-> **OAuth is not implemented.** It is a long-term TODO, deferred by the
-> maintainer on 18/11/2026 (the providers PRD, §6.1; in git history since `tasks/` was removed). Every provider in the
-> descriptor table is `atApiKey` or `atNone` (local endpoint); there is no
-> device-code flow, token store, refresh path or OAuth adapter in the codebase.
-> Do not plan around one being available.
+> **OAuth is not implemented and is decided against.** Deferred by the
+> maintainer on 18/11/2026 and recorded as “decided not to do” in
+> [`ROADMAP.md`](../../ROADMAP.md) (history in git since `tasks/` was removed).
+> Every provider in the descriptor table is `atApiKey` or `atNone` (local
+> endpoint); there is no device-code flow, token store, refresh path or OAuth
+> adapter in the codebase. Do not plan around one being available.
 >
 > The PRD records Nous Portal device-code as the only provider in the surveyed
 > upstream (`nous`, Hermes) with `auth_type="oauth_device_code"`. The flow shape
