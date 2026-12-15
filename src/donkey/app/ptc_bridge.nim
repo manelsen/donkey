@@ -30,6 +30,7 @@ type
     newHistory*:  Option[ConversationHistory] ## último newHistory dos despachos
     dispatch*:    PtcDispatchFn
     stopped*:     bool
+    polling*:     bool  ## uma varredura por vez (o drain final espera ela)
 
 proc newPtcBridge*(token: string; allowed: seq[string];
                    dispatch: PtcDispatchFn;
@@ -73,16 +74,30 @@ proc handlePtcRequest*(b: PtcBridge; req: PtcRequest): Future[PtcResponse] {.asy
       error: "limite de " & $b.maxCalls & " chamadas de ferramenta atingido")
   of ptcAllow:
     inc b.callsUsed
-    let resp = await b.dispatch(req)
+    var resp: PtcResponse
+    try:
+      resp = await b.dispatch(req)
+    except CatchableError as e:
+      resp = PtcResponse(id: req.id, ok: false,
+                         error: "erro interno da ponte: " & e.msg)
     b.log.add PtcCallLog(tool: req.tool,
                          error: (if resp.ok: "" else: resp.error))
     return PtcResponse(id: req.id, ok: resp.ok, result: resp.result,
                        error: resp.error)
 
+proc validPtcFileId*(id: string): bool =
+  ## O id vira nome de arquivo dos dois lados: só caracteres de nome seguro.
+  id.len > 0 and id.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '-', '_'})
+
 proc ptcPollOnce*(b: PtcBridge; fs: FsRuntimePort;
                   rpcDir: string): Future[int] {.async.} =
   ## Uma varredura: cada requisição nova é despachada uma vez, a resposta é
-  ## escrita atomicamente e a requisição sai da fila. Devolve quantas foram.
+  ## escrita atomicamente e a requisição sai da fila. Duas varreduras nunca
+  ## se sobrepõem (o drain final do dono espera a que está em curso).
+  if b.polling:
+    return 0
+  b.polling = true
+  defer: b.polling = false
   let entries = fs.listDir(rpcDir / "requests")
   if entries.isErr:
     return 0
@@ -92,22 +107,24 @@ proc ptcPollOnce*(b: PtcBridge; fs: FsRuntimePort;
       paths.add entry.path
   paths.sort()
   for path in paths:
+    let fileId = path.extractFilename()[0 ..< path.extractFilename().len - 5]
+    if not validPtcFileId(fileId):
+      discard fs.remove(path, false)
+      continue
     let body = fs.readFile(path)
     if body.isErr:
       continue
-    let fileId = path.extractFilename().strip(chars = {'.'}).split('.')[0]
     let req = parsePtcRequest(body.get())
     let resp = if req.isErr:
       PtcResponse(id: fileId, ok: false, error: req.error)
     else:
       await b.handlePtcRequest(req.get())
-    let respId = if resp.id.len > 0: resp.id else: fileId
-    let finalPath = rpcDir / "responses" / respId & ".json"
+    let finalPath = rpcDir / "responses" / fileId & ".json"
     let tmpPath = finalPath & ".tmp"
-    if fs.writeFile(tmpPath, encodePtcResponse(resp)).isOk:
-      discard fs.move(tmpPath, finalPath)
-    discard fs.remove(path, false)
-    inc result
+    if fs.writeFile(tmpPath, encodePtcResponse(resp)).isOk and
+       fs.move(tmpPath, finalPath).isOk:
+      discard fs.remove(path, false)
+      inc result
 
 proc ptcPollLoop*(b: PtcBridge; fs: FsRuntimePort; rpcDir: string) {.async.} =
   ## Sonda o diretório até `stopped` — o dono liga antes do sandbox e para

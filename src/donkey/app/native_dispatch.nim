@@ -798,6 +798,8 @@ proc executeCodeNativeTool(tc: ToolCallRequest;
       if done.checkpointNow:
         bridge.checkpointNow = true
       if done.newHistory.isSome:
+        ## Cada newHistory é o histórico completo reescrito (rewind): o
+        ## último vence por construção, os anteriores são prefixos dele.
         bridge.newHistory = done.newHistory
       let failed = done.resultKind == trkOperationalError
       PtcResponse(id: request.id, ok: not failed,
@@ -809,6 +811,13 @@ proc executeCodeNativeTool(tc: ToolCallRequest;
                                            ctx.channel, ctx.log, ctx.dispatch)
   if bridge != nil:
     bridge.stopped = true
+    ## O script pode ter escrito a última requisição ao sair: drena o que a
+    ## varredura em curso não pegou antes de limpar e resumir.
+    var spins = 0
+    while bridge.polling and spins < 200:
+      await sleepAsync(chronos.milliseconds(25))
+      inc spins
+    discard await bridge.ptcPollOnce(ctx.fs, rpcDir)
     cleanupPtcWorkspace(ctx.fs, rpcDir)
   if executed.isErr:
     return handledError(executed.error)
