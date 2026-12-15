@@ -262,6 +262,7 @@ g3	tests/domain/t_reminder.nim
 g3	tests/domain/t_subagent_pure.nim
 g3	tests/domain/tools/t_browser_pure.nim
 g3	tests/domain/tools/t_ptc_pure.nim
+g3	tests/app/t_ptc_bridge.nim
 g3	tests/domain/tools/t_code_pure.nim
 g3	tests/domain/tools/t_path_guard.nim
 g3	tests/embedding/t_openrouter_embed.nim

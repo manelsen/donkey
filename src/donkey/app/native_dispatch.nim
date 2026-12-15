@@ -21,6 +21,8 @@ import ../domain/builtin_tools
 import ../domain/memory/provenance_pure
 import ../domain/memory/session_search_pure
 import ../domain/memory/ingest_pure
+import ../domain/tools/ptc_pure
+import ./ptc_bridge
 import ../domain/subagent_pure
 import ../domain/reminder
 import ../ports/http as httpPort
@@ -745,27 +747,89 @@ proc executeStructuredNativeTool(tc: ToolCallRequest;
   else:
     return NativeToolResult(handled: false)
 
+proc executeNativeTool*(tc:      ToolCallRequest;
+                        ctx:     NativeCtx;
+                        state:   SessionState;
+                        history: ConversationHistory;
+                       ): Future[NativeToolResult] {.async.}
+  ## Forward: a consulted agent's tools run through it, and it dispatches the
+  ## agent tools.
+
 proc executeCodeNativeTool(tc: ToolCallRequest;
                            ctx: NativeCtx;
                            state: SessionState;
                            history: ConversationHistory;
                            j: JsonNode;
                           ): Future[NativeToolResult] {.async.} =
-  discard state
-  discard history
   if tc.name != ExecuteCodeToolName:
     return NativeToolResult(handled: false)
   let cfg = codeConfigFromEnv(ctx.env, ctx.sandboxMode,
                               ctx.sandboxRuntimeCmd).valueOr:
     return handledError(error)
-  let req = parseCodeRequest(j, ctx.paddockDir, cfg.maxSourceBytes,
+  var req = parseCodeRequest(j, ctx.paddockDir, cfg.maxSourceBytes,
                              cfg.timeoutSec, ctx.fs).valueOr:
     return handledError(error)
+  ## E38.2/P4: com with_tools, o script chama ferramentas de dentro via a
+  ## ponte por arquivos (P1) — despachadas pelo executeNativeTool deste
+  ## turno, com os mesmos portões das chamadas diretas (P2/PTC-I1).
+  var bridge: PtcBridge = nil
+  var rpcDir = ""
+  if j{"with_tools"}.getBool(false):
+    if req.language != clPython:
+      return handledError("execute_code com with_tools exige language=python na fase 1 (E38)")
+    let token = randomPtcToken()
+    if token.len == 0:
+      return handledError("execute_code: sem entropia para o token da ponte ptc")
+    rpcDir = preparePtcWorkspace(ctx.fs, ctx.paddockDir, token).valueOr:
+      return handledError("execute_code: ponte ptc indisponível: " & error)
+    let allowed = ptcAllowedTools(ctx.tools.mapIt(it.name),
+                                  ctx.restrictTools, ctx.allowedTools)
+    bridge = newPtcBridge(token, allowed, nil)
+    bridge.dispatch = proc(request: PtcRequest): Future[PtcResponse] {.async.} =
+      let done = await executeNativeTool(
+        ToolCallRequest(id: request.id, name: request.tool,
+                        inputJson: $request.args),
+        ctx, state, history)
+      if not done.handled:
+        return PtcResponse(id: request.id, ok: false,
+          error: "ferramenta indisponível nesta sessão: " & request.tool)
+      if done.outbound.isSome and not ctx.outbox.isNil:
+        await ctx.outbox.put(done.outbound.get())
+      if done.checkpointNow:
+        bridge.checkpointNow = true
+      if done.newHistory.isSome:
+        ## Cada newHistory é o histórico completo reescrito (rewind): o
+        ## último vence por construção, os anteriores são prefixos dele.
+        bridge.newHistory = done.newHistory
+      let failed = done.resultKind == trkOperationalError
+      PtcResponse(id: request.id, ok: not failed,
+                  result: (if failed: "" else: done.text),
+                  error: (if failed: done.text else: ""))
+    req.code = ptcStubPreamble(req.code)
+    asyncSpawn ptcPollLoop(bridge, ctx.fs, rpcDir)
   let executed = await runCodeRequestAsync(req, cfg, ctx.paddockDir, ctx.uid,
                                            ctx.channel, ctx.log, ctx.dispatch)
+  if bridge != nil:
+    bridge.stopped = true
+    ## O script pode ter escrito a última requisição ao sair: espera a
+    ## varredura em curso terminar (sem teto: um despacho lento não pode
+    ## sumir do resumo/limpeza) e drena o que ela não pegou antes de limpar.
+    while bridge.polling:
+      await sleepAsync(chronos.milliseconds(25))
+    discard await bridge.ptcPollOnce(ctx.fs, rpcDir)
+    cleanupPtcWorkspace(ctx.fs, rpcDir)
   if executed.isErr:
     return handledError(executed.error)
-  handledText(executed.get().text)
+  var result = handledText(executed.get().text)
+  if bridge != nil:
+    let summary = bridge.ptcSummary()
+    if summary.len > 0:
+      result.text &= "\n" & summary
+    if bridge.checkpointNow:
+      result.checkpointNow = true
+    if bridge.newHistory.isSome:
+      result.newHistory = bridge.newHistory
+  result
 
 proc executeUtilityNativeTool(tc: ToolCallRequest;
                               ctx: NativeCtx;
@@ -1073,14 +1137,6 @@ func consultedAgentCtx*(ctx: NativeCtx; agentName: string): NativeCtx =
   result.restrictTools = true
   result.allowedTools = @ConsultedAgentToolNames
   result.subagentId = "@" & agentName
-
-proc executeNativeTool*(tc:      ToolCallRequest;
-                        ctx:     NativeCtx;
-                        state:   SessionState;
-                        history: ConversationHistory;
-                       ): Future[NativeToolResult] {.async.}
-  ## Forward: a consulted agent's tools run through it, and it dispatches the
-  ## agent tools.
 
 proc consultTools(ctx: NativeCtx; state: SessionState; history: ConversationHistory;
                   agentName: string): ConsultTools =
