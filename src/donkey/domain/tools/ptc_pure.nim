@@ -126,6 +126,7 @@ func ptcErrorSummary*(calls: seq[PtcCallLog]): string =
 const PtcPythonStub* = """# donkey_tools — stub gerado pelo Donkey para execute_code com ferramentas (E38).
 # Transporte por arquivos (P1): requisição em .ptc/requests/<id>.json, resposta
 # em .ptc/responses/<id>.json. Só stdlib. O token vive em .ptc/token (0600).
+import atexit
 import json
 import os
 import time
@@ -134,6 +135,42 @@ import uuid
 
 class ToolError(Exception):
     pass
+
+
+def _state_path():
+    env = os.environ.get("DONKEY_PTC_STATE")
+    if env:
+        return env
+    return os.path.join(os.getcwd(), ".ptc-state", "state.json")
+
+
+def _load_state():
+    try:
+        with open(_state_path()) as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+state = _load_state()
+
+
+def _save_state():
+    try:
+        payload = json.dumps(state)
+        if len(payload) > 1000000:
+            return
+        os.makedirs(os.path.dirname(_state_path()), exist_ok=True)
+        tmp = _state_path() + ".tmp"
+        with open(tmp, "w") as fh:
+            fh.write(payload)
+        os.replace(tmp, _state_path())
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+atexit.register(_save_state)
 
 
 def _ptc_dir():
@@ -172,6 +209,7 @@ def call_tool(name, **kwargs):
                 time.sleep(0.05)
                 continue
             if resp.get("ok"):
+                _save_state()
                 return resp.get("result", "")
             raise ToolError(resp.get("error", "erro da ferramenta"))
         time.sleep(0.05)
@@ -179,6 +217,10 @@ def call_tool(name, **kwargs):
 
 
 class _Tools:
+    @property
+    def state(self):
+        return state
+
     def __getattr__(self, name):
         def _call(**kwargs):
             return call_tool(name, **kwargs)

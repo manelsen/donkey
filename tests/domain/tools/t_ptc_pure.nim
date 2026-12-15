@@ -75,6 +75,9 @@ proc runTests*() =
       check "responses" in PtcPythonStub
       check "token" in PtcPythonStub
       check "class ToolError" in PtcPythonStub or "ToolError" in PtcPythonStub
+      check ".ptc-state" in PtcPythonStub
+      check "_save_state" in PtcPythonStub
+      check "atexit" in PtcPythonStub
       check ptcStubPreamble("print(tools.read_file(path='x'))").startsWith("import sys")
 
 when isMainModule:
