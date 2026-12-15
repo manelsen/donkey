@@ -463,7 +463,10 @@ proc handleWhatsAppPost(cfg: WebhookConfig; req: WebhookRequest): WebhookRespons
   let peeked = parsePayload(req.body)
   if peeked.isOk:
     let ev = peeked.get().getOrDefault("event").getStr("")
-    if ev.len > 0 and (ev.startsWith("message") or ev.startsWith("device.")):
+    ## Marcador de envelope GOWA: campo `event` de topo + `device_id` — a
+    ## Cloud não manda nenhum dos dois nesse nível.
+    if ev.len > 0 and (ev.startsWith("message") or ev.startsWith("device.")) and
+       peeked.get().hasKey("device_id"):
       return handleWhatsAppGowa(cfg, req, peeked.get())
   ## POSTs cannot be trusted without an app secret for the payload MAC.
   if cfg.whatsappAppSecret.len == 0:

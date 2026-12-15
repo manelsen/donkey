@@ -144,6 +144,11 @@ proc runTests*() =
       check gowaFileUrl("http://127.0.0.1:8899", "http://127.0.0.1:8899/statics/x.png") ==
         "http://127.0.0.1:8899/statics/x.png"
 
+    test "recipient JID: LID stays LID, bare numbers become phone JIDs":
+      check recipientJid("999888@lid") == "999888@lid"
+      check recipientJid("5511999") == "5511999@s.whatsapp.net"
+      check recipientJid("5511999@s.whatsapp.net") == "5511999@s.whatsapp.net"
+
     test "the 25 MB channel cap is decided before fetching":
       check gowaDownloadTooLarge(25 * 1024 * 1024 + 1)
       check not gowaDownloadTooLarge(25 * 1024 * 1024)

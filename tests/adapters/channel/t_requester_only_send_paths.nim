@@ -858,7 +858,7 @@ proc runTests*() =
       drainWhatsAppEvents(wa, "628987654321@s.whatsapp.net", sm, env("walid"),
                           msgSeq, capture, logger)
       check seen.len == 1
-      let learned = wa.resolver.lookup(ckWhatsApp, "251556368777322")
+      let learned = wa.resolver.lookup(ckWhatsApp, "251556368777322@lid")
       check learned.isSome
       check learned.get() == seen[0].userId
 

@@ -80,9 +80,10 @@ proc drainWhatsAppEvents*(waAdapter: var WhatsAppAdapter;
     let userId = auth.userId
     if noteInbound != nil:
       noteInbound(userId, bot)
-    ## W7: o LID que veio junto do telefone passa a resolver para esta pessoa.
-    if event.lid.len > 0 and event.lid != event.waUserId:
-      discard picked[].resolver.learnMapping(ckWhatsApp, event.lid, userId)
+    ## W7: o LID que veio junto do telefone passa a resolver para esta pessoa
+    ## (chave com sufixo @lid: é assim que reverseChannel o devolve de volta).
+    if event.lid.len > 0:
+      discard picked[].resolver.learnMapping(ckWhatsApp, event.lid & "@lid", userId)
 
     if picked[].mode == wamGowa:
       if event.messageId.len > 0:

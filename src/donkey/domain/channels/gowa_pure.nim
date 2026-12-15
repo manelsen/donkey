@@ -57,6 +57,17 @@ func isGroupJid*(jid: string): bool =
 func isLidJid*(jid: string): bool =
   jid.strip.endsWith("@lid")
 
+func recipientJid*(rawId: string): string =
+  ## O JID de destino de um envio GOWA: um rawId LID (`<n>@lid`, de quem só
+  ## tem LID) fica como está; um número vira `<n>@s.whatsapp.net`. Sem isto,
+  ## um LID-only viraria um telefone inventado `<lid>@s.whatsapp.net`.
+  let value = rawId.strip
+  if value.endsWith("@lid") or value.endsWith("@s.whatsapp.net") or
+     value.endsWith("@g.us"):
+    value
+  else:
+    phoneJid(value)
+
 func isPhoneJid*(jid: string): bool =
   jid.strip.endsWith("@s.whatsapp.net")
 
