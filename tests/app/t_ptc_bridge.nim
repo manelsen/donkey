@@ -141,5 +141,68 @@ print(tools.read_file(path='nota.txt'))
       check readResp(ws, "r1").ok
       check readResp(ws, "r1").result == "lento"
 
+    test "state persists across one-shot runs, outside the cleaned rpc dir":
+      if findExe("python3").len == 0:
+        echo "skip: python3 indisponível"
+        return
+      let ws = freshWs("state")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["read_file"], fakeDispatchFactory(calls))
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      proc runScript(name, body: string): string =
+        ## Via arquivo, não pipe: ler depois do waitForExit travaria se o
+        ## filho enchesse o buffer do pipe antes de sair (review no #384).
+        writeFile(ws / name, body)
+        let child = startProcess("/bin/sh", args = @["-c",
+          "python3 " & name & " > out.txt 2>&1"], workingDir = ws,
+          options = {poUsePath})
+        let code = child.waitForExit(15000)
+        check code == 0
+        child.close()
+        result = readFile(ws / "out.txt")
+      let first = runScript("s1.py", """
+import sys
+sys.path.insert(0, '.ptc')
+from donkey_tools import tools
+tools.state['total'] = 41
+print('ok')
+""")
+      check first.strip() == "ok"
+      let second = runScript("s2.py", """
+import sys
+sys.path.insert(0, '.ptc')
+from donkey_tools import tools
+tools.state['total'] = tools.state.get('total', 0) + 1
+print(tools.state['total'])
+""")
+      check second.strip() == "42"
+      cleanupPtcWorkspace(fs, ws / ".ptc")
+      check fileExists(ws / ".ptc-state" / "state.json")
+      check not dirExists(ws / ".ptc")
+
+    test "the stub recreates a missing .ptc-state dir on save":
+      if findExe("python3").len == 0:
+        echo "skip: python3 indisponível"
+        return
+      let ws = freshWs("state-missing")
+      let fs = newFsAdapter()
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      removeDir(ws / ".ptc-state")
+      writeFile(ws / "s.py", """
+import sys
+sys.path.insert(0, '.ptc')
+from donkey_tools import tools
+tools.state['total'] = 7
+print('ok')
+""")
+      let child = startProcess("/bin/sh", args = @["-c",
+        "python3 s.py > out.txt 2>&1"], workingDir = ws, options = {poUsePath})
+      let code = child.waitForExit(15000)
+      child.close()
+      check code == 0
+      check readFile(ws / "out.txt").strip() == "ok"
+      check fileExists(ws / ".ptc-state" / "state.json")
+
 when isMainModule:
   runTests()
