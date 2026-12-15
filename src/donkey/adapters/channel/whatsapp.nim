@@ -237,11 +237,41 @@ proc downloadMediaFile*(a: WhatsAppAdapter; mediaId: string): Result[seq[byte], 
   # WhatsApp media URLs need authorization header
   a.http.fetchBytes(url, @[a.authHeader()])
 
+proc gowaHeaders(a: WhatsAppAdapter; contentType: string): seq[(string, string)] {.gcsafe.}
+  ## Definida junto do envio GOWA, abaixo; o download a usa daqui.
+
 proc downloadFile*(a: WhatsAppAdapter; mediaId: string): Result[FileDownload, string] =
   ## Downloads a WhatsApp media file by its media ID.
   ## Returns FileDownload with metadata and content.
   if a.mode == wamGowa:
-    return err("WhatsApp GOWA: download ainda não implementado (E30.4)")
+    ## E30.4: o endpoint de download baixa no GOWA e devolve file_url sob
+    ## /statics; o daemon busca esse arquivo (base configurada, W4) com o
+    ## teto de anexo do canal decidido antes do fetch.
+    let (messageId, phone) = parseGowaMediaRef(mediaId)
+    if messageId.len == 0 or phone.len == 0:
+      return err("WhatsApp GOWA: referência de mídia inválida: " & mediaId)
+    let dlResp = a.http.get(a.gowaBaseUrl & "/message/" & messageId &
+                            "/download?phone=" & phone,
+                            a.gowaHeaders(""))
+    if dlResp.isErr:
+      return err(dlResp.error)
+    if dlResp.get().status < 200 or dlResp.get().status >= 300:
+      return err("GOWA download HTTP " & $dlResp.get().status & ": " &
+                 dlResp.get().body)
+    let dl = ? parseGowaDownloadResponse(dlResp.get().body)
+    if gowaDownloadTooLarge(dl.fileSize):
+      return err("WhatsApp GOWA: mídia maior que o limite do canal (25 MB)")
+    let bytes = ? a.http.fetchBytes(gowaFileUrl(a.gowaBaseUrl, dl.fileUrl),
+                                    a.gowaHeaders(""))
+    if gowaDownloadTooLarge(bytes.len.int64):
+      return err("WhatsApp GOWA: mídia maior que o limite do canal (25 MB)")
+    return ok(FileDownload(
+      fileName: (if dl.filename.len > 0: dl.filename else: messageId),
+      fileSize: dl.fileSize,
+      mimeType: extractMimeType(dl.filename),
+      localPath: "",
+      data: bytes,
+    ))
   let data = ? a.downloadMediaFile(mediaId)
   
   # Try to get file metadata from Media API
@@ -338,7 +368,7 @@ proc sendLocalFile(a: WhatsAppAdapter; toPhone, path, mediaRoot, caption: string
 
 # ── GOWA sending (E30.3/W8) ───────────────────────────────────────────────────
 
-proc gowaHeaders(a: WhatsAppAdapter; contentType: string): seq[(string, string)] =
+proc gowaHeaders(a: WhatsAppAdapter; contentType: string): seq[(string, string)] {.gcsafe.} =
   @[("Authorization", "Basic " & encode(a.gowaBasicAuth)),
     ("X-Device-Id", a.gowaDeviceId),
     ("Content-Type", contentType)]

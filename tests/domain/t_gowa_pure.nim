@@ -121,5 +121,34 @@ proc runTests*() =
       check ok.get() == "wamid.1"
       check parseGowaSendResponse("não é json").isErr
 
+  suite "gowa media download (E30.4, spec /message/{id}/download)":
+    test "the download response carries file_url, name and size":
+      let d = parseGowaDownloadResponse("""{"code":"SUCCESS","results":{
+        "message_id":"3EB0ABC","media_type":"audio","filename":"audio.ogg",
+        "file_url":"http://localhost:3000/statics/media/55/audio.ogg","file_size":524288}}""")
+      check d.isOk
+      check d.get().filename == "audio.ogg"
+      check d.get().fileSize == 524288
+
+    test "an error envelope is named, garbage is refused":
+      check parseGowaDownloadResponse(
+        """{"code":"DEVICE_NOT_FOUND","message":"device not found"}""").isErr
+      check parseGowaDownloadResponse("não é json").isErr
+
+    test "file_url is remapped onto the configured base, path preserved":
+      check gowaFileUrl("http://127.0.0.1:8899",
+                        "http://localhost:3000/statics/media/55/audio.ogg") ==
+        "http://127.0.0.1:8899/statics/media/55/audio.ogg"
+      check gowaFileUrl("http://127.0.0.1:8899/", "/statics/x.png") ==
+        "http://127.0.0.1:8899/statics/x.png"
+      check gowaFileUrl("http://127.0.0.1:8899", "http://127.0.0.1:8899/statics/x.png") ==
+        "http://127.0.0.1:8899/statics/x.png"
+
+    test "the 25 MB channel cap is decided before fetching":
+      check gowaDownloadTooLarge(25 * 1024 * 1024 + 1)
+      check not gowaDownloadTooLarge(25 * 1024 * 1024)
+      check gowaMediaRef("M1", "5511@s.whatsapp.net") == "M1|5511@s.whatsapp.net"
+      check parseGowaMediaRef("M1|5511@s.whatsapp.net") == ("M1", "5511@s.whatsapp.net")
+
 when isMainModule:
   runTests()

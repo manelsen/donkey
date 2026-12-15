@@ -3,7 +3,7 @@
 ## GOWA webhook speaks (`<phone>@s.whatsapp.net`, `<group>@g.us`, `<id>@lid`).
 ## Envelope/message parsing lives below as the inbound side grows (E30.2).
 
-import std/[json, strutils]
+import std/[json, strutils, uri]
 import ../../core/pipeops
 import ../media/inbound_pure
 
@@ -121,6 +121,50 @@ func parseGowaMediaRef*(mediaRef: string): tuple[messageId, phoneJid: string] =
   let bar = mediaRef.rfind('|')
   if bar < 0: return (mediaRef, "")
   (mediaRef[0 ..< bar], mediaRef[bar + 1 .. ^1])
+
+const GowaMaxDownloadBytes* = 25 * 1024 * 1024  ## teto dos anexos de canal
+
+func gowaDownloadTooLarge*(size: int64): bool =
+  size > GowaMaxDownloadBytes
+
+type
+  GowaDownload* = object
+    fileUrl*:   string
+    filename*:  string
+    fileSize*:  int64
+    mediaType*: string
+
+proc parseGowaDownloadResponse*(body: string): Result[GowaDownload, string] =
+  ## O envelope do GET /message/{id}/download (spec): results traz
+  ## file_url (sob /statics), filename, file_size e media_type.
+  let node = try:
+    parseJson(body)
+  except CatchableError as e:
+    return err("resposta de download do GOWA ilegível: " & e.msg)
+  let code = node{"code"}.getStr("")
+  if code.len > 0 and code != "SUCCESS":
+    return err("GOWA " & code & ": " & node{"message"}.getStr(""))
+  let r = node{"results"}
+  let url = r{"file_url"}.getStr("")
+  if url.len == 0:
+    return err("GOWA: download sem file_url")
+  ok(GowaDownload(fileUrl: url,
+                  filename: r{"filename"}.getStr(""),
+                  fileSize: r{"file_size"}.getInt(0),
+                  mediaType: r{"media_type"}.getStr("")))
+
+func gowaFileUrl*(baseUrl, fileUrl: string): string =
+  ## O file_url da resposta pode vir com o host de dentro do container
+  ## (ex.: localhost:3000 da spec): o daemon busca pelo caminho, na base
+  ## configurada (loopback no deployment W4).
+  let base = baseUrl.strip(leading = false, trailing = true, chars = {'/'})
+  if fileUrl.startsWith("http://") or fileUrl.startsWith("https://"):
+    let parsed = parseUri(fileUrl)
+    var path = parsed.path
+    if parsed.query.len > 0: path.add "?" & parsed.query
+    base & path
+  else:
+    base & "/" & fileUrl.strip(leading = true, chars = {'/'})
 
 func mediaKindOf(field: string; payload: JsonNode): InboundMediaKind =
   case field

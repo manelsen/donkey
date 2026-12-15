@@ -59,7 +59,9 @@ initLock(gLock)
 const CannedBody = """{"ok":true,"code":0,"errcode":0,"retcode":0,"status":"ok",
 "tenant_access_token":"t","expire":7200,"access_token":"t","expires_in":7200,
 "channel":{"id":"D1"},"id":"D1","messages":[{"id":"wamid.1"}],
-"result":{"message_id":1},"data":{"message_id":"om_1"}}"""
+"result":{"message_id":1},"data":{"message_id":"om_1"},
+"results":{"message_id":"wamid.1","media_type":"image","filename":"x.png",
+"file_url":"/statics/media/x.png","file_size":3}}"""
 
 proc serve(args: ServerArgs) {.thread.} =
   let server = newSocket(SocketHandle(args.fd), AF_INET, SOCK_STREAM,
@@ -932,6 +934,20 @@ proc runTests*() =
       check anyRequest(proc(r: Recorded): bool =
         r.target.startsWith("POST /message/3EB0ACKME/read") and
         "5511999990010@s.whatsapp.net" in r.body)
+
+    test "WhatsApp GOWA: media downloads via the download endpoint, then the file":
+      reset()
+      var wa = newGowaWhatsAppAdapter(base(), "u:p", "slot-1",
+                                      Tmp / "wa-gowa-dl" / "ids.tsv")
+      let got = wa.downloadFile("3EB0DL|5511999990011@s.whatsapp.net")
+      check got.isOk
+      check got.get().fileName == "x.png"
+      check got.get().data.len > 0
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("GET /message/3EB0DL/download") and
+        "phone=" in r.target and "5511999990011" in r.target)
+      check anyRequest(proc(r: Recorded): bool =
+        r.target.startsWith("GET /statics/media/x.png"))
 
     test "WhatsApp: another number of the account is served by its bot, tagged with it":
       ## E3.5: the number an event was sent to picks the bot; a number this
