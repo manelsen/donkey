@@ -53,6 +53,9 @@ proc preparePtcWorkspace*(fs: FsRuntimePort; workspace,
   ## Cria `.ptc/{requests,responses}`, grava o token (0600, desde o primeiro
   ## byte) e o stub `donkey_tools.py`. Devolve o rpcDir.
   let rpcDir = workspace / ".ptc"
+  ## O estado persistente (P6) mora FORA do rpcDir: a limpeza do run apaga
+  ## o .ptc inteiro, e o state precisa sobreviver a ela.
+  ? fs.createDir(workspace / ".ptc-state")
   ? fs.createDir(rpcDir / "requests")
   ? fs.createDir(rpcDir / "responses")
   ? fs.writePrivate(rpcDir / "token", token)

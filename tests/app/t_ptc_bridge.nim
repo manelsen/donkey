@@ -2,7 +2,7 @@
 ## aplica token→allowlist→orçamento e despacha pela função injetada. O
 ## teste de integração roda o stub Python de verdade quando há python3.
 
-import std/[json, os, osproc, strutils, unittest]
+import std/[json, os, osproc, streams, strutils, unittest]
 import chronos
 import donkey/core/pipeops
 import donkey/app/ptc_bridge
@@ -140,6 +140,42 @@ print(tools.read_file(path='nota.txt'))
       check calls[] == 1
       check readResp(ws, "r1").ok
       check readResp(ws, "r1").result == "lento"
+
+    test "state persists across one-shot runs, outside the cleaned rpc dir":
+      if findExe("python3").len == 0:
+        echo "skip: python3 indisponível"
+        return
+      let ws = freshWs("state")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["read_file"], fakeDispatchFactory(calls))
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      proc runScript(name, body: string): string =
+        writeFile(ws / name, body)
+        let child = startProcess("python3", args = @[name], workingDir = ws,
+                                 options = {poUsePath, poStdErrToStdOut})
+        discard child.waitForExit(15000)
+        result = child.outputStream.readAll()
+        child.close()
+      let first = runScript("s1.py", """
+import sys
+sys.path.insert(0, '.ptc')
+from donkey_tools import tools
+tools.state['total'] = 41
+print('ok')
+""")
+      check "ok" in first
+      let second = runScript("s2.py", """
+import sys
+sys.path.insert(0, '.ptc')
+from donkey_tools import tools
+tools.state['total'] = tools.state.get('total', 0) + 1
+print(tools.state['total'])
+""")
+      check "42" in second
+      cleanupPtcWorkspace(fs, ws / ".ptc")
+      check fileExists(ws / ".ptc-state" / "state.json")
+      check not dirExists(ws / ".ptc")
 
 when isMainModule:
   runTests()
