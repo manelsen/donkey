@@ -16,6 +16,7 @@ import donkey/app/approval_runtime
 import donkey/adapters/state/approval_store
 import donkey/core/security/approval
 import donkey/domain/personality
+import donkey/domain/constellation_data_pure
 import donkey/domain/more_tools
 import donkey/domain/memory/query_policy_pure
 import donkey/core/log
@@ -78,10 +79,7 @@ proc stubErrorExplainer(req: CompletionRequest): Result[CompletionResponse, stri
 proc stubFreeConvoReady(req: CompletionRequest): Result[CompletionResponse, string] =
   ok(CompletionResponse(
     text: """IDENTITY_READY:
-energy: neutro
-tone: casual
-length: moderado
-initiative: proativo
+core: Falo casual, explico por etapas e gosto de antecipar o próximo passo.
 
 Beleza, já entendi quem devo ser.""",
     inputTokens: 1,
@@ -1549,7 +1547,7 @@ proc runTests*() =
       let (wakeupReply, guidedReply) = waitFor doTest(tmpDir)
       check wakeupReply.keyboard.len > 0
       check wakeupReply.replacementSlot == "bootstrap"
-      check guidedReply.text.contains("energia e entusiasmo")
+      check guidedReply.text.contains("sortear")
       check guidedReply.keyboard.len > 0
       check guidedReply.replacementSlot == "bootstrap"
 
@@ -1576,13 +1574,9 @@ proc runTests*() =
         discard await outbox.get()
         await inbox.put(newTaskMsg("req-mid-2", tkPersonalityChoice, "u-heartbeat-mid-bootstrap", "personality:mode:guided", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-mid-3", tkPersonalityChoice, "u-heartbeat-mid-bootstrap", "personality:energy:neutro", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-mid-3", tkPersonalityChoice, "u-heartbeat-mid-bootstrap", "personality:traits:birth:1", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-mid-4", tkPersonalityChoice, "u-heartbeat-mid-bootstrap", "personality:tone:casual", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-mid-5", tkPersonalityChoice, "u-heartbeat-mid-bootstrap", "personality:length:moderado", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-mid-6", tkPersonalityChoice, "u-heartbeat-mid-bootstrap", "personality:initiative:proativo", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-mid-6", tkPersonalityChoice, "u-heartbeat-mid-bootstrap", "personality:traits:keep", ckTelegram, "555"))
         discard await outbox.get()
         await inbox.put(newTaskMsg("req-mid-7", tkUserMsg, "u-heartbeat-mid-bootstrap", "Seu nome será Nex", ckTelegram, "555"))
         let nameReply = await outbox.get()
@@ -1848,38 +1842,29 @@ proc runTests*() =
       let ctx = res.get()
       check ctx.parsedTraits.isSome
       check ctx.onboarding.phase == opNameChoice
-      check ctx.onboarding.traits.tone == "casual"
+      check ctx.onboarding.traits.core.startsWith("Falo casual")
       check ctx.visibleText.contains("Beleza")
 
   suite "guided onboarding pipeline":
 
-    test "guided mode advances to first dimension with keyboard":
+    test "guided mode opens the birth with a keyboard":
       let res = startGuidedChoiceContext(OnboardingRuntime(phase: opModeChoice), "mode", "guided")
       check res.isOk
       let ctx = res.get()
-      check ctx.onboarding.phase == opGuidedEnergy
+      check ctx.onboarding.phase == opGuidedTraits
       check ctx.keyboard.len > 0
 
-    test "guided pipeline reaches name choice without generating suggestions":
-      let res =
-        startGuidedChoiceContext(
-          OnboardingRuntime(
-            phase: opGuidedInitiative,
-            traits: PersonalityTraits(
-              energy: "neutro",
-              tone: "casual",
-              length: "moderado",
-            ),
-          ),
-          "initiative",
-          "proativo",
-        ) >>=
+    test "guided pipeline samples a self, then reaches name choice":
+      let c = embeddedConstellation()
+      let born = startGuidedChoiceContext(
+        OnboardingRuntime(phase: opGuidedTraits), "traits", "birth:3", c).get()
+      check born.onboarding.traits.traits.len > 0
+      let kept =
+        startGuidedChoiceContext(born.onboarding, "traits", "keep", c) >>=
         finalizeGuidedChoice(stubComplete)
-
-      check res.isOk
-      let ctx = res.get()
-      check ctx.onboarding.phase == opNameChoice
-      check ctx.onboarding.names.len == 0
+      check kept.isOk
+      check kept.get().onboarding.phase == opNameChoice
+      check kept.get().onboarding.names.len == 0
 
   suite "user profile pipeline":
 
@@ -1887,7 +1872,7 @@ proc runTests*() =
       let res = startUserProfileContext(
         OnboardingRuntime(
           phase: opNameChoice,
-          traits: PersonalityTraits(tone: "casual"),
+          traits: PersonalityTraits(core: "Falo casual."),
         ),
         IdentityRuntime(),
         "Seu nome será Donkey",
@@ -1977,13 +1962,9 @@ proc runTests*() =
         discard await outbox.get()
         await inbox.put(newTaskMsg("req-2", tkPersonalityChoice, "u-name-dialogue", "personality:mode:guided", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-3", tkPersonalityChoice, "u-name-dialogue", "personality:energy:neutro", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-3", tkPersonalityChoice, "u-name-dialogue", "personality:traits:birth:1", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-4", tkPersonalityChoice, "u-name-dialogue", "personality:tone:casual", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-5", tkPersonalityChoice, "u-name-dialogue", "personality:length:moderado", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-6", tkPersonalityChoice, "u-name-dialogue", "personality:initiative:proativo", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-6", tkPersonalityChoice, "u-name-dialogue", "personality:traits:keep", ckTelegram, "555"))
         let askName = await outbox.get()
         await inbox.put(newTaskMsg("req-7", tkUserMsg, "u-name-dialogue", "Não sei se você precisa de um nome.", ckTelegram, "101"))
         let discussReply = await outbox.get()
@@ -2018,13 +1999,9 @@ proc runTests*() =
         discard await outbox.get()
         await inbox.put(newTaskMsg("req-2", tkPersonalityChoice, "u-profile-msgs", "personality:mode:guided", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-3", tkPersonalityChoice, "u-profile-msgs", "personality:energy:neutro", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-3", tkPersonalityChoice, "u-profile-msgs", "personality:traits:birth:1", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-4", tkPersonalityChoice, "u-profile-msgs", "personality:tone:casual", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-5", tkPersonalityChoice, "u-profile-msgs", "personality:length:moderado", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-6", tkPersonalityChoice, "u-profile-msgs", "personality:initiative:proativo", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-6", tkPersonalityChoice, "u-profile-msgs", "personality:traits:keep", ckTelegram, "555"))
         let askAgentName = await outbox.get()
         await inbox.put(newTaskMsg("req-7", tkUserMsg, "u-profile-msgs", "Node", ckTelegram, "101"))
         let askProfile = await outbox.get()
@@ -2057,13 +2034,9 @@ proc runTests*() =
         discard await outbox.get()
         await inbox.put(newTaskMsg("req-2", tkPersonalityChoice, "u-micro-profile", "personality:mode:guided", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-3", tkPersonalityChoice, "u-micro-profile", "personality:energy:neutro", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-3", tkPersonalityChoice, "u-micro-profile", "personality:traits:birth:1", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-4", tkPersonalityChoice, "u-micro-profile", "personality:tone:casual", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-5", tkPersonalityChoice, "u-micro-profile", "personality:length:moderado", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-6", tkPersonalityChoice, "u-micro-profile", "personality:initiative:proativo", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-6", tkPersonalityChoice, "u-micro-profile", "personality:traits:keep", ckTelegram, "555"))
         discard await outbox.get()
         await inbox.put(newTaskMsg("req-7", tkUserMsg, "u-micro-profile", "Node", ckTelegram, "101"))
         let askProfile = await outbox.get()
@@ -2137,7 +2110,7 @@ proc runTests*() =
 
       waitFor bootIdentityPhase(tmpDir)
       let prefsAfterIdentity = readFile(tmpDir / "u-resume-convo" / "PREFERENCES.md")
-      check prefsAfterIdentity.contains("agent_energy = \"neutro\"")
+      check prefsAfterIdentity.contains("agent_traits = ")
       check prefsAfterIdentity.contains("onboarding_phase = \"opNameChoice\"")
       check not fileExists(tmpDir / "u-resume-convo" / "USER.md")
 
@@ -2172,13 +2145,9 @@ proc runTests*() =
         discard await outbox.get()
         await inbox.put(newTaskMsg("req-2", tkPersonalityChoice, "u-bootstrap-latch", "personality:mode:guided", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-3", tkPersonalityChoice, "u-bootstrap-latch", "personality:energy:neutro", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-3", tkPersonalityChoice, "u-bootstrap-latch", "personality:traits:birth:1", ckTelegram, "555"))
         discard await outbox.get()
-        await inbox.put(newTaskMsg("req-4", tkPersonalityChoice, "u-bootstrap-latch", "personality:tone:casual", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-5", tkPersonalityChoice, "u-bootstrap-latch", "personality:length:moderado", ckTelegram, "555"))
-        discard await outbox.get()
-        await inbox.put(newTaskMsg("req-6", tkPersonalityChoice, "u-bootstrap-latch", "personality:initiative:proativo", ckTelegram, "555"))
+        await inbox.put(newTaskMsg("req-6", tkPersonalityChoice, "u-bootstrap-latch", "personality:traits:keep", ckTelegram, "555"))
         discard await outbox.get()
         await inbox.put(newTaskMsg("req-7", tkUserMsg, "u-bootstrap-latch", "Node", ckTelegram, "101"))
         discard await outbox.get()

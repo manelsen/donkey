@@ -257,6 +257,9 @@ g3	tests/domain/t_calc.nim
 g3	tests/domain/t_fanout_plan.nim
 g3	tests/domain/t_message.nim
 g3	tests/domain/t_more_tools.nim
+g3	tests/domain/t_birth_pure.nim
+g3	tests/domain/t_constellation_data_pure.nim
+g3	tests/domain/t_constellation_pure.nim
 g3	tests/domain/t_personality.nim
 g3	tests/domain/t_reminder.nim
 g3	tests/domain/t_subagent_pure.nim

@@ -705,15 +705,13 @@ model = "gemini-2.5-flash"
         port.savePreferences(userId, "provider = \"openrouter\"")
         check port.appendMemory(userId, "memory to clear").isOk
         check port.saveAgentIdentity(userId, PersonalityTraits(
-          energy: "warm",
-          tone: "direct",
-          length: "short",
-          initiative: "medium",
+          core: "Sou acolhedora e direta.",
+          traits: @["calorosa", "voz_economica"],
         ), "Donkey").isOk
 
         let (name, traits) = port.loadAgentIdentity(userId)
         check name == "Donkey"
-        check traits.energy == "warm"
+        check traits.core == "Sou acolhedora e direta."
         check readFile(memory.preferencesMdPath(userId)).contains("agent_name = \"Donkey\"")
 
         port.clearMemory(userId)

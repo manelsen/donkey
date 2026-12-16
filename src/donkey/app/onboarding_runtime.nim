@@ -12,6 +12,9 @@ import ../core/onboarding/onboarding
 import ../domain/agent_message
 import ../domain/message
 import ../domain/personality
+import ../domain/birth_pure
+import ../domain/constellation_data_pure
+import ../domain/constellation_pure
 import ../ports/memory
 import ../ports/provider
 import ./prompt_building
@@ -154,15 +157,12 @@ proc safeSavePreferences(memory: MemoryRuntimePort;
   warnNotSaved("preferences", uid, memory.savePreferences(uid, content))
 
 func mergeTraits(primary, fallback: PersonalityTraits): PersonalityTraits =
+  ## The self being built wins; the stored one fills what it does not have.
   result = primary
-  if result.energy.len == 0:
-    result.energy = fallback.energy
-  if result.tone.len == 0:
-    result.tone = fallback.tone
-  if result.length.len == 0:
-    result.length = fallback.length
-  if result.initiative.len == 0:
-    result.initiative = fallback.initiative
+  if result.core.len == 0:
+    result.core = fallback.core
+  if result.traits.len == 0:
+    result.traits = fallback.traits
 
 proc persistOnboardingSnapshot(memory: MemoryRuntimePort;
                                uid: UserId;
@@ -289,6 +289,22 @@ proc persistUserProfile*(memory: MemoryRuntimePort;
 
 # ── Guided personality choice ─────────────────────────────────────────────────
 
+proc generateNucleus(completeFn: CompleteFn; constellation: Constellation;
+                     ids: seq[string]): string =
+  ## The nucleus in prose, written once at birth. A broken text is permanent,
+  ## so it is retried a few times; when every attempt fails the trait lines
+  ## stand in, so onboarding never gets stuck without a self.
+  let prompt = renderBirthPrompt(constellation, ids)
+  for _ in 0 ..< BirthMaxAttempts:
+    let resp = safeComplete(completeFn, buildPrompt(prompt, @[], ""))
+    if resp.isErr:
+      continue
+    let text = resp.value.text.strip
+    if usableNucleus(text):
+      return text
+  newLogger("onboarding").warn("birth prose unusable; keeping the trait summary")
+  constellation.traitLines(ids).strip
+
 proc handleGuidedPersonalityChoice*(globalOutbox: AsyncQueue[OutboundMessage];
                                    memory: MemoryRuntimePort;
                                    completeFn: CompleteFn;
@@ -299,8 +315,17 @@ proc handleGuidedPersonalityChoice*(globalOutbox: AsyncQueue[OutboundMessage];
                                    dim: string;
                                    valor: string): Future[OnboardingRuntime] {.async.} =
   result = onboarding
+  let constellation = embeddedConstellation()
+  var value = valor
+  if dim == "traits" and value == "resample":
+    value = "birth:" & $epochMs()
+  if dim == "traits" and value == "keep" and result.traits.core.len == 0:
+    ## The prose is written before the name question, so the name prompt and
+    ## the system prompt already carry the self.
+    result.traits.core = generateNucleus(
+      completeFn, constellation, result.traits.traits)
   let pipelineResult =
-    startGuidedChoiceContext(onboarding, dim, valor) >>=
+    startGuidedChoiceContext(result, dim, value, constellation) >>=
     finalizeGuidedChoice(completeFn)
   let guidedOpt = await unwrapOrReplyError(
     globalOutbox, uid, channel, replyTo, pipelineResult)

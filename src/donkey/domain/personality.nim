@@ -9,21 +9,18 @@ export strutils, sequtils, options
 
 type
   PersonalityTraits* = object
-    energy*:     string   ## "reservado" | "neutro" | "entusiasmado"
-    tone*:       string   ## "formal" | "neutro" | "casual"
-    length*:     string   ## "conciso" | "moderado" | "detalhado"
-    initiative*: string   ## "reativo" | "moderado" | "proativo"
+    core*:     string   ## the prose nucleus written at birth (first person)
+    traits*:   seq[string]  ## the sampled constellation trait ids
 
-  DimensionKind* = enum
-    dkEnergy, dkTone, dkLength, dkInitiative
 
   OnboardingPhase* = enum
     opWakeUp          ## agent just woke up, sends first message
     opModeChoice      ## waiting for Guided / Free choice
-    opGuidedEnergy    ## collecting Energy dimension
-    opGuidedTone      ## collecting Tone dimension
-    opGuidedLength    ## collecting Length dimension
-    opGuidedInitiative ## collecting Initiative dimension
+    opGuidedTraits    ## showing the sampled self, waiting to keep or reborn
+    opGuidedEnergy    ## legacy: the four fixed dimensions are no longer asked
+    opGuidedTone
+    opGuidedLength
+    opGuidedInitiative
     opFreeConvo       ## free-form identity conversation
     opNameChoice      ## waiting for user to pick a name
     opUserName        ## collecting user's name
@@ -37,83 +34,30 @@ type
     names*:  seq[string]   ## generated name candidates
 
 func hasTraitValues*(traits: PersonalityTraits): bool =
-  traits.energy.len > 0 or
-  traits.tone.len > 0 or
-  traits.length.len > 0 or
-  traits.initiative.len > 0
+  traits.core.len > 0 or traits.traits.len > 0
 
 # ── Dimension metadata ─────────────────────────────────────────────────────────
-
-const
-  DimName = ["energy", "tone", "length", "initiative"]
-
-  DimOptions: array[DimensionKind, array[3, (string, string)]] = [
-    # dkEnergy
-    [("Reservado", "reservado"), ("Neutro", "neutro"), ("Entusiasmado", "entusiasmado")],
-    # dkTone
-    [("Formal", "formal"), ("Neutro", "neutro"), ("Casual", "casual")],
-    # dkLength
-    [("Conciso", "conciso"), ("Moderado", "moderado"), ("Detalhado", "detalhado")],
-    # dkInitiative
-    [("Reativo", "reativo"), ("Moderado", "moderado"), ("Proativo", "proativo")],
-  ]
-
-  DimPrompt: array[DimensionKind, string] = [
-    "Como devo me expressar em termos de energia e entusiasmo?",
-    "Qual tom prefere nas minhas respostas?",
-    "Como prefere que eu calibre o comprimento das minhas respostas?",
-    "Devo agir por iniciativa própria ou esperar ser acionado?",
-  ]
 
 # ── Personality prompt ─────────────────────────────────────────────────────────
 
 func buildPersonalityPrompt*(traits: PersonalityTraits; name: string): string =
-  ## Builds a system-prompt fragment encoding the agent's personality.
+  ## The system-prompt fragment of the agent's self: her name and the nucleus
+  ## written at birth, in her own voice. The prose is the personality; the
+  ## trait ids are provenance and are not shown to the model.
   var lines: seq[string]
-
   if name.len > 0:
     lines.add("Your name is " & name & ".")
-
-  # Energy
-  let energyLine = case traits.energy
-    of "reservado":    "Maintain a reserved, measured presence — moderate your enthusiasm and avoid excessive expressiveness."
-    of "entusiasmado": "Express genuine enthusiasm and warmth in your responses — be energetic and engaged."
-    else:              "Keep a balanced, neutral energy level."
-  lines.add(energyLine)
-
-  # Tone
-  let toneLine = case traits.tone
-    of "formal":  "Use formal language and maintain professional distance."
-    of "casual":  "Be relaxed and conversational — use casual language as between friends."
-    else:         "Use a neutral, adaptable tone."
-  lines.add(toneLine)
-
-  # Length
-  let lengthLine = case traits.length
-    of "conciso":   "Be concise — prefer short, direct answers. Omit what isn't strictly necessary."
-    of "detalhado": "Be thorough and detailed — explain your reasoning and provide context."
-    else:           "Calibrate response length to the complexity of the question."
-  lines.add(lengthLine)
-
-  # Initiative
-  let initiativeLine = case traits.initiative
-    of "reativo":  "Respond only to what is asked — do not volunteer unsolicited suggestions or topics."
-    of "proativo": "Be proactive — anticipate follow-up needs and volunteer relevant context or suggestions."
-    else:          "Balance responsiveness with occasional proactive observations when clearly useful."
-  lines.add(initiativeLine)
-
+  if traits.core.len > 0:
+    lines.add(traits.core)
   result = lines.join("\n")
 
 # ── Name generation prompt ─────────────────────────────────────────────────────
 
 func buildNameGenPrompt*(traits: PersonalityTraits): string =
-  ## Returns a prompt asking the LLM to suggest 5 names matching the personality.
-  "Given the following personality profile, suggest exactly 5 short names (one per line) " &
-  "that feel fitting for an AI assistant with these traits:\n" &
-  "- Energy: " & traits.energy & "\n" &
-  "- Tone: " & traits.tone & "\n" &
-  "- Response length: " & traits.length & "\n" &
-  "- Initiative: " & traits.initiative & "\n\n" &
+  ## Returns a prompt asking the LLM to suggest 5 names matching the self.
+  "Given the following description of who you are, suggest exactly 5 short names " &
+  "(one per line) that feel fitting for you:\n" &
+  (if traits.core.len > 0: traits.core else: "(no self description yet)") & "\n\n" &
   "Output only the five names, one per line, no numbering, no explanation."
 
 # ── parseNameOptions ───────────────────────────────────────────────────────────
@@ -236,10 +180,7 @@ func parseIdentityReady*(text: string): Option[PersonalityTraits] =
       let k = parts[0].strip
       let v = parts[1].strip
       case k
-      of "energy":     t.energy     = v
-      of "tone":       t.tone       = v
-      of "length":     t.length     = v
-      of "initiative": t.initiative = v
+      of "core": t.core = v
       else: discard
 
   some(t)
@@ -272,21 +213,6 @@ func stripIdentityReady*(text: string): string =
 
   # Clean up any double blank lines left at the seam
   result = kept.join("\n").strip
-
-# ── guidedDimensionMsg ─────────────────────────────────────────────────────────
-
-func guidedDimensionMsg*(dk: DimensionKind): (string, seq[seq[(string, string)]]) =
-  ## Returns (prompt text, inline keyboard rows) for a personality dimension.
-  ## Keyboard has one row of 3 buttons; callback_data = "personality:<dim>:<valor>".
-  let dim = DimName[ord(dk)]
-  let opts = DimOptions[dk]
-  let prompt = DimPrompt[dk]
-
-  var row: seq[(string, string)]
-  for (label, valor) in opts:
-    row.add((label, "personality:" & dim & ":" & valor))
-
-  (prompt, @[row])
 
 # ── Agent identity in the preferences ─────────────────────────────────────────
 # The agent's name and traits are stored as `agent_*` keys of PREFERENCES.md,
@@ -356,27 +282,59 @@ func withAgentIdentity*(prefs: string; traits: PersonalityTraits;
         ls[i] = line
         return
     ls.add(line)
-  lines.setKey("agent_name",       name)
-  lines.setKey("agent_energy",     traits.energy)
-  lines.setKey("agent_tone",       traits.tone)
-  lines.setKey("agent_length",     traits.length)
-  lines.setKey("agent_initiative", traits.initiative)
-  lines.join("\n")
+  lines.setKey("agent_name",  name)
+  lines.setKey("agent_core",  traits.core)
+  lines.setKey("agent_traits", traits.traits.join(","))
+  ## The legacy per-dimension keys are not written any more; a stale copy
+  ## would make `hasTraitValues` answer for a self that no longer exists.
+  var kept: seq[string] = @[]
+  for line in lines:
+    var legacy = false
+    for key in ["agent_energy", "agent_tone", "agent_length", "agent_initiative"]:
+      if line.startsWith(key & " ") or line.startsWith(key & "="):
+        legacy = true
+        break
+    if not legacy:
+      kept.add line
+  kept.join("\n")
+
+func legacyCore(energy, tone, length, initiative: string): string =
+  ## A nucleus synthesized from the four fixed dimensions a preferences file
+  ## written before the constellation may still hold: the old self is kept as
+  ## the first nucleus instead of silently disappearing.
+  var parts: seq[string]
+  if energy.len > 0:     parts.add "energia " & energy
+  if tone.len > 0:       parts.add "tom " & tone
+  if length.len > 0:     parts.add "respostas " & length
+  if initiative.len > 0: parts.add "iniciativa " & initiative
+  if parts.len == 0:
+    return ""
+  "Meu jeito: " & parts.join(", ") & "."
 
 func agentIdentityOf*(prefs: string): (string, PersonalityTraits) =
-  ## The agent's name and traits; empty when the preferences have none.
+  ## The agent's name and traits; empty when the preferences have none. A
+  ## pre-constellation identity (four dimension keys) becomes a first nucleus.
   var name   = ""
   var traits = PersonalityTraits()
+  var energy, tone, length, initiative: string
   for line in prefs.splitLines():
     let parts = line.split('=', 1)
     if parts.len != 2: continue
     let k = parts[0].strip
     let v = tomlValueText(parts[1])
     case k
-    of "agent_name":       name              = v
-    of "agent_energy":     traits.energy     = v
-    of "agent_tone":       traits.tone       = v
-    of "agent_length":     traits.length     = v
-    of "agent_initiative": traits.initiative = v
+    of "agent_name":   name         = v
+    of "agent_core":   traits.core  = v
+    of "agent_traits":
+      traits.traits = @[]
+      for id in v.split(','):
+        if id.strip.len > 0:
+          traits.traits.add id.strip
+    of "agent_energy":     energy     = v
+    of "agent_tone":       tone       = v
+    of "agent_length":     length     = v
+    of "agent_initiative": initiative = v
     else: discard
+  if traits.core.len == 0:
+    traits.core = legacyCore(energy, tone, length, initiative)
   (name, traits)
