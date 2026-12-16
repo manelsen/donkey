@@ -887,7 +887,7 @@ proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
     routingProviderCooldownHook)
   if providerRuntimeBuilder != nil:
     result.asyncCompleteFn = buildAsyncCompleteFn(
-      applyProviderDefaults(memory.loadContext(userId).preferencesMd, providerDefaults),
+      applyProviderDefaults(plan.preferencesMd, providerDefaults),
       providerRuntimeBuilder, routingHook, routingResultHook,
       routingFeedbackHook, routingCostHook, routingProviderCooldownHook,
       credentialResultHook = proc(providerName, key: string; ok: bool;
@@ -898,7 +898,7 @@ proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
       fallbackCompleteFn = fallbackCompleteFn)
     result.streamRouting = StreamRouting(
       route: buildStreamRouteFn(
-        applyProviderDefaults(memory.loadContext(userId).preferencesMd, providerDefaults),
+        applyProviderDefaults(plan.preferencesMd, providerDefaults),
         routingFeedbackHook, routingCostHook, routingProviderCooldownHook),
       runtime: providerRuntimeBuilder)
   result.errorExplainFn = fallbackCompleteFn
