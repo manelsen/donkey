@@ -111,16 +111,57 @@ proc readRestoredHistory(fs: FsRuntimePort; path: string; limit: int;
         break
   appendRestoredMessages(fs.readFile(path).valueOr(""), limit, false, result)
 
+func sessionOrdinal(name: string): tuple[stamp, counter: int64] =
+  ## Numeric parts of a session id (`<epochMs>[-<counter>]`). Comparing the
+  ## names as strings puts "9" after "10"; the numbers do not.
+  var field = 0
+  var value = 0'i64
+  for ch in name:
+    if ch in {'0' .. '9'}:
+      value = value * 10 + int64(ord(ch) - ord('0'))
+    elif ch == '-':
+      if field == 0:
+        result.stamp = value
+      value = 0
+      inc field
+      if field > 1:
+        break
+    else:
+      break
+  if field == 0:
+    result.stamp = value
+  else:
+    result.counter = value
+
+func transcriptName(path: string): string =
+  ## File name without its directory or `.jsonl` suffix (no std/os here).
+  var start = 0
+  for i, ch in path:
+    if ch == '/':
+      start = i + 1
+  result = path[start .. ^1]
+  if result.endsWith(".jsonl"):
+    result.setLen(result.len - ".jsonl".len)
+
+func newerSessionPath(a, b: string): bool =
+  let an = transcriptName(a)
+  let bn = transcriptName(b)
+  let ao = sessionOrdinal(an)
+  let bo = sessionOrdinal(bn)
+  if ao != bo:
+    ao > bo
+  else:
+    a > b
+
 proc latestTranscript(fs: FsRuntimePort; sessionsDir: string): string =
   ## Path of the newest `.jsonl` in the directory; empty when there is none.
-  ## Session ids are timestamps, so the largest name is the newest session.
   if fs.listDir == nil:
     return ""
   let entries = fs.listDir(sessionsDir).valueOr:
     return ""
   for entry in entries:
     if entry.kind == fekFile and entry.path.endsWith(".jsonl"):
-      if result.len == 0 or entry.path > result:
+      if result.len == 0 or newerSessionPath(entry.path, result):
         result = entry.path
 
 proc loadSessionHistory*(memory: MemoryRuntimePort; fs: FsRuntimePort;

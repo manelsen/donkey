@@ -320,6 +320,26 @@ thinking = "medium"
       check restored.history[3].seq > restored.history[0].seq
       check restored.lastSeq >= restored.history[3].seq
 
+    test "loadSessionHistory orders session ids numerically":
+      let tmpDir = getTempDir() / "donkey_restored_numeric"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      let userId = UserId("u-restore-numeric")
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      var older = newHistory()
+      older.addUser("antigo")
+      older.addAssistant("velho")
+      memory.saveSession(userId, "9", older)
+      var newer = newHistory()
+      newer.addUser("novo")
+      newer.addAssistant("recente")
+      memory.saveSession(userId, "10", newer)
+      let restored = loadSessionHistory(memory.toRuntimePort(), newFsAdapter(),
+                                        userId)
+      check restored.history.len == 2
+      check restored.history[^1].text == "recente"
+
     test "loadSessionHistory reads the transcript tail, not the whole file":
       type Counter = ref object
         wholeReads: int
