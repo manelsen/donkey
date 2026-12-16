@@ -60,8 +60,8 @@ mensagem acima.
 - **Conexões permanentes em socket direto** (`std/net`): gateways
   WebSocket (Discord, Slack Socket Mode, QQ oficial, Mattermost), IRC e
   IMAP/SMTP do canal de e-mail resolvem dentro do `connect` do stdlib, uma
-  vez por conexão, sem esta conferência. Estão inventariadas em
-  `docs/relatorios/PRD-rede-base.md`.
+  vez por conexão, sem esta conferência. Estão inventariadas no histórico do
+  git (o relatório-base foi removido junto com os PRDs antigos).
 - **Processos filhos**: MCP stdio e skills Deno resolvem fora do daemon
   (o Deno sob suas flags `--allow-*`); Signal/SimpleX são locais (unix
   socket/loopback).

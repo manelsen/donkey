@@ -164,7 +164,8 @@ send_file(path, caption)
 Nothing that arrives disappears: every type a channel delivers becomes an
 inline image, a saved file with a note, a note with the content itself
 (location/contact/poll/reaction), or an honest failure note. The baseline
-per channel × type is `docs/relatorios/PRD-midia-base.md`; classification
+per channel × type was consolidated into the git history (baseline report
+removed when the single ROADMAP.md replaced the old PRDs); classification
 and the standard note live in `domain/media/inbound_pure` (type, name,
 mime, size or duration, pages, and why it was not read).
 

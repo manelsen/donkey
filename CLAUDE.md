@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Donkey** é um sistema de agentes de IA ("Claw") escrito em Nim, self-hosted em VPS, servindo equipes corporativas pequenas. São ~92 mil linhas em 431 módulos Nim, com 456 arquivos de teste, seguindo rigorosamente arquitetura hexagonal e TDD.
 
-**Estado atual (27/11/2026; o planejamento está em [`docs/ROADMAP.md`](docs/ROADMAP.md), o detalhe por épico em [`docs/prd/PRD-roadmap.md`](docs/prd/PRD-roadmap.md)):**
+**Estado atual (27/11/2026; o planejamento e todas as pendências estão em [`ROADMAP.md`](ROADMAP.md)):**
 - **Canais (22):** Telegram, Discord, Slack, WhatsApp (Cloud API), Microsoft Teams, Google Chat, Mattermost, WeCom, WeChat, QQ (OneBot e oficial), Feishu, DingTalk, LINE, Matrix, Signal, IRC, SMS (Twilio), Email, ntfy, SimpleX, iMessage (BlueBubbles), CLI; vários bots por canal (Telegram, Discord, WhatsApp, Teams), só a fachada: usuários e memória são os da instância
 - **Providers:** OpenRouter, Anthropic, OpenAI, DeepSeek, Gemini, MiniMax, ZAI, Groq, Ollama, OpenCode Go e Zen, NVIDIA, Alibaba, Fireworks, Mistral, Bedrock, Azure OpenAI; streaming pela rota escolhida
 - **Memória:** MAGMA (grafo em SQLite por padrão; PostgreSQL + pgvector opcional), busca em conversas antigas, Backtrail
@@ -341,7 +341,7 @@ Em modo Guided, o Donkey coleta dimensões de personalidade uma a uma. Em modo F
 ## Escopo e próximos passos
 
 O que existe está no resumo do topo; o que vem a seguir, em ordem e com as
-decisões tomadas e as recusadas, está em [`docs/ROADMAP.md`](docs/ROADMAP.md).
+decisões tomadas e as recusadas, está em [`ROADMAP.md`](ROADMAP.md).
 Binários: `donkey` (daemon) e `donkey ctl` (administração). Sandbox do `bash`:
 OCI (Docker/Podman) ou Wasm (wasmtime).
 

@@ -704,8 +704,8 @@ agent     = "suporte"      # {home}/agents/suporte.toml
   send with `recipient` set to the BSUID (or its parent BSUID) and no `to`
   (Meta docs, "Send to a BSUID", graph v27.0). Authentication templates are
   the exception — those must go to the phone number (error 131062). The
-  adapter currently always sends with `to`; BSUID-shaped recipients are
-  the remaining WA-009 follow-up.
+  adapter currently always sends with `to`; BSUID-shaped recipients are a
+  WA-009 follow-up tracked in [`ROADMAP.md`](../../ROADMAP.md).
 - On Teams a bot is another Azure Bot (`app_id = "…"` and
   `secret_env = "…"`, the variable with its password) on the same
   `/webhook/teams` route: the audience of the connector's token says which

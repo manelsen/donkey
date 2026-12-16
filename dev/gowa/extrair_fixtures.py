@@ -78,7 +78,7 @@ def main() -> None:
         "Geradas por `dev/gowa/extrair_fixtures.py` dos exemplos oficiais do upstream\n"
         f"({TAG}): `docs/webhook-payload.md` (webhooks) e `docs/openapi.yaml` (spec).\n"
         "Não são tráfego gravado: quando houver número de teste pareado, regravar\n"
-        "mantendo os nomes. Ver `docs/relatorios/PRD-whatsapp-gowa-base.md`.\n")
+        "mantendo os nomes. Ver `ROADMAP.md` (pendência do GOWA).\n")
     assert "/send/message:" in spec and "X-Device-Id" in spec
     print(f"{len(fixtures)} fixtures em {OUT}")
 

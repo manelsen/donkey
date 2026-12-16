@@ -81,8 +81,8 @@ neither, nor `manage_agents`.
 
 ## The task board
 
-`manage_tasks` keeps a small board the person and their agents share
-(PRD-roadmap E4): tasks `t1`, `t2`, … with a title, a state (`todo`,
+`manage_tasks` keeps a small board the person and their agents share:
+tasks `t1`, `t2`, … with a title, a state (`todo`,
 `doing`, `blocked`, `done`), an assignee (the person, or `@agent`), an
 optional due date (`YYYY-MM-DD`) and notes. It lives in the paddock as
 `tasks.json`, with a readable `TASKS.md` written beside it at each change;
