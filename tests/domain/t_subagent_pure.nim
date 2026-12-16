@@ -11,17 +11,21 @@ proc runTests*() =
       check "session_search" in tools
       check "read_file" in tools
       check "fs_read" in tools
-      for denied in ["bash", "execute_code", "fs_write", "edit_file",
+      for denied in ["bash", "fs_write", "edit_file",
                      "spawn_subagent", "manage_skills", "task"]:
         check denied notin tools
         check denied notin SubagentReadTools
         check denied in SubagentHardDeniedTools
+      ## execute_code is opt-in programmatic tool calling, not a default tool.
+      check "execute_code" notin tools
+      check "execute_code" in SubagentProgrammaticTools
+      check "execute_code" notin SubagentHardDeniedTools
 
     test "explicit tool requests cannot escalate":
       check resolveSubagentTools(@["session_search", "fs_read"]).tools ==
             @["session_search", "fs_read"]
       check "bash" in resolveSubagentTools(@["bash"]).denied
-      check "execute_code" in resolveSubagentTools(@["execute_code"]).denied
+      check resolveSubagentTools(@["execute_code"]).tools == @["execute_code"]
       check "mcp_unknown" in resolveSubagentTools(@["mcp_unknown"]).unknown
       check resolveSubagentTools(@["session_search", "session_search"]).tools ==
             @["session_search"]
@@ -86,6 +90,17 @@ proc runTests*() =
         startedAtMonoMs: 1_000, cancelled: true,
         toolCalls: 99, inputTokens: 999, outputTokens: 999)
       check checkBudget(cancelled, limits, 9_999) == bdCancelled
+
+    test "background result becomes a parent-facing message":
+      let done = SubagentResult(subagentId: "sub-9", status: ssCompleted,
+                                text: "resultado final")
+      check formatSubagentCompletion(done) ==
+        "[Subagente sub-9 completed]\n\nresultado final"
+      let failed = SubagentResult(subagentId: "sub-9", status: ssFailed,
+                                  error: "falhou")
+      check "falhou" in formatSubagentCompletion(failed)
+      let cancelled = SubagentResult(subagentId: "sub-9", status: ssCancelled)
+      check "cancelado" in formatSubagentCompletion(cancelled)
 
     test "structured results always carry the contract fields":
       let res = SubagentResult(

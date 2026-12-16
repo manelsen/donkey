@@ -55,6 +55,7 @@ type
   SubagentRuntime = ref object
     id:           string
     request:      SubagentRequest
+    background:   bool
     limits:       SubagentLimits
     usage:        SubagentUsage
     status:       SubagentStatus
@@ -112,6 +113,9 @@ type
     lastProgressMs*: int64
     future*:        Future[void]
 
+  BackgroundCompletionFn* = proc(res: SubagentResult; parent: NativeCtx)
+      {.gcsafe, raises: [].}
+
   SubagentManager* = ref object
     children:      Table[string, SubagentRuntime]
     fanouts*:      Table[string, FanoutState]
@@ -120,6 +124,7 @@ type
     maxConcurrent: int
     closed:        bool
     workspace:     SubagentWorkspacePort
+    onBackgroundComplete*: BackgroundCompletionFn
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -533,6 +538,13 @@ proc runChild(mgr: SubagentManager; rt: SubagentRuntime) {.async.} =
     rt.lastActivityMs = epochMs()
     rt.usage.lastActivityMs = rt.lastActivityMs
     rt.childOutbox.clear()
+    ## Background child: hand the final result to the parent as a new task
+    ## (delivered only between parent turns; the parent actor keeps serving
+    ## dialogue). An explicit await_subagent suppresses this delivery first.
+    if rt.background:
+      rt.background = false
+      if mgr.onBackgroundComplete != nil:
+        mgr.onBackgroundComplete(rt.result, rt.parent)
     ## Removal does not happen here: the future is still running inside its
     ## own finally, so `childSettled` is false. `finalizeWhenSettled` (and the
     ## fan-out supervisor) remove after settlement through `finalizeChild`.
@@ -591,6 +603,18 @@ proc newSubagentManager*(workspace: SubagentWorkspacePort = SubagentWorkspacePor
     maxConcurrent: max(1, maxConcurrent),
     workspace: workspace,
   )
+
+proc enqueueSubagentCompletion*(parent: NativeCtx; res: SubagentResult): bool
+    {.gcsafe, raises: [].} =
+  ## Delivers a finished background child as a new task in the parent's
+  ## session inbox. Safe from the child's completion path: the queue add is
+  ## non-blocking and the parent actor consumes it only between its turns.
+  if parent.session == nil or parent.session[].inbox == nil:
+    return false
+  parent.session[].inbox.addLastNoWait(newTaskMsg(
+    "subagent-" & res.subagentId, tkSubagentResult, $parent.uid,
+    formatSubagentCompletion(res), parent.channel, parent.replyTo))
+  true
 
 proc spawn*(mgr: SubagentManager; parent: NativeCtx;
             request: SubagentRequest; fanoutId = "";
@@ -664,6 +688,7 @@ proc spawn*(mgr: SubagentManager; parent: NativeCtx;
   let rt = SubagentRuntime(
     id: id,
     request: request,
+    background: request.background,
     limits: limits,
     usage: usage,
     status: ssQueued,
@@ -715,6 +740,8 @@ proc awaitSubagent*(mgr: SubagentManager; subagentId: string;
       error: "unknown subagent: " & subagentId,
     )
   let rt = mgr.children[subagentId]
+  ## An explicit wait owns the result; do not also deliver it as a new turn.
+  rt.background = false
   if not rt.future.isNil and not rt.future.finished():
     let waitMs = max(1_000'i64, rt.limits.maxDurationMs + 5_000'i64)
     let deadline = nowMs() + waitMs

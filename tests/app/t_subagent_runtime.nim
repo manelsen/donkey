@@ -12,9 +12,11 @@ import donkey/core/log
 import donkey/core/pipeops
 import donkey/core/security/approval
 import donkey/core/types
+import donkey/domain/agent_message
 import donkey/domain/memory/session_search_pure
 import donkey/domain/message
 import donkey/domain/subagent_pure
+import donkey/app/session_manager
 import donkey/ports/approval
 import donkey/ports/memory
 import donkey/ports/provider
@@ -214,6 +216,36 @@ proc runTests*() =
       check awaited.handled
       check parseJson(awaited.text)["status"].getStr() == "completed"
       check parseJson(awaited.text)["text"].getStr() == "child answer"
+
+    test "background completion is enqueued as a new parent task":
+      let base = subagentBase / "background-delivery"
+      removeDir(base)
+      defer: removeDir(base)
+      var entry = SessionEntry(inbox: newAsyncQueue[AgentMessage]())
+      var parent = makeParent(base, textComplete)
+      parent.session = addr entry
+      let mgr = newSubagentManager(testWorkspace())
+      attachSubagentRuntime(parent, mgr)
+      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx)
+          {.gcsafe, raises: [].} =
+        discard enqueueSubagentCompletion(p, res)
+
+      let started = waitFor executeNativeTool(
+        spawnCall("finish in background", "\"wait\":false"),
+        parent, SessionState(), @[])
+      check started.handled
+      var delivered = false
+      for _ in 0 ..< 500:
+        if entry.inbox.len > 0:
+          delivered = true
+          break
+        waitFor sleepAsync(chronos.milliseconds(2))
+      check delivered
+      let msg = waitFor entry.inbox.get()
+      check msg.kind == amkTask
+      check msg.taskKind == tkSubagentResult
+      check msg.channel == ckCli
+      check "background" in msg.payload or "child answer" in msg.payload
 
     test "list reports status and cancel is idempotent":
       let base = subagentBase / "list"

@@ -32,10 +32,11 @@ type
     budgetError*:    string
 
   SubagentRequest* = object
-    task*:    string
-    context*: string
-    tools*:   seq[string]
-    limits*:  SubagentLimits
+    task*:       string
+    context*:    string
+    tools*:      seq[string]
+    limits*:     SubagentLimits
+    background*: bool  ## wait=false: deliver the result as a new turn when done
 
   SubagentToolSelection* = object
     tools*:   seq[string]
@@ -183,6 +184,13 @@ const
     "web_search",
   ]
 
+  ## Programmatic tool calling (PTC) is opt-in for children. The child's
+  ## execute_code allowlist is still the intersection with the child's own
+  ## tools, so a child can only script the tools it was granted.
+  SubagentProgrammaticTools* = [
+    "execute_code",
+  ]
+
   ## Never available to a child, even if requested. This is the fail-closed
   ## part of the policy: parent tools cannot be escalated through spawn.
   SubagentHardDeniedTools* = [
@@ -206,7 +214,6 @@ const
     "mkdir",
     "archive_extract",
     "archive_create",
-    "execute_code",
     "manage_skills",
     "task",
     "await",
@@ -249,7 +256,8 @@ func defaultSubagentTools*(): seq[string] =
   @SubagentReadTools
 
 func subagentToolAllowed*(name: string): bool =
-  name in SubagentReadTools or name in SubagentNetworkReadTools
+  name in SubagentReadTools or name in SubagentNetworkReadTools or
+    name in SubagentProgrammaticTools
 
 func resolveSubagentTools*(requested: openArray[string]):
                            SubagentToolSelection =
@@ -273,6 +281,20 @@ func resolveSubagentTools*(requested: openArray[string]):
         result.unknown.add(name)
     elif name notin result.tools:
       result.tools.add(name)
+
+func formatSubagentCompletion*(res: SubagentResult): string =
+  ## Payload for the new turn created when a background child finishes.
+  let head = "[Subagente " & res.subagentId & " " & $res.status & "]"
+  if res.status == ssCompleted:
+    if res.text.strip.len > 0:
+      return head & "\n\n" & res.text.strip
+    return head & "\n\n(subagente concluiu sem texto)"
+  if res.status == ssCancelled:
+    return head & "\n\n(cancelado)"
+  let detail = if res.error.strip.len > 0: res.error.strip else: res.text.strip
+  if detail.len > 0:
+    return head & "\n\n" & detail
+  head
 
 func spawnDepthError*(parentDepth: int): string =
   if parentDepth != 0:

@@ -848,13 +848,17 @@ const
     "the explicit task/context, a separate paddock, read-only tools by default " &
     "and the inherited approval policy. It cannot spawn another subagent. " &
     "With wait=true (default) returns the structured result; with wait=false " &
-    "returns a subagent_id for await_subagent."
+    "returns a subagent_id immediately and the finished result arrives later as " &
+    "a new message to the parent (use await_subagent only to wait explicitly). " &
+    "A child may request execute_code (PTC) explicitly; its script can only " &
+    "call the tools granted to that child."
   SpawnSubagentToolSchema* =
     "{\"type\":\"object\",\"properties\":{" &
     "\"task\":{\"type\":\"string\",\"description\":\"Task for the child to complete\"}," &
     "\"context\":{\"type\":\"string\",\"description\":\"Explicit context to pass; parent history is not inherited\"}," &
     "\"tools\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}," &
-    "\"description\":\"Optional subset of allowed read-only tools\"}," &
+    "\"description\":\"Optional subset of allowed tools (default read-only); " &
+    "include execute_code to enable programmatic tool calling\"}," &
     "\"max_tool_calls\":{\"type\":\"integer\",\"description\":\"Tool-call budget (default: 24, max: 100)\"}," &
     "\"max_tokens\":{\"type\":\"integer\",\"description\":\"Token budget (default: 32000, max: 128000)\"}," &
     "\"max_duration_sec\":{\"type\":\"integer\",\"description\":\"Wall-clock budget in seconds (default: 120, max: 600)\"}," &
@@ -865,9 +869,11 @@ const
 const
   AwaitSubagentToolName* = "await_subagent"
   AwaitSubagentToolDescription* =
-    "Wait for a background subagent created with wait=false and return its " &
-    "structured result, including status, text, error, tool_calls, duration_ms " &
-    "and token usage."
+    "Explicitly wait for a background subagent created with wait=false and " &
+    "return its structured result, including status, text, error, tool_calls, " &
+    "duration_ms and token usage. Normally a background result arrives by " &
+    "itself as a new message when the child finishes; awaiting it suppresses " &
+    "that automatic delivery."
   AwaitSubagentToolSchema* =
     "{\"type\":\"object\",\"properties\":{" &
     "\"subagent_id\":{\"type\":\"string\",\"description\":\"Subagent ID\"}}" &

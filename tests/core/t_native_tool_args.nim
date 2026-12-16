@@ -107,6 +107,7 @@ proc runTests*() =
         """{"task": "t", "tools": ["fs_read"], "wait": false}""")).get
       check ctx.request.tools == @["fs_read"]
       check not ctx.wait
+      check ctx.request.background
 
     test "speech defaults to a file, not a voice note":
       let ctx = parseSpeechContext(parseJson("""{"text": "oi"}""")).get
