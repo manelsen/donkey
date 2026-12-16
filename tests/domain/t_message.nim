@@ -147,6 +147,14 @@ proc runTests*() =
       check "lembrança atual" in req.messages[0].text
       check req.messages[0].text.endsWith("pesquisa isso")
 
+    test "the current turn does not get two context blocks":
+      var h = newHistory()
+      h.addUser("pesquisa isso")
+      h[^1].turnContext = "lembrança atual"
+      let req = buildPrompt("Base.", h, "lembrança atual")
+      check req.messages[0].text.count("<turn_context>") == 1
+      check "lembrança atual" in req.messages[0].text
+
     test "messages without a turn context are unchanged":
       var h = newHistory()
       h.addUser("oi")

@@ -274,13 +274,17 @@ func withTurnContext(system: string; history: ConversationHistory;
   ## the message as the person wrote it. With no message from the person,
   ## `context` stays in the system prompt.
   var msgs = history
+  let lastUser = lastPersonTurn(history)
   let liveFrom = liveTurnStart(history)
   if liveFrom >= 0:
     for i in liveFrom ..< msgs.len:
+      ## The fresh `context` below replaces the stored copy on the latest
+      ## message; applying both would send two identical blocks.
+      if i == lastUser and context.len > 0:
+        continue
       if isPersonTurn(msgs[i]) and msgs[i].turnContext.len > 0:
         msgs[i].text = turnContextBlock(msgs[i].turnContext) & msgs[i].text
   if context.len == 0: return (system, msgs)
-  let lastUser = lastPersonTurn(history)
   if lastUser >= 0:
     msgs[lastUser].text = turnContextBlock(context) & msgs[lastUser].text
     return (system, msgs)
