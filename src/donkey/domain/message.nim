@@ -44,9 +44,11 @@ type
     reasoning*:  string        ## optional chain-of-thought (DeepSeek, etc)
     replayBlocks*: string      ## provider-opaque reasoning blocks (Anthropic thinking,
                                ## with signatures) to send back unchanged: JSON array
-    turnContext*: string       ## what was recalled for this turn (E8.1): sent with
-                               ## the message on every request, never edited, so
-                               ## the history stays append-only; not part of the text
+    turnContext*: string       ## what was recalled for this turn (E8.1): kept
+                               ## with the message forever (append-only, never
+                               ## edited), but the prompt only sends it while
+                               ## the message is the current turn's
+                               ## (TurnContextLifetimeTurns); not part of the text
     imageUrl*:   string        ## non-empty when message carries an image
     toolCalls*:  seq[ToolCallRequest]  ## non-empty: assistant issued pending calls
     toolCallId*: string        ## non-empty: this message is a tool result
@@ -225,36 +227,76 @@ func trimTo*(h: var ConversationHistory; maxLen: int) =
 
 # ── pure orchestration ────────────────────────────────────────────────────────
 
+const TurnContextLifetimeTurns* = 1
+  ## How many turns a recalled context reaches, its own included: one. The
+  ## history is append-only and keeps `turnContext` on the message forever,
+  ## but the prompt only sends it while the message is inside this lifetime:
+  ## an old recall never contaminates a later turn.
+
 func turnContextBlock*(context: string): string =
   ## What is recalled for this turn, marked as not written by the person.
   ## A recalled text that holds the closing tag cannot end the block early.
   let safe = context.replace("</turn_context>", "</turn-context>")
   "<turn_context>\n## Memória relevante\n" & safe & "\n</turn_context>\n\n"
 
+func isPersonTurn(m: ChatMessage): bool =
+  m.role == roleUser and m.toolCallId.len == 0
+
+func lastPersonTurn(history: ConversationHistory): int =
+  for i in countdown(history.high, 0):
+    if isPersonTurn(history[i]): return i
+  -1
+
+func liveTurnStart(history: ConversationHistory;
+                   lifetime = TurnContextLifetimeTurns): int =
+  ## Index of the oldest person message still inside the context lifetime
+  ## (walking back from the end, the `lifetime`-th one); -1 when none.
+  if lifetime <= 0: return -1
+  var remaining = lifetime
+  for i in countdown(history.high, 0):
+    if isPersonTurn(history[i]):
+      dec remaining
+      if remaining == 0: return i
+  -1
+
 func withTurnContext(system: string; history: ConversationHistory;
                      context: string): (string, ConversationHistory) =
   ## E8.1, a stable prefix for the prompt cache: what changes every turn
   ## (recall, skills index, commitments) goes with the person's latest
   ## message, never in the system prompt, so tools, system and the earlier
-  ## turns are the same bytes from one request to the next. Only the request
-  ## carries it: the history keeps the message as the person wrote it. With
-  ## no message from the person, it stays in the system prompt.
+  ## turns are the same bytes from one request to the next.
+  ##
+  ## Lifecycle: a recalled context lives for the turn it was recalled in
+  ## (TurnContextLifetimeTurns = 1). Storage stays append-only -- the message
+  ## keeps `turnContext` for the transcript and a rewind -- but only messages
+  ## inside that lifetime are sent with it, so an earlier recall expires
+  ## instead of being replayed. Only the request carries it: the history keeps
+  ## the message as the person wrote it. With no message from the person,
+  ## `context` stays in the system prompt.
   var msgs = history
-  for m in msgs.mitems:
-    if m.turnContext.len > 0:
-      m.text = turnContextBlock(m.turnContext) & m.text
+  let lastUser = lastPersonTurn(history)
+  let liveFrom = liveTurnStart(history)
+  if liveFrom >= 0:
+    for i in liveFrom ..< msgs.len:
+      ## The fresh `context` below replaces the stored copy on the latest
+      ## message; applying both would send two identical blocks.
+      if i == lastUser and context.len > 0:
+        continue
+      if isPersonTurn(msgs[i]) and msgs[i].turnContext.len > 0:
+        msgs[i].text = turnContextBlock(msgs[i].turnContext) & msgs[i].text
   if context.len == 0: return (system, msgs)
-  for i in countdown(history.high, 0):
-    if history[i].role == "user" and history[i].toolCallId.len == 0:
-      msgs[i].text = turnContextBlock(context) & msgs[i].text
-      return (system, msgs)
+  if lastUser >= 0:
+    msgs[lastUser].text = turnContextBlock(context) & msgs[lastUser].text
+    return (system, msgs)
   (system & "\n\n## Memória relevante\n" & context, msgs)
 
 func buildPrompt*(system: string;
                   history: ConversationHistory;
                   context: string;
                   reasoning = false): CompletionRequest =
-  ## Assembles a CompletionRequest from parts. Pure: no I/O.
+  ## Assembles a CompletionRequest from parts. Pure: no I/O. `context` and
+  ## any stored turnContext reach only the current turn
+  ## (TurnContextLifetimeTurns); see withTurnContext.
   let (fullSystem, msgs) = withTurnContext(system, history, context)
   CompletionRequest(
     system:   fullSystem,
@@ -268,6 +310,7 @@ func buildPrompt*(system: string;
                   tools: seq[ToolDescription];
                   reasoning = false): CompletionRequest =
   ## Assembles a CompletionRequest including tool descriptions. Pure: no I/O.
+  ## The turn context follows the same lifecycle as the other buildPrompt.
   let (fullSystem, msgs) = withTurnContext(system, history, context)
   CompletionRequest(
     system:   fullSystem,

@@ -843,9 +843,11 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
                             attachmentPaths)
     else:
       addUserTurn(result.history, userPayload.text, "")
-  ## E8.1, append-only: the turn's context stays with the person's message,
-  ## sent with it on every later request, never edited (the newer models
-  ## check earlier turns, and the prompt cache reads the whole history).
+  ## E8.1, append-only: the turn's context stays with the person's message in
+  ## the history, never edited (the prompt cache reads the whole history).
+  ## The prompt sends it only while that message is the current turn
+  ## (domain/message TurnContextLifetimeTurns): a later turn never inherits
+  ## an earlier recall.
   if context.len > 0 and history.len > 0:
     history[^1].turnContext = context
   ## A message about the past starts with the search already made
