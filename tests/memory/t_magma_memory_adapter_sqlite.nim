@@ -415,6 +415,9 @@ when defined(withSqlite):
       check failing.readPreferences(UserId("u1")).isErr
       check failing.readContext(UserId("u1")).isErr
 
+    test "the default search config keeps a conservative adaptive cutoff":
+      check defaultSearchConfig().minScoreRatio == 0.35'f32
+
     test "score-adaptive cutoff drops weak tail hits while keeping the top hit":
       var cfg = defaultSearchConfig()
       cfg.minScoreRatio = 0.5'f32
