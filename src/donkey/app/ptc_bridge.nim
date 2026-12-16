@@ -32,6 +32,14 @@ type
     stopped*:     bool
     polling*:     bool  ## uma varredura por vez (o drain final espera ela)
 
+const
+  PtcMaxRequestBytes* = 1024 * 1024
+    ## Teto de uma requisição: o script do sandbox escreve o arquivo, e um
+    ## JSON gigante não pode inflar a memória do daemon.
+  PtcMaxRequestsPerPoll* = 32
+    ## Requisições tratadas por varredura: o resto fica na fila para a
+    ## próxima, em vez de uma varredura monopolizar o laço.
+
 proc newPtcBridge*(token: string; allowed: seq[string];
                    dispatch: PtcDispatchFn;
                    maxCalls = PtcMaxCalls): PtcBridge =
@@ -92,6 +100,26 @@ proc validPtcFileId*(id: string): bool =
   ## O id vira nome de arquivo dos dois lados: só caracteres de nome seguro.
   id.len > 0 and id.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '-', '_'})
 
+proc ptcWorkspaceSafe*(fs: FsRuntimePort; rpcDir: string): bool =
+  ## `.ptc`, requests e responses têm de ser diretórios REAIS. O script do
+  ## sandbox escreve no workspace: se um deles virar symlink, a varredura e a
+  ## resposta desviariam para fora. `isSymlink` é lstat (não segue).
+  for path in [rpcDir, rpcDir / "requests", rpcDir / "responses"]:
+    if fs.isSymlink(path):
+      return false
+    let kind = fs.entryKind(path)
+    ## Not created yet is not tampering: the poll loop may start before
+    ## preparePtcWorkspace. A path of the wrong kind is.
+    if kind != fekMissing and kind != fekDir:
+      return false
+  true
+
+proc publishPtcResponse(fs: FsRuntimePort; responsesDir, id: string;
+                        resp: PtcResponse): bool =
+  ## `writePrivate` cria um temporário de nome imprevisível com O_EXCL|0600 e
+  ## renomeia: nunca um `<id>.json.tmp` previsível que o script symlinkaria.
+  fs.writePrivate(responsesDir / (id & ".json"), encodePtcResponse(resp)).isOk
+
 proc ptcPollOnce*(b: PtcBridge; fs: FsRuntimePort;
                   rpcDir: string): Future[int] {.async.} =
   ## Uma varredura: cada requisição nova é despachada uma vez, a resposta é
@@ -101,7 +129,11 @@ proc ptcPollOnce*(b: PtcBridge; fs: FsRuntimePort;
     return 0
   b.polling = true
   defer: b.polling = false
-  let entries = fs.listDir(rpcDir / "requests")
+  if not ptcWorkspaceSafe(fs, rpcDir):
+    return 0
+  let requestsDir = rpcDir / "requests"
+  let responsesDir = rpcDir / "responses"
+  let entries = fs.listDir(requestsDir)
   if entries.isErr:
     return 0
   var paths: seq[string]
@@ -109,30 +141,45 @@ proc ptcPollOnce*(b: PtcBridge; fs: FsRuntimePort;
     if entry.kind == fekFile and entry.path.endsWith(".json"):
       paths.add entry.path
   paths.sort()
+  var handled = 0
   for path in paths:
-    let fileId = path.extractFilename()[0 ..< path.extractFilename().len - 5]
+    if handled >= PtcMaxRequestsPerPoll:
+      break
+    let name = path.extractFilename()
+    let fileId = name[0 ..< name.len - 5]
     if not validPtcFileId(fileId):
       discard fs.remove(path, false)
+      inc handled
       continue
-    let body = fs.readFile(path)
+    let body = fs.readCapped(path, PtcMaxRequestBytes)
     if body.isErr:
+      ## Ilegível ou acima do teto: recusa nomeada e a requisição sai da
+      ## fila (senão ela seria relida a cada varredura).
+      let refused = PtcResponse(id: fileId, ok: false,
+                                error: "requisição ptc recusada: " & body.error)
+      if publishPtcResponse(fs, responsesDir, fileId, refused):
+        discard fs.remove(path, false)
+        inc result
+      inc handled
       continue
     let req = parsePtcRequest(body.get())
     let resp = if req.isErr:
       PtcResponse(id: fileId, ok: false, error: req.error)
     else:
       await b.handlePtcRequest(req.get())
-    let finalPath = rpcDir / "responses" / fileId & ".json"
-    let tmpPath = finalPath & ".tmp"
-    if fs.writeFile(tmpPath, encodePtcResponse(resp)).isOk and
-       fs.move(tmpPath, finalPath).isOk:
+    if publishPtcResponse(fs, responsesDir, fileId, resp):
       discard fs.remove(path, false)
       inc result
+    inc handled
 
 proc ptcPollLoop*(b: PtcBridge; fs: FsRuntimePort; rpcDir: string) {.async.} =
   ## Sonda o diretório até `stopped` — o dono liga antes do sandbox e para
   ## quando ele termina.
   while not b.stopped:
+    if not ptcWorkspaceSafe(fs, rpcDir):
+      ## Caminho adulterado (symlink): encerra em vez de sondar para fora.
+      b.stopped = true
+      break
     discard await b.ptcPollOnce(fs, rpcDir)
     await sleepAsync(milliseconds(120))
 

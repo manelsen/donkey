@@ -26,12 +26,18 @@ proc freshWs(tag: string): string =
   if dirExists(result): removeDir(result)
   createDir(result)
 
-proc writeReq(ws, id, token, tool, args: string) =
-  let dir = ws / ".ptc" / "requests"
+proc writeReqAt(dir, id, token, tool, args: string) =
   createDir(dir)
   writeFile(dir / id & ".json",
             "{\"id\":\"" & id & "\",\"token\":\"" & token &
             "\",\"tool\":\"" & tool & "\",\"args\":" & args & "}")
+
+proc writeReq(ws, id, token, tool, args: string) =
+  writeReqAt(ws / ".ptc" / "requests", id, token, tool, args)
+
+proc countRequests(ws: string): int =
+  for _ in walkFiles(ws / ".ptc" / "requests" / "*.json"):
+    inc result
 
 proc readResp(ws, id: string): PtcResponse =
   let body = readFile(ws / ".ptc" / "responses" / id & ".json")
@@ -113,6 +119,25 @@ print(tools.read_file(path='nota.txt'))
           waitFor sleepAsync(milliseconds(50))
           inc spins
       check exited
+      bridge.stopped = true
+      discard waitFor poll.withTimeout(milliseconds(3000))
+      check calls[] == 1
+
+    test "the poll loop waits for a workspace that is not prepared yet":
+      let ws = freshWs("late-workspace")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["web_search"], fakeDispatchFactory(calls))
+      ## Start polling before `.ptc` exists: absence is not tampering.
+      let poll = ptcPollLoop(bridge, fs, ws / ".ptc")
+      waitFor sleepAsync(milliseconds(200))
+      check not bridge.stopped
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      writeReq(ws, "r1", "tok", "web_search", "{}")
+      var spins = 0
+      while calls[] == 0 and spins < 300:
+        waitFor sleepAsync(milliseconds(10))
+        inc spins
       bridge.stopped = true
       discard waitFor poll.withTimeout(milliseconds(3000))
       check calls[] == 1
@@ -203,6 +228,84 @@ print('ok')
       check code == 0
       check readFile(ws / "out.txt").strip() == "ok"
       check fileExists(ws / ".ptc-state" / "state.json")
+
+    test "a symlinked .ptc, requests or responses directory is refused":
+      ## O script do sandbox escreve no workspace: se um desses caminhos virar
+      ## symlink, a varredura seguiria para fora do workspace. lstat recusa.
+      for name in ["ptc", "requests", "responses"]:
+        let ws = freshWs("symlink-" & name)
+        let fs = newFsAdapter()
+        let calls = new int
+        let bridge = newPtcBridge("tok", @["web_search"], fakeDispatchFactory(calls))
+        check preparePtcWorkspace(fs, ws, "tok").isOk
+        let outside = ws / "fora"
+        createDir(outside / "requests")
+        createDir(outside / "responses")
+        case name
+        of "ptc":
+          removeDir(ws / ".ptc")
+          createSymlink(outside, ws / ".ptc")
+        of "requests":
+          removeDir(ws / ".ptc" / "requests")
+          createSymlink(outside / "requests", ws / ".ptc" / "requests")
+        else:
+          removeDir(ws / ".ptc" / "responses")
+          createSymlink(outside / "responses", ws / ".ptc" / "responses")
+        writeReqAt(ws / ".ptc" / "requests", "r1", "tok", "web_search", "{}")
+        check (waitFor bridge.ptcPollOnce(fs, ws / ".ptc")) == 0
+        check calls[] == 0
+        check not fileExists(outside / "responses" / "r1.json")
+        check fileExists(ws / ".ptc" / "requests" / "r1.json")
+
+    test "a predictable .tmp symlink in responses cannot redirect the answer":
+      ## O temporário previsível <id>.json.tmp deixava o script symlinká-lo
+      ## para um arquivo fora do workspace: a resposta era escrita no alvo.
+      let ws = freshWs("tmp-symlink")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["web_search"], fakeDispatchFactory(calls))
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      let victim = ws / "vitima.txt"
+      writeFile(victim, "original")
+      createSymlink(victim, ws / ".ptc" / "responses" / "r1.json.tmp")
+      writeReq(ws, "r1", "tok", "web_search", "{}")
+      check (waitFor bridge.ptcPollOnce(fs, ws / ".ptc")) == 1
+      check readFile(victim) == "original"
+      check readResp(ws, "r1").ok
+
+    test "an oversized request is refused and removed, never dispatched":
+      let ws = freshWs("oversized")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["web_search"], fakeDispatchFactory(calls))
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      ## JSON válido e gigante: sem teto ele seria lido inteiro e despachado.
+      writeReq(ws, "big", "tok", "web_search",
+               "{\"query\":\"" & repeat('x', 1_100_000) & "\"}")
+      check (waitFor bridge.ptcPollOnce(fs, ws / ".ptc")) == 1
+      check calls[] == 0
+      check not fileExists(ws / ".ptc" / "requests" / "big.json")
+      let resp = readResp(ws, "big")
+      check not resp.ok
+      check "recusada" in resp.error or "excede" in resp.error
+
+    test "one scan processes a bounded number of requests":
+      let ws = freshWs("many")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["web_search"], fakeDispatchFactory(calls),
+                                maxCalls = 1000)
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      for i in 0 ..< 200:
+        writeReq(ws, "r" & $i, "tok", "web_search", "{}")
+      let first = waitFor bridge.ptcPollOnce(fs, ws / ".ptc")
+      check first > 0
+      check first < 200            ## um lote por varredura, não a fila inteira
+      check calls[] == first
+      check countRequests(ws) == 200 - first
+      let second = waitFor bridge.ptcPollOnce(fs, ws / ".ptc")
+      check second > 0
+      check countRequests(ws) == 200 - first - second
 
 when isMainModule:
   runTests()
