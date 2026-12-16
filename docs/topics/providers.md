@@ -136,12 +136,13 @@ need a duplicate single key.
 > endpoint); there is no device-code flow, token store, refresh path or OAuth
 > adapter in the codebase. Do not plan around one being available.
 >
-> The PRD records Nous Portal device-code as the only provider in the surveyed
-> upstream (`nous`, Hermes) with `auth_type="oauth_device_code"`. The flow shape
-> is documented there, but the blocking issue is client identity: the public
-> `hermes-cli` client belongs to Hermes, so reusing it would impersonate another
-> client. Until Donkey has its own registered client (or written authorization),
-> zero OAuth code. The key pool above is what actually applies today.
+> O histórico registra o Nous Portal device-code como o único provider do
+> upstream pesquisado (`nous`, Hermes) com `auth_type="oauth_device_code"`. O
+> fluxo está documentado no histórico do git, mas o bloqueio é a identidade do
+> cliente: o cliente público `hermes-cli` pertence ao Hermes, e reutilizá-lo
+> personificaria outro cliente. Até o Donkey ter cliente próprio registrado (ou
+> autorização por escrito), zero código de OAuth. O pool de chaves acima é o
+> que vale hoje.
 
 ## Per-user Overrides
 
