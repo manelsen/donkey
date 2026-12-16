@@ -1308,7 +1308,8 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
                       attachments:    AttachmentStorePort = unavailableAttachments();
                       journal:        TurnJournalPort = TurnJournalPort();
                       botPersonas:    BotPersonas = BotPersonas();
-                      activity:       SessionActivity = nil): Future[void] {.async.} =
+                      activity:       SessionActivity = nil;
+                      initialHistory: ConversationHistory = @[]): Future[void] {.async.} =
   ## Persistent actor. Loops: debounce → memory → LLM → reply → repeat.
   ## `env` is the snapshot tool and turn settings are read from.
   if daemonShuttingDown():
@@ -1336,6 +1337,13 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
       false, true, log)
 
   var stateRuntime = newOrchestratorState()
+  if initialHistory.len > 0:
+    ## A rebuilt or restored runtime resumes from the transcript instead of
+    ## starting blank. The numbers are kept, and the session counter starts
+    ## after the stored ones so new messages are never mistaken for old ones.
+    stateRuntime.history = initialHistory
+    for message in initialHistory:
+      state.messageSeq = max(state.messageSeq, message.seq)
   stateRuntime.env = env
   stateRuntime.reminders = reminders
   stateRuntime.schedules = schedules
