@@ -123,6 +123,25 @@ print(tools.read_file(path='nota.txt'))
       discard waitFor poll.withTimeout(milliseconds(3000))
       check calls[] == 1
 
+    test "the poll loop waits for a workspace that is not prepared yet":
+      let ws = freshWs("late-workspace")
+      let fs = newFsAdapter()
+      let calls = new int
+      let bridge = newPtcBridge("tok", @["web_search"], fakeDispatchFactory(calls))
+      ## Start polling before `.ptc` exists: absence is not tampering.
+      let poll = ptcPollLoop(bridge, fs, ws / ".ptc")
+      waitFor sleepAsync(milliseconds(200))
+      check not bridge.stopped
+      check preparePtcWorkspace(fs, ws, "tok").isOk
+      writeReq(ws, "r1", "tok", "web_search", "{}")
+      var spins = 0
+      while calls[] == 0 and spins < 300:
+        waitFor sleepAsync(milliseconds(10))
+        inc spins
+      bridge.stopped = true
+      discard waitFor poll.withTimeout(milliseconds(3000))
+      check calls[] == 1
+
     test "stopping the poll loop waits for an in-flight dispatch":
       let ws = freshWs("drain")
       let fs = newFsAdapter()

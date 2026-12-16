@@ -105,7 +105,12 @@ proc ptcWorkspaceSafe*(fs: FsRuntimePort; rpcDir: string): bool =
   ## sandbox escreve no workspace: se um deles virar symlink, a varredura e a
   ## resposta desviariam para fora. `isSymlink` é lstat (não segue).
   for path in [rpcDir, rpcDir / "requests", rpcDir / "responses"]:
-    if fs.isSymlink(path) or fs.entryKind(path) != fekDir:
+    if fs.isSymlink(path):
+      return false
+    let kind = fs.entryKind(path)
+    ## Not created yet is not tampering: the poll loop may start before
+    ## preparePtcWorkspace. A path of the wrong kind is.
+    if kind != fekMissing and kind != fekDir:
       return false
   true
 
