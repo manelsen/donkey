@@ -226,9 +226,9 @@ proc runTests*() =
       parent.session = addr entry
       let mgr = newSubagentManager(testWorkspace())
       attachSubagentRuntime(parent, mgr)
-      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx)
+      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx): bool
           {.gcsafe, raises: [].} =
-        discard enqueueSubagentCompletion(p, res)
+        enqueueSubagentCompletion(p, res)
 
       let started = waitFor executeNativeTool(
         spawnCall("finish in background", "\"wait\":false"),
@@ -260,9 +260,9 @@ proc runTests*() =
       parent.session = addr entry
       let mgr = newSubagentManager(testWorkspace())
       attachSubagentRuntime(parent, mgr)
-      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx)
+      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx): bool
           {.gcsafe, raises: [].} =
-        discard enqueueSubagentCompletion(p, res)
+        enqueueSubagentCompletion(p, res)
 
       let started = waitFor executeNativeTool(
         spawnCall("await before completion", "\"wait\":false"),
@@ -277,7 +277,7 @@ proc runTests*() =
       waitFor sleepAsync(chronos.milliseconds(20))
       check entry.inbox.len == 0
 
-    test "await_subagent after delivery removes the queued completion":
+    test "await_subagent after delivery returns a note, not a duplicate":
       let base = subagentBase / "background-late-await"
       removeDir(base)
       defer: removeDir(base)
@@ -286,9 +286,9 @@ proc runTests*() =
       parent.session = addr entry
       let mgr = newSubagentManager(testWorkspace())
       attachSubagentRuntime(parent, mgr)
-      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx)
+      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx): bool
           {.gcsafe, raises: [].} =
-        discard enqueueSubagentCompletion(p, res)
+        enqueueSubagentCompletion(p, res)
 
       let started = waitFor executeNativeTool(
         spawnCall("deliver then await", "\"wait\":false"),
@@ -301,12 +301,13 @@ proc runTests*() =
           break
         waitFor sleepAsync(chronos.milliseconds(2))
       check delivered
-      ## The completion is already queued: awaiting it must consume that task,
-      ## not leave the same result to run again as a separate turn.
+      ## The completion is already queued: awaiting it must not replay the
+      ## same payload on top of the turn that is about to run.
       let awaited = waitFor executeNativeTool(
         awaitCall(id), parent, SessionState(), @[])
       check parseJson(awaited.text)["status"].getStr() == "completed"
-      check entry.inbox.len == 0
+      check "already delivered" in parseJson(awaited.text)["text"].getStr()
+      check entry.inbox.len == 1
 
     test "list reports status and cancel is idempotent":
       let base = subagentBase / "list"

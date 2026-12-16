@@ -57,6 +57,7 @@ type
     id:           string
     request:      SubagentRequest
     background:   bool
+    delivered:    bool
     limits:       SubagentLimits
     usage:        SubagentUsage
     status:       SubagentStatus
@@ -114,7 +115,7 @@ type
     lastProgressMs*: int64
     future*:        Future[void]
 
-  BackgroundCompletionFn* = proc(res: SubagentResult; parent: NativeCtx)
+  BackgroundCompletionFn* = proc(res: SubagentResult; parent: NativeCtx): bool
       {.gcsafe, raises: [].}
 
   SubagentManager* = ref object
@@ -544,8 +545,9 @@ proc runChild(mgr: SubagentManager; rt: SubagentRuntime) {.async.} =
     ## dialogue). An explicit await_subagent suppresses this delivery first.
     if rt.background:
       rt.background = false
-      if mgr.onBackgroundComplete != nil:
-        mgr.onBackgroundComplete(rt.result, rt.parent)
+      if mgr.onBackgroundComplete != nil and
+          mgr.onBackgroundComplete(rt.result, rt.parent):
+        rt.delivered = true
     ## Removal does not happen here: the future is still running inside its
     ## own finally, so `childSettled` is false. `finalizeWhenSettled` (and the
     ## fan-out supervisor) remove after settlement through `finalizeChild`.
@@ -619,31 +621,6 @@ proc enqueueSubagentCompletion*(parent: NativeCtx; res: SubagentResult): bool
     parent.log.warn("subagent completion not delivered id=" & res.subagentId &
                     " error=" & delivered.error)
   delivered.isOk
-
-proc discardQueuedCompletion(inbox: AsyncQueue[AgentMessage];
-                             subagentId: string) {.gcsafe, raises: [].} =
-  ## The completion rail and an explicit await may both target the same child.
-  ## Await runs inside the parent turn, so the inbox is not being consumed:
-  ## drain it, drop the queued completion (if any) and put the rest back in
-  ## order. This keeps a late await from leaving a duplicate turn behind.
-  if inbox == nil:
-    return
-  let target = "subagent-" & subagentId
-  var pending: seq[AgentMessage]
-  var removed = false
-  while true:
-    let item =
-      try:
-        inbox.popFirstNoWait()
-      except AsyncQueueEmptyError:
-        break
-    if not removed and item.kind == amkTask and
-        item.taskKind == tkSubagentResult and item.id == target:
-      removed = true
-    else:
-      pending.add item
-  for item in pending:
-    discard tryAddLastNoWait(inbox, item)
 
 proc spawn*(mgr: SubagentManager; parent: NativeCtx;
             request: SubagentRequest; fanoutId = "";
@@ -770,9 +747,20 @@ proc awaitSubagent*(mgr: SubagentManager; subagentId: string;
     )
   let rt = mgr.children[subagentId]
   ## An explicit wait owns the result; do not also deliver it as a new turn.
+  ## If the completion was already delivered, return a note instead of the
+  ## same payload twice. The check and the flag write are one event-loop step,
+  ## so the child's completion path cannot interleave between them.
+  if rt.delivered:
+    return SubagentResult(
+      subagentId: subagentId,
+      status: rt.status,
+      text: "The background result was already delivered as a new turn.",
+      toolCalls: rt.result.toolCalls,
+      inputTokens: rt.result.inputTokens,
+      outputTokens: rt.result.outputTokens,
+      durationMs: rt.result.durationMs,
+    )
   rt.background = false
-  if rt.parent.session != nil:
-    discardQueuedCompletion(rt.parent.session[].inbox, subagentId)
   if not rt.future.isNil and not rt.future.finished():
     let waitMs = max(1_000'i64, rt.limits.maxDurationMs + 5_000'i64)
     let deadline = nowMs() + waitMs

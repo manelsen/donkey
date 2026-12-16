@@ -1335,9 +1335,9 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
   stateRuntime.botPersonas = botPersonas
   stateRuntime.subagents = newSubagentManager(subagentWorkspace)
   stateRuntime.subagents.onBackgroundComplete = proc(res: SubagentResult;
-                                                      parent: NativeCtx)
+                                                      parent: NativeCtx): bool
       {.gcsafe, raises: [].} =
-    discard enqueueSubagentCompletion(parent, res)
+    enqueueSubagentCompletion(parent, res)
   stateRuntime.stopGeneration = currentSessionStopGeneration()
   let sessionId   = $nowMs()
   stateRuntime.sessionId = sessionId
