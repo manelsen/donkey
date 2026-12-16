@@ -9,9 +9,9 @@ from the observed behavior of the external API, with its own tests.
 - URL: https://github.com/nousresearch/hermes-agent
 - Reference commit used for the Telegram pilot: `b3746e35dd`
 - Derived material: diagnostic behaviors of the Telegram Bot API extracted from
-  the project's fix history, and test cases written from those behaviors. See
-  `docs/hermes-mining/telegram/CASES.md` for the case-by-case mapping and
-  `docs/hermes-mining/TRACEABILITY.md` for the commit-to-test trail.
+  the project's fix history, and test cases written from those behaviors. The
+  case-by-case mapping and commit-to-test trail are preserved in the git
+  history (the `docs/hermes-mining/` files were removed from the working tree).
 
 ### License text
 
