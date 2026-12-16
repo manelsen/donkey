@@ -4,6 +4,7 @@ import donkey/adapters/memory/md_file
 import donkey/adapters/provider/runtime_builder
 import donkey/core/pipeops
 import donkey/app/session_bootstrap
+import donkey/app/session_history
 from donkey/app/prompt_building import decodeUserPayload, mergeUserPayloads
 import donkey/adapters/filesystem/fs_adapter
 import donkey/ports/fs
@@ -294,6 +295,84 @@ thinking = "medium"
       let recent = loadRecentContext(memory.toRuntimePort(), fs, userId)
       check counter.wholeReads == 1
       check recent.contains("Assistant: resposta 1")
+
+    test "loadSessionHistory restores the latest messages in order":
+      let tmpDir = getTempDir() / "donkey_restored_history"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      let userId = UserId("u-restore")
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      var history = newHistory()
+      var lastSeq = 0'i64
+      for i in 0 ..< 10:
+        history.addUser("pergunta " & $i)
+        history.addAssistant("resposta " & $i)
+      numberMessages(history, lastSeq)
+      memory.saveSession(userId, "100", history)
+      let restored = loadSessionHistory(memory.toRuntimePort(), newFsAdapter(),
+                                        userId, limit = 4)
+      check restored.history.len == 4
+      check restored.history[0].text == "pergunta 8"
+      check restored.history[1].text == "resposta 8"
+      check restored.history[2].text == "pergunta 9"
+      check restored.history[3].text == "resposta 9"
+      check restored.history[3].seq > restored.history[0].seq
+      check restored.lastSeq >= restored.history[3].seq
+
+    test "loadSessionHistory reads the transcript tail, not the whole file":
+      type Counter = ref object
+        wholeReads: int
+      let tmpDir = getTempDir() / "donkey_restored_tail"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      let userId = UserId("u-restore-tail")
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      var history = newHistory()
+      for i in 0 ..< 400:
+        history.addUser("pergunta " & $i & " " & repeat('x', 200))
+        history.addAssistant("resposta " & $i & " " & repeat('y', 200))
+      memory.saveSession(userId, "300", history)
+      let real = newFsAdapter()
+      let counter = Counter()
+      let fs = FsRuntimePort(
+        listDir: real.listDir,
+        fileSize: real.fileSize,
+        readTail: real.readTail,
+        readFile: proc(path: string): Result[string, string] {.gcsafe, raises: [].} =
+          inc counter.wholeReads
+          real.readFile(path))
+      let restored = loadSessionHistory(memory.toRuntimePort(), fs, userId, limit = 8)
+      check counter.wholeReads == 0
+      check restored.history.len == 8
+      check restored.history[^1].text.startsWith("resposta 399")
+
+    test "loadSessionHistory keeps a remote imageUrl":
+      let tmpDir = getTempDir() / "donkey_restored_image"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      let userId = UserId("u-restore-image")
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      var history = newHistory()
+      history.addUserWithImage("olha isso", "https://example.com/foto.png")
+      history.addAssistant("bonita")
+      memory.saveSession(userId, "500", history)
+      let restored = loadSessionHistory(memory.toRuntimePort(), newFsAdapter(), userId)
+      check restored.history.len == 2
+      check restored.history[0].imageUrl == "https://example.com/foto.png"
+
+    test "loadSessionHistory is empty when the person has no transcript":
+      let tmpDir = getTempDir() / "donkey_restored_none"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      let restored = loadSessionHistory(memory.toRuntimePort(), newFsAdapter(),
+                                        UserId("u-no-transcript"))
+      check restored.history.len == 0
+      check restored.lastSeq == 0
 
     test "loadSessionContext reads prefs and paddock":
       let tmpDir = getTempDir() / "donkey_session_bootstrap_ctx"

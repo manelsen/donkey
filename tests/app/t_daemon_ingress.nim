@@ -5,6 +5,7 @@ import donkey/app/session_ingress
 import donkey/ports/access
 import donkey/adapters/memory/md_file
 import donkey/adapters/memory/dm_allowlist
+import donkey/adapters/filesystem/fs_adapter
 import donkey/app/session_manager
 import donkey/app/sandbox
 import donkey/config/types
@@ -76,6 +77,44 @@ proc runTests*() =
       )
       check same != changedProvider
       check same != changedTool
+
+    test "a session rebuild restores the transcript history; a new session does not":
+      let dir = getTempDir() / "donkey_ingress_restore_" & $nowMs()
+      createDir(dir)
+      defer: removeDir(dir)
+      let memory = MdFileAdapter(paddocksDir: dir)
+      let uid = UserId("u-restore-history")
+      var history = newHistory()
+      history.addUser("antiga pergunta")
+      history.addAssistant("antiga resposta")
+      history.addUser("última pergunta")
+      history.addAssistant("última resposta")
+      memory.saveSession(uid, "100", history)
+      var sm: SessionManager
+      sm.init()
+      sm.entries[$uid] = SessionEntry(
+        inbox: newAsyncQueue[AgentMessage](),
+        askInbox: newAsyncQueue[string](),
+        toolCatalogSignature: "sig-a",
+        sessionId: "100",
+      )
+      let plan = sm.buildEnsureSessionPlan(
+        uid, SessionRuntimeSignature("sig-b"), persist = false, recordActivity = false)
+      check plan.decision.rebuildsSessionRuntime
+      let restored = initialHistoryFor(plan, memory.toRuntimePort(), newFsAdapter())
+      check restored.history.len == 4
+      check restored.history[^1].text == "última resposta"
+
+      let fresh = sm.buildEnsureSessionPlan(
+        UserId("u-brand-new"), SessionRuntimeSignature("sig-b"),
+        persist = false, recordActivity = false)
+      check fresh.decision.startsNewSession
+      check initialHistoryFor(fresh, memory.toRuntimePort(), newFsAdapter()).history.len == 0
+
+      let reuse = sm.buildEnsureSessionPlan(
+        uid, SessionRuntimeSignature("sig-b"), persist = false, recordActivity = false)
+      check reuse.decision.actionKind == siaReuseSessionRuntime
+      check initialHistoryFor(reuse, memory.toRuntimePort(), newFsAdapter()).history.len == 0
 
     test "buildSessionIngressContext increments msg id and reuses existing entry":
       var sm: SessionManager

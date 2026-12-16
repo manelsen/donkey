@@ -37,6 +37,7 @@ import ./metrics
 import ./session_state
 import ../ports/subagent_workspace
 import ./session_bootstrap
+import ./session_history
 import ./orchestrator
 import ./named_agents
 import ./sandbox
@@ -254,6 +255,17 @@ func withTypingFn*(typingFn: TypingFn;
   result = services
   result.typingFn = typingFn
 
+proc initialHistoryFor*(plan: EnsureSessionPlan; memory: MemoryRuntimePort;
+                        fs: FsRuntimePort): RestoredHistory =
+  ## The transcript history a rebuilt or restored runtime resumes from.
+  ## A brand-new session starts empty, and reusing a live runtime reloads
+  ## nothing: only a runtime being rebuilt has lost its history.
+  if not (plan.decision.rebuildsSessionRuntime or plan.entry[].restored):
+    return RestoredHistory()
+  if plan.uid.len == 0:
+    return RestoredHistory()
+  loadSessionHistory(memory, fs, UserId(plan.uid))
+
 proc startSessionOrchestrator*(plan: EnsureSessionPlan;
                                cfg: DonkeyConfig;
                                memory: MemoryRuntimePort;
@@ -278,7 +290,9 @@ proc startSessionOrchestrator*(plan: EnsureSessionPlan;
   ## Spawns an orchestrator actor if the ingress decision requires starting a session runtime.
   if not plan.decision.startsSessionRuntime:
     return
+  let restored = initialHistoryFor(plan, memory, fs)
   let state = newSessionState()
+  state.messageSeq = max(state.messageSeq, restored.lastSeq)
   if plan.decision.rebuildsSessionRuntime and not plan.oldAskInbox.isNil:
     plan.oldAskInbox.addLastNoWait("__DONKEY_ASK_CANCELLED__")
   if plan.decision.rebuildsSessionRuntime and not plan.oldInbox.isNil:
@@ -301,7 +315,8 @@ proc startSessionOrchestrator*(plan: EnsureSessionPlan;
                              streamRouting = bootstrap.streamRouting,
                              process = process, attachments = attachments,
                              journal = journal, botPersonas = botPersonas,
-                             activity = plan.entry[].activity)
+                             activity = plan.entry[].activity,
+                             initialHistory = restored.history)
 
 func sessionTaskMsg(msg: InboundMessage; msgId: string;
                      recentContext = ""): AgentMessage =

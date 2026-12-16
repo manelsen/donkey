@@ -700,6 +700,47 @@ proc runTests*() =
 
       check reply.text == "pong"
 
+    test "initialHistory seeds the actor before the first turn":
+      let tmpDir = getTempDir() / "donkey_test_orch_initial_history"
+      removeDir(tmpDir)
+      defer: removeDir(tmpDir)
+
+      type Captured = ref object
+        seen: seq[ChatMessage]
+
+      proc doTest(dir: string): Future[seq[ChatMessage]] {.async.} =
+        let userDir = dir / "u-history"
+        createDir(userDir)
+        writeFile(userDir / "USER.md", "# Bob")
+        let mem      = MdFileAdapter(paddocksDir: dir)
+        let inbox    = newAsyncQueue[AgentMessage]()
+        let outbox   = newAsyncQueue[OutboundMessage]()
+        let captured = Captured()
+        proc capture(req: CompletionRequest): Result[CompletionResponse, string] {.gcsafe.} =
+          captured.seen = req.messages
+          ok(CompletionResponse(text: "pong", inputTokens: 1, outputTokens: 1))
+        var session = makeSessionEntry()
+        session.inbox = inbox
+        var initial = newHistory()
+        initial.addUser("restored user")
+        initial.addAssistant("restored assistant")
+        let orchFut = runOrchestrator(
+          inbox, addr session, outbox, mem.toRuntimePort(), capture,
+          newStdHttpAdapter().toRuntimePort(), StreamFactory(), @[], @[], userDir,
+          newSessionState(), env = fastDebounce(), fs = newFsAdapter(),
+          initialHistory = initial)
+        await inbox.put(newTaskMsg("req-history", tkUserMsg, "u-history", "nova pergunta"))
+        discard await outbox.get()
+        await inbox.put(newCancelMsg())
+        await orchFut
+        return captured.seen
+
+      let seen = waitFor doTest(tmpDir)
+      check seen.len >= 3
+      check seen[0].text == "restored user"
+      check seen[1].text == "restored assistant"
+      check seen[^1].text.contains("nova pergunta")
+
     test "brand-new api user skips onboarding and gets a terminal answer":
       let tmpDir = getTempDir() / "donkey_test_orch_api_new_user"
       removeDir(tmpDir)
