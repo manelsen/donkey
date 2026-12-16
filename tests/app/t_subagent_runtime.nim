@@ -277,6 +277,37 @@ proc runTests*() =
       waitFor sleepAsync(chronos.milliseconds(20))
       check entry.inbox.len == 0
 
+    test "await_subagent after delivery removes the queued completion":
+      let base = subagentBase / "background-late-await"
+      removeDir(base)
+      defer: removeDir(base)
+      var entry = SessionEntry(inbox: newAsyncQueue[AgentMessage]())
+      var parent = makeParent(base, textComplete)
+      parent.session = addr entry
+      let mgr = newSubagentManager(testWorkspace())
+      attachSubagentRuntime(parent, mgr)
+      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx)
+          {.gcsafe, raises: [].} =
+        discard enqueueSubagentCompletion(p, res)
+
+      let started = waitFor executeNativeTool(
+        spawnCall("deliver then await", "\"wait\":false"),
+        parent, SessionState(), @[])
+      let id = parseJson(started.text)["subagent_id"].getStr()
+      var delivered = false
+      for _ in 0 ..< 500:
+        if entry.inbox.len > 0:
+          delivered = true
+          break
+        waitFor sleepAsync(chronos.milliseconds(2))
+      check delivered
+      ## The completion is already queued: awaiting it must consume that task,
+      ## not leave the same result to run again as a separate turn.
+      let awaited = waitFor executeNativeTool(
+        awaitCall(id), parent, SessionState(), @[])
+      check parseJson(awaited.text)["status"].getStr() == "completed"
+      check entry.inbox.len == 0
+
     test "list reports status and cancel is idempotent":
       let base = subagentBase / "list"
       removeDir(base)

@@ -620,6 +620,31 @@ proc enqueueSubagentCompletion*(parent: NativeCtx; res: SubagentResult): bool
                     " error=" & delivered.error)
   delivered.isOk
 
+proc discardQueuedCompletion(inbox: AsyncQueue[AgentMessage];
+                             subagentId: string) {.gcsafe, raises: [].} =
+  ## The completion rail and an explicit await may both target the same child.
+  ## Await runs inside the parent turn, so the inbox is not being consumed:
+  ## drain it, drop the queued completion (if any) and put the rest back in
+  ## order. This keeps a late await from leaving a duplicate turn behind.
+  if inbox == nil:
+    return
+  let target = "subagent-" & subagentId
+  var pending: seq[AgentMessage]
+  var removed = false
+  while true:
+    let item =
+      try:
+        inbox.popFirstNoWait()
+      except AsyncQueueEmptyError:
+        break
+    if not removed and item.kind == amkTask and
+        item.taskKind == tkSubagentResult and item.id == target:
+      removed = true
+    else:
+      pending.add item
+  for item in pending:
+    discard tryAddLastNoWait(inbox, item)
+
 proc spawn*(mgr: SubagentManager; parent: NativeCtx;
             request: SubagentRequest; fanoutId = "";
             fanoutIndex = -1): Future[SubagentSpawnResult] {.async.} =
@@ -746,6 +771,8 @@ proc awaitSubagent*(mgr: SubagentManager; subagentId: string;
   let rt = mgr.children[subagentId]
   ## An explicit wait owns the result; do not also deliver it as a new turn.
   rt.background = false
+  if rt.parent.session != nil:
+    discardQueuedCompletion(rt.parent.session[].inbox, subagentId)
   if not rt.future.isNil and not rt.future.finished():
     let waitMs = max(1_000'i64, rt.limits.maxDurationMs + 5_000'i64)
     let deadline = nowMs() + waitMs

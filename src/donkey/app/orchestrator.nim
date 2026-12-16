@@ -1108,6 +1108,11 @@ proc handleActorTask(globalOutbox: AsyncQueue[OutboundMessage];
   ## question in that path.
   if msg.taskKind in {tkHeartbeat, tkSchedule, tkSubagentResult} and
       not onboarding_runtime.safeHasCompletedBootstrap(memory, uid):
+    ## A background subagent completion is not an onboarding question: with no
+    ## turn to run it in, surface it to the user instead of dropping it.
+    if msg.taskKind == tkSubagentResult:
+      await onboarding_runtime.sendReplyText(
+        globalOutbox, uid, msg.channel, msg.replyTo, msg.payload)
     return
 
   ## The journal record is removed when the turn returns, answered, failed
