@@ -1,6 +1,8 @@
 import donkey/domain/a2a/a2a_client_pure
 import std/[json, os, sequtils, strutils, unittest]
+import chronos
 import donkey/adapters/memory/md_file
+import donkey/ports/memory
 import donkey/adapters/provider/runtime_builder
 import donkey/core/pipeops
 import donkey/app/session_bootstrap
@@ -17,6 +19,12 @@ when defined(withPostgres):
   import db_connector/db_postgres
   import donkey/adapters/memory/magma_graph
   import donkey/adapters/memory/magma_memory_adapter
+
+proc e34RuntimeBuilder(spec: ProviderSpec): ProviderBundle {.gcsafe, nimcall.} =
+  ## Reports the spec the async path built through the completion error.
+  ProviderBundle(completeFn: proc(req: CompletionRequest):
+      Result[CompletionResponse, string] {.gcsafe, raises: [].} =
+    err(spec.providerName & "/" & spec.modelName))
 
 proc runTests*() =
   suite "session_bootstrap":
@@ -383,6 +391,39 @@ model = "gemini-2.5-flash"
       useA2aAgents(@[A2aAgent(name: "planner", url: "https://p/a2a", tokenEnv: "T", host: "p")])
       let tool = nativeSessionTools().filterIt(it.name == DelegateToolName)
       check tool.len == 1 and "planner" in tool[0].schemaJson
+
+    test "E34: loadContext é lido uma vez e o preferencesMd chega aos builders":
+      ## loadSessionContext lê o contexto; withSessionCompleteFn reutiliza
+      ## plan.preferencesMd em vez de ler o port de novo.
+      type LoadCounter = ref object
+        loads: int
+      let counter = LoadCounter()
+      let userId = UserId("u-e34")
+      let paddockDir = getTempDir() / "donkey_session_bootstrap_e34"
+      let memory = MemoryRuntimePort(
+        loadContext: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+          inc counter.loads
+          UserContext(userId: userId, preferencesMd: """
+provider = "gemini"
+model = "gemini-2.5-flash"
+"""),
+        paddockDir: proc(userId: UserId): string {.gcsafe, raises: [].} = paddockDir)
+      defer: setCredentialForTest("GEMINI_API_KEY", "")
+      setCredentialForTest("GEMINI_API_KEY", "test-gemini-key")
+      let plan = (loadSessionContext(memory, userId) |> loadSessionBootstrapPlan) |>->
+        withSessionCompleteFn(nil, e34RuntimeBuilder, memory, userId,
+                              ProviderDefaults(), nil, nil, nil, nil, nil,
+                              mediaReader = "")
+      check counter.loads == 1
+      check plan.preferencesMd.contains("gemini-2.5-flash")
+      let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "oi")])
+      let routed = plan.streamRouting.route(req)
+      check routed.isSome
+      check routed.get.providerName == "gemini"
+      check routed.get.modelName == "gemini-2.5-flash"
+      let answered = waitFor plan.asyncCompleteFn(req)
+      check answered.isErr
+      check answered.error == "gemini/gemini-2.5-flash"
 
     test "loadSessionBootstrapPlan maps context fields":
       let plan = loadSessionBootstrapPlan(SessionContext(
