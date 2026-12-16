@@ -108,21 +108,55 @@ proc runTests*() =
       check req.messages[0].text.count("</turn_context>") == 1
       check req.messages[0].text.endsWith("</turn_context>\n\noi")
 
-    test "a context kept with its message is sent with it on every later request (append-only)":
+    test "a kept turn context expires after its turn, while the history keeps it":
       var h = newHistory()
       h.addUser("oi")
       h[^1].turnContext = "lembrança do turno 1"
       h.addAssistant("olá")
       let first = buildPrompt("Base.", h, "")
+      check "lembrança do turno 1" in first.messages[0].text
+
       h.addUser("e agora?")
       h[^1].turnContext = "lembrança do turno 2"
       let second = buildPrompt("Base.", h, "")
-      ## the earlier turn is the same bytes in both requests
-      check second.messages[0].text == first.messages[0].text
-      check "lembrança do turno 1" in second.messages[0].text
+      ## the earlier turn is never sent with its recall again
+      check second.messages[0].text == "oi"
+      check "lembrança do turno 1" notin second.messages[0].text
+      ## the current turn keeps its own
       check second.messages[2].text.endsWith("e agora?")
       check "lembrança do turno 2" in second.messages[2].text
-      check h[0].text == "oi"                     ## the message itself is as written
+      ## storage stays append-only: only the prompt expires
+      check h[0].text == "oi"
+      check h[0].turnContext == "lembrança do turno 1"
+
+      ## ten turns later the first recall is still gone
+      for i in 3 .. 12:
+        h.addUser("turno " & $i)
+        h[^1].turnContext = "lembrança do turno " & $i
+      let later = buildPrompt("Base.", h, "")
+      check later.messages[0].text == "oi"
+      check "lembrança do turno 1" notin later.messages[0].text
+      check "lembrança do turno 12" in later.messages[^1].text
+
+    test "the current turn keeps the context recalled for it":
+      var h = newHistory()
+      h.addUser("pesquisa isso")
+      h[^1].turnContext = "lembrança atual"
+      let req = buildPrompt("Base.", h, "")
+      check req.messages[0].text.startsWith("<turn_context>")
+      check "lembrança atual" in req.messages[0].text
+      check req.messages[0].text.endsWith("pesquisa isso")
+
+    test "messages without a turn context are unchanged":
+      var h = newHistory()
+      h.addUser("oi")
+      h.addAssistant("olá")
+      h.addUser("e agora?")
+      let req = buildPrompt("Base.", h, "")
+      check req.system == "Base."
+      check req.messages[0].text == "oi"
+      check req.messages[1].text == "olá"
+      check req.messages[2].text == "e agora?"
 
     test "tool rounds of the same turn keep the context on the person's message":
       var h = newHistory()
