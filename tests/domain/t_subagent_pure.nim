@@ -117,6 +117,41 @@ proc runTests*() =
       let cancelled = SubagentResult(subagentId: "sub-9", status: ssCancelled)
       check "cancelado" in formatSubagentCompletion(cancelled)
 
+    test "delivered completions are bounded and queryable after pruning":
+      var delivered = initDeliveredCompletions(limit = 2)
+      delivered.rememberDelivered(SubagentResult(subagentId: "sub-1",
+        status: ssCompleted, text: "one", inputTokens: 1, outputTokens: 2))
+      delivered.rememberDelivered(SubagentResult(subagentId: "sub-2",
+        status: ssFailed, text: "two"))
+      check delivered.deliveredResult("sub-1").text == "one"
+      ## Re-recording the same id updates it in place instead of growing.
+      delivered.rememberDelivered(SubagentResult(subagentId: "sub-1",
+        status: ssCompleted, text: "one updated"))
+      check delivered.entries.len == 2
+      check delivered.deliveredResult("sub-1").text == "one updated"
+      ## The limit evicts the oldest entry, not the newest.
+      delivered.rememberDelivered(SubagentResult(subagentId: "sub-3",
+        status: ssCompleted, text: "three"))
+      check delivered.entries.len == 2
+      check delivered.deliveredResult("sub-1").subagentId.len == 0
+      check delivered.deliveredResult("sub-2").text == "two"
+      check delivered.deliveredResult("sub-3").text == "three"
+
+    test "an already delivered note keeps status and usage, not the payload":
+      let delivered = SubagentResult(subagentId: "sub-9", status: ssCompleted,
+                                     text: "resultado final", toolCalls: 4,
+                                     inputTokens: 10, outputTokens: 5,
+                                     durationMs: 120)
+      let note = alreadyDeliveredNote(delivered)
+      check note.subagentId == "sub-9"
+      check note.status == ssCompleted
+      check note.toolCalls == 4
+      check note.inputTokens == 10
+      check note.outputTokens == 5
+      check note.durationMs == 120
+      check "already delivered" in note.text
+      check "resultado final" notin note.text
+
     test "structured results always carry the contract fields":
       let res = SubagentResult(
         subagentId: "sub-1",

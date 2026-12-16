@@ -126,6 +126,7 @@ type
     maxConcurrent: int
     closed:        bool
     workspace:     SubagentWorkspacePort
+    deliveredResults: DeliveredCompletions
     onBackgroundComplete*: BackgroundCompletionFn
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -548,6 +549,7 @@ proc runChild(mgr: SubagentManager; rt: SubagentRuntime) {.async.} =
       if mgr.onBackgroundComplete != nil and
           mgr.onBackgroundComplete(rt.result, rt.parent):
         rt.delivered = true
+        mgr.deliveredResults.rememberDelivered(rt.result)
     ## Removal does not happen here: the future is still running inside its
     ## own finally, so `childSettled` is false. `finalizeWhenSettled` (and the
     ## fan-out supervisor) remove after settlement through `finalizeChild`.
@@ -605,6 +607,7 @@ proc newSubagentManager*(workspace: SubagentWorkspacePort = SubagentWorkspacePor
     fanouts: initTable[string, FanoutState](),
     maxConcurrent: max(1, maxConcurrent),
     workspace: workspace,
+    deliveredResults: initDeliveredCompletions(),
   )
 
 proc enqueueSubagentCompletion*(parent: NativeCtx; res: SubagentResult): bool
@@ -740,6 +743,9 @@ proc awaitSubagent*(mgr: SubagentManager; subagentId: string;
                     userId: string; userInterrupt: uint64):
                     Future[SubagentResult] {.async.} =
   if subagentId notin mgr.children:
+    let delivered = mgr.deliveredResults.deliveredResult(subagentId)
+    if delivered.subagentId.len > 0:
+      return alreadyDeliveredNote(delivered)
     return SubagentResult(
       subagentId: subagentId,
       status: ssFailed,
@@ -751,15 +757,7 @@ proc awaitSubagent*(mgr: SubagentManager; subagentId: string;
   ## same payload twice. The check and the flag write are one event-loop step,
   ## so the child's completion path cannot interleave between them.
   if rt.delivered:
-    return SubagentResult(
-      subagentId: subagentId,
-      status: rt.status,
-      text: "The background result was already delivered as a new turn.",
-      toolCalls: rt.result.toolCalls,
-      inputTokens: rt.result.inputTokens,
-      outputTokens: rt.result.outputTokens,
-      durationMs: rt.result.durationMs,
-    )
+    return alreadyDeliveredNote(rt.result)
   rt.background = false
   if not rt.future.isNil and not rt.future.finished():
     let waitMs = max(1_000'i64, rt.limits.maxDurationMs + 5_000'i64)

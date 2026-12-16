@@ -68,6 +68,13 @@ type
     lastActivityMs*: int64
     usage*:         SubagentUsage
 
+  ## Bounded memory of results already delivered as new turns. A later
+  ## `await_subagent` can explain the delivery even after the child runtime
+  ## was pruned, without replaying the payload.
+  DeliveredCompletions* = object
+    entries*: seq[SubagentResult]  ## oldest first
+    limit*:   int
+
   BudgetDecision* = enum
     bdOk
     bdCancelled
@@ -281,6 +288,45 @@ func resolveSubagentTools*(requested: openArray[string]):
         result.unknown.add(name)
     elif name notin result.tools:
       result.tools.add(name)
+
+func initDeliveredCompletions*(limit = 64): DeliveredCompletions =
+  DeliveredCompletions(entries: @[], limit: max(1, limit))
+
+func rememberDelivered*(delivered: var DeliveredCompletions;
+                        res: SubagentResult) =
+  ## Re-recording an id updates it in place; the oldest entry is evicted once
+  ## the limit is crossed.
+  if res.subagentId.len == 0:
+    return
+  for i in 0 ..< delivered.entries.len:
+    if delivered.entries[i].subagentId == res.subagentId:
+      delivered.entries[i] = res
+      return
+  delivered.entries.add res
+  while delivered.entries.len > delivered.limit:
+    delivered.entries.delete(0)
+
+func deliveredResult*(delivered: DeliveredCompletions;
+                      subagentId: string): SubagentResult =
+  for res in delivered.entries:
+    if res.subagentId == subagentId:
+      return res
+  SubagentResult()
+
+func alreadyDeliveredNote*(res: SubagentResult): SubagentResult =
+  ## What an await gets when the completion already became a new turn: status
+  ## and usage are preserved, the payload is not repeated.
+  SubagentResult(
+    subagentId:   res.subagentId,
+    status:       res.status,
+    text:         "The background result was already delivered as a new turn.",
+    toolCalls:    res.toolCalls,
+    inputTokens:  res.inputTokens,
+    outputTokens: res.outputTokens,
+    durationMs:   res.durationMs,
+    costUsd:      res.costUsd,
+    hasCost:      res.hasCost,
+  )
 
 func formatSubagentCompletion*(res: SubagentResult): string =
   ## Payload for the new turn created when a background child finishes.
