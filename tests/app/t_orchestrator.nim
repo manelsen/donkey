@@ -948,6 +948,76 @@ proc runTests*() =
 
       check reply.text == "pong"
 
+    test "a subagent result is processed as a new agent turn":
+      ## `tkSubagentResult` is delivered by the background completion rail and
+      ## must pass the same actor gate as a heartbeat or scheduled task.
+      let tmpDir = getTempDir() / "donkey_test_orch_subagent_result"
+      removeDir(tmpDir)
+      defer: removeDir(tmpDir)
+
+      proc doTest(dir: string): Future[OutboundMessage] {.async.} =
+        let userDir = dir / "u-subagent"
+        createDir(userDir)
+        writeFile(userDir / "USER.md", "# Bob")
+        let mem    = MdFileAdapter(paddocksDir: dir)
+        let inbox  = newAsyncQueue[AgentMessage]()
+        let outbox = newAsyncQueue[OutboundMessage]()
+        var session = makeSessionEntry()
+        session.inbox = inbox
+        let state = newSessionState()
+        let orchFut = runOrchestrator(inbox, addr session, outbox, mem.toRuntimePort(), stubComplete,
+                                   newStdHttpAdapter().toRuntimePort(), StreamFactory(), @[], @[],
+                                   dir / "u-subagent", state, env = fastDebounce())
+        await inbox.put(newTaskMsg("subagent-sub-1", tkSubagentResult, "u-subagent",
+          "[Subagente sub-1 completed]\n\nresultado final"))
+        let reply = await outbox.get()
+        await inbox.put(newCancelMsg())
+        await orchFut
+        return reply
+
+      let reply = waitFor doTest(tmpDir)
+
+      check reply.text == "pong"
+
+    test "subagent result during onboarding is surfaced, not dropped":
+      ## A background completion is not an onboarding question: with nobody to
+      ## answer it as a turn, it must still reach the user instead of vanishing.
+      let tmpDir = getTempDir() / "donkey_test_orch_subagent_onboarding"
+      removeDir(tmpDir)
+      defer: removeDir(tmpDir)
+
+      proc doTest(dir: string): Future[(OutboundMessage, int)] {.async.} =
+        let userDir = dir / "u-subagent-new"
+        createDir(userDir)
+        let mem = MdFileAdapter(paddocksDir: dir)
+        let inbox = newAsyncQueue[AgentMessage]()
+        let outbox = newAsyncQueue[OutboundMessage]()
+        var providerCalls = 0
+        let countingComplete =
+          proc(req: CompletionRequest): Result[CompletionResponse, string] {.gcsafe.} =
+            {.cast(gcsafe).}: inc providerCalls
+            ok(CompletionResponse(text: "pong", inputTokens: 1, outputTokens: 1))
+        var session = makeSessionEntry()
+        session.inbox = inbox
+        let state = newSessionState()
+        let orchFut = runOrchestrator(inbox, addr session, outbox, mem.toRuntimePort(), countingComplete,
+                                   newStdHttpAdapter().toRuntimePort(), StreamFactory(), @[], @[],
+                                   dir / "u-subagent-new", state, env = fastDebounce())
+        await inbox.put(newTaskMsg("subagent-sub-2", tkSubagentResult, "u-subagent-new",
+          "[Subagente sub-2 completed]\n\nresultado final"))
+        let replyFut = outbox.get()
+        let arrived = await withTimeout(replyFut, 5.seconds)
+        await inbox.put(newCancelMsg())
+        await orchFut
+        if not arrived:
+          raise newException(ValueError, "subagent result was dropped")
+        return (await replyFut, providerCalls)
+
+      let (reply, providerCalls) = waitFor doTest(tmpDir)
+
+      check "resultado final" in reply.text
+      check providerCalls == 0
+
     test "heartbeat is ignored while onboarding is still pending":
       let tmpDir = getTempDir() / "donkey_test_orch_heartbeat_onboarding_guard"
       removeDir(tmpDir)

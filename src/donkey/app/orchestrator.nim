@@ -38,6 +38,7 @@ import ../core/tooling/tool_loop
 import ../domain/agent_message
 import ../domain/gateway/identity_pure
 import ../domain/memory/capture_pure
+import ../domain/subagent_pure
 import ../domain/turn_trace_pure
 import ./turn_traces
 import ./proactive_runtime
@@ -147,6 +148,7 @@ func turnKindLabel(kind: TaskKind): string =
   of tkUserMsg: "user"
   of tkSchedule: "schedule"
   of tkHeartbeat: "heartbeat"
+  of tkSubagentResult: "subagent"
   else: ($kind)[2 .. ^1].toLowerAscii
 
 # ── Orchestrator state and pipe ops ────────────────────────────────────────────
@@ -1098,12 +1100,19 @@ proc handleActorTask(globalOutbox: AsyncQueue[OutboundMessage];
       withoutCompletedBootstrapTarget(msg.channel, msg.replyTo)
   if controlResult.handled and msg.taskKind == tkUserMsg:
     saveNumberedSession(memory, uid, sessionId, state, result.history)
-  if controlResult.handled or msg.taskKind notin {tkUserMsg, tkHeartbeat, tkSchedule}:
+  if controlResult.handled or
+      msg.taskKind notin {tkUserMsg, tkHeartbeat, tkSchedule, tkSubagentResult}:
     return
-  ## Background tasks (heartbeat, scheduled) only run for a user that finished
-  ## onboarding: there is nobody to answer an onboarding question in that path.
-  if msg.taskKind in {tkHeartbeat, tkSchedule} and
+  ## Background tasks (heartbeat, scheduled, subagent result) only run for a
+  ## user that finished onboarding: there is nobody to answer an onboarding
+  ## question in that path.
+  if msg.taskKind in {tkHeartbeat, tkSchedule, tkSubagentResult} and
       not onboarding_runtime.safeHasCompletedBootstrap(memory, uid):
+    ## A background subagent completion is not an onboarding question: with no
+    ## turn to run it in, surface it to the user instead of dropping it.
+    if msg.taskKind == tkSubagentResult:
+      await onboarding_runtime.sendReplyText(
+        globalOutbox, uid, msg.channel, msg.replyTo, msg.payload)
     return
 
   ## The journal record is removed when the turn returns, answered, failed
@@ -1325,6 +1334,10 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
   stateRuntime.journal = journal
   stateRuntime.botPersonas = botPersonas
   stateRuntime.subagents = newSubagentManager(subagentWorkspace)
+  stateRuntime.subagents.onBackgroundComplete = proc(res: SubagentResult;
+                                                      parent: NativeCtx): bool
+      {.gcsafe, raises: [].} =
+    enqueueSubagentCompletion(parent, res)
   stateRuntime.stopGeneration = currentSessionStopGeneration()
   let sessionId   = $nowMs()
   stateRuntime.sessionId = sessionId

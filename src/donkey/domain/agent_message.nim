@@ -27,6 +27,7 @@ type
     tkReasoningToggle    ## toggle chain-of-thought visibility
     tkHeartbeat          ## periodic proactive task from HEARTBEAT.md
     tkSchedule           ## proactive task fired by a persisted schedule (US-005)
+    tkSubagentResult     ## background subagent completion delivered as a new turn
                          ## appended last: existing ordinals are part of the
                          ## message contract and must not move
 

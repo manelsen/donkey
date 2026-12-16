@@ -12,9 +12,11 @@ import donkey/core/log
 import donkey/core/pipeops
 import donkey/core/security/approval
 import donkey/core/types
+import donkey/domain/agent_message
 import donkey/domain/memory/session_search_pure
 import donkey/domain/message
 import donkey/domain/subagent_pure
+import donkey/app/session_manager
 import donkey/ports/approval
 import donkey/ports/memory
 import donkey/ports/provider
@@ -214,6 +216,98 @@ proc runTests*() =
       check awaited.handled
       check parseJson(awaited.text)["status"].getStr() == "completed"
       check parseJson(awaited.text)["text"].getStr() == "child answer"
+
+    test "background completion is enqueued as a new parent task":
+      let base = subagentBase / "background-delivery"
+      removeDir(base)
+      defer: removeDir(base)
+      var entry = SessionEntry(inbox: newAsyncQueue[AgentMessage]())
+      var parent = makeParent(base, textComplete)
+      parent.session = addr entry
+      let mgr = newSubagentManager(testWorkspace())
+      attachSubagentRuntime(parent, mgr)
+      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx): bool
+          {.gcsafe, raises: [].} =
+        enqueueSubagentCompletion(p, res)
+
+      let started = waitFor executeNativeTool(
+        spawnCall("finish in background", "\"wait\":false"),
+        parent, SessionState(), @[])
+      check started.handled
+      var delivered = false
+      for _ in 0 ..< 500:
+        if entry.inbox.len > 0:
+          delivered = true
+          break
+        waitFor sleepAsync(chronos.milliseconds(2))
+      check delivered
+      let msg = waitFor entry.inbox.get()
+      check msg.kind == amkTask
+      check msg.taskKind == tkSubagentResult
+      check msg.channel == ckCli
+      check "background" in msg.payload or "child answer" in msg.payload
+      ## Exactly one delivery: the completion rail must not enqueue again.
+      waitFor sleepAsync(chronos.milliseconds(20))
+      check entry.inbox.len == 0
+
+    test "await_subagent suppresses the background delivery":
+      let base = subagentBase / "background-awaited"
+      removeDir(base)
+      defer: removeDir(base)
+      var entry = SessionEntry(inbox: newAsyncQueue[AgentMessage]())
+      var parent = makeParent(base, textComplete)
+      parent.asyncCompleteFn = slowAsyncComplete
+      parent.session = addr entry
+      let mgr = newSubagentManager(testWorkspace())
+      attachSubagentRuntime(parent, mgr)
+      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx): bool
+          {.gcsafe, raises: [].} =
+        enqueueSubagentCompletion(p, res)
+
+      let started = waitFor executeNativeTool(
+        spawnCall("await before completion", "\"wait\":false"),
+        parent, SessionState(), @[])
+      check started.handled
+      let id = parseJson(started.text)["subagent_id"].getStr()
+      let awaited = waitFor executeNativeTool(
+        awaitCall(id), parent, SessionState(), @[])
+      check awaited.handled
+      check parseJson(awaited.text)["status"].getStr() == "completed"
+      ## The explicit wait owns the result; nothing is delivered as a new turn.
+      waitFor sleepAsync(chronos.milliseconds(20))
+      check entry.inbox.len == 0
+
+    test "await_subagent after delivery returns a note, not a duplicate":
+      let base = subagentBase / "background-late-await"
+      removeDir(base)
+      defer: removeDir(base)
+      var entry = SessionEntry(inbox: newAsyncQueue[AgentMessage]())
+      var parent = makeParent(base, textComplete)
+      parent.session = addr entry
+      let mgr = newSubagentManager(testWorkspace())
+      attachSubagentRuntime(parent, mgr)
+      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx): bool
+          {.gcsafe, raises: [].} =
+        enqueueSubagentCompletion(p, res)
+
+      let started = waitFor executeNativeTool(
+        spawnCall("deliver then await", "\"wait\":false"),
+        parent, SessionState(), @[])
+      let id = parseJson(started.text)["subagent_id"].getStr()
+      var delivered = false
+      for _ in 0 ..< 500:
+        if entry.inbox.len > 0:
+          delivered = true
+          break
+        waitFor sleepAsync(chronos.milliseconds(2))
+      check delivered
+      ## The completion is already queued: awaiting it must not replay the
+      ## same payload on top of the turn that is about to run.
+      let awaited = waitFor executeNativeTool(
+        awaitCall(id), parent, SessionState(), @[])
+      check parseJson(awaited.text)["status"].getStr() == "completed"
+      check "already delivered" in parseJson(awaited.text)["text"].getStr()
+      check entry.inbox.len == 1
 
     test "list reports status and cancel is idempotent":
       let base = subagentBase / "list"

@@ -317,6 +317,7 @@ func parseSpawnSubagentContext*(j: JsonNode): Result[SpawnSubagentContext, strin
       context: context,
       tools: tools,
       limits: limits,
+      background: not wait,
     ),
     wait: wait,
   ))
