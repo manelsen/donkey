@@ -208,6 +208,22 @@ thinking = "medium"
       check recent.contains("User: segunda")
       check recent.contains("Assistant: resposta 2")
 
+    test "loadRecentContext keeps a media tool marker":
+      let tmpDir = getTempDir() / "donkey_recent_media"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      let userId = UserId("u-recent-media")
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      var history = newHistory()
+      history.addUser("manda o radar")
+      history.addAssistantWithToolCalls("", @[ToolCallRequest(
+        id: "t1", name: "send_file", inputJson: "{}")])
+      history.addToolResult("t1", "send_file", "File sent: attachments/radar.pdf")
+      memory.saveSession(userId, "100", history)
+      let recent = loadRecentContext(memory.toRuntimePort(), newFsAdapter(), userId)
+      check recent.contains("Assistant: [sent a file: attachments/radar.pdf]")
+
     test "loadRecentContext lê a cauda do transcript, não o arquivo inteiro":
       type Counter = ref object
         wholeReads: int

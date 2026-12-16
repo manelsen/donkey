@@ -18,6 +18,7 @@ import ../domain/a2a/a2a_client_pure
 import ./credential_runtime
 export credential_runtime.detectProviderAvailability
 import ../domain/agent_message
+import ../domain/memory/capture_pure
 import ../domain/message
 import ../domain/media/inbound_pure
 import ../domain/reply_context_pure
@@ -559,10 +560,20 @@ proc appendRecentMessages(content: string; limit: int;
     try:
       let j = parseJson(raw)
       let role = j.getOrDefault("role").getStr("").toLowerAscii()
-      if role notin ["user", "assistant"]:
+      if role notin ["user", "assistant", "tool"]:
         continue
       let text = j.getOrDefault("text").getStr("").strip()
       let imageUrl = j.getOrDefault("imageUrl").getStr("").strip()
+      if role == "tool":
+        ## A delivered file/voice is an assistant-side event the person saw,
+        ## even though the tool message itself has no assistant text.
+        let note = mediaToolNote(text)
+        if note.len == 0:
+          continue
+        lines.add("Assistant: [" & note & "]")
+        if lines.len >= limit:
+          break
+        continue
       if text.len == 0 and imageUrl.len == 0:
         continue
       let label = if role == "user": "User" else: "Assistant"

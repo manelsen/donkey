@@ -37,6 +37,28 @@ proc runTests*() =
       check not shouldSkipAutoMemoryCapture(
         "Prefiro respostas curtas e sem elogio.", "Combinado, sem elogio.")
 
+    test "media tool results become durable text notes":
+      check mediaToolNote("File sent: attachments/radar.pdf") ==
+        "sent a file: attachments/radar.pdf"
+      check mediaToolNote("Voice reply ready.") == "sent a voice reply"
+      check mediaToolNote("pwd") == ""
+      check mediaToolNote("") == ""
+      check mediaToolNote("[tool_result name=\"send_file\" status=\"output\"]\n" &
+        "File sent: attachments/radar.pdf\n[/tool_result]") ==
+        "sent a file: attachments/radar.pdf"
+      check mediaToolNotes(["pwd", "File sent: radar.pdf",
+                            "Voice reply ready."]) ==
+        "- sent a file: radar.pdf\n- sent a voice reply"
+      check responseForCapture("", ["File sent: radar.pdf"]) ==
+        "- sent a file: radar.pdf"
+      check responseForCapture("Enviei.", ["File sent: radar.pdf"]) ==
+        "Enviei.\n- sent a file: radar.pdf"
+      check responseForCapture("Enviei.", ["pwd"]) == "Enviei."
+      ## A media-only turn is no longer "empty" for the capture policy.
+      check shouldSkipAutoMemoryCapture("manda o radar", "") 
+      check not shouldSkipAutoMemoryCapture("manda o radar",
+        mediaToolNotes(["File sent: radar.pdf"]))
+
     test "clip keeps short text and marks truncation on long text":
       check clipAutoMemoryCapture("  curto  ") == "curto"
       let clipped = clipAutoMemoryCapture(repeat("a", AutoMemoryCaptureMaxChars + 50))

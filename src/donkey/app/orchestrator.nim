@@ -962,6 +962,16 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
 
   # Capture the turn into long-term memory. The policy (what counts as
   # substantive, how each side is clipped) lives in domain/memory/capture_pure.
+  ## Media sent through a tool is not assistant text, but it is part of the
+  ## answer: add a text note so a media-only turn is still remembered.
+  let turnAdded =
+    if loopResult.history.len > history.len: loopResult.history[history.len .. ^1]
+    else: @[]
+  var toolTexts: seq[string]
+  for added in turnAdded:
+    if added.role == roleTool:
+      toolTexts.add added.text
+  let capturedResponse = responseForCapture(loopResult.finalText, toolTexts)
   ## A failed turn is decided first: whatever text it carries is not an
   ## answer, so it is kept as an unanswered message, never as a normal turn.
   if loopResult.providerFailed:
@@ -971,10 +981,10 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
         formatUnansweredMemoryEntry(turnSetup.userText, result.sessionId),
         turnOrigin(result.sessionId)).isOkOr:
           log.warn("auto memory capture: " & error)
-  elif not shouldSkipAutoMemoryCapture(turnSetup.userText, loopResult.finalText):
+  elif not shouldSkipAutoMemoryCapture(turnSetup.userText, capturedResponse):
     onboarding_runtime.safeAppendMemory(
       memory, turnSetup.uid,
-      formatAutoMemoryEntry(turnSetup.userText, loopResult.finalText, result.sessionId),
+      formatAutoMemoryEntry(turnSetup.userText, capturedResponse, result.sessionId),
       turnOrigin(result.sessionId)).isOkOr:
         log.warn("auto memory capture: " & error)
 
