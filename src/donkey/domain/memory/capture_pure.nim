@@ -71,6 +71,46 @@ func isOperationalFailure*(responseText: string): bool =
       return true
   false
 
+func mediaToolNote*(text: string): string =
+  ## Text marker for a tool that delivered media. The outbound media itself is
+  ## not text, so without this note a media-only turn looks empty both to the
+  ## recent-context summary and to automatic memory capture. A tool result is
+  ## normally wrapped in a `[tool_result name="..."]` envelope, so the marker
+  ## is recognised inside it (and as a bare line in tests/legacy records).
+  let trimmed = text.strip
+  let sendFile = trimmed.startsWith("File sent:") or
+    trimmed.contains("[tool_result name=\"send_file\"")
+  let voice = trimmed == "Voice reply ready." or
+    trimmed.contains("[tool_result name=\"text_to_speech\"")
+  for line in trimmed.splitLines:
+    let candidate = line.strip
+    if sendFile and candidate.startsWith("File sent:"):
+      let shown = candidate["File sent:".len .. ^1].strip
+      return if shown.len > 0: "sent a file: " & shown else: "sent a file"
+    if voice and candidate == "Voice reply ready.":
+      return "sent a voice reply"
+  ""
+
+func mediaToolNotes*(texts: openArray[string]): string =
+  ## One line per media delivery, in the order the tools answered.
+  for text in texts:
+    let note = mediaToolNote(text)
+    if note.len == 0:
+      continue
+    if result.len > 0:
+      result.add '\n'
+    result.add "- " & note
+
+func responseForCapture*(finalText: string; toolTexts: openArray[string]): string =
+  ## The answer text plus the media deliveries of the turn: a media-only turn
+  ## has no final text but still deserves a memory entry.
+  result = finalText.strip
+  let notes = mediaToolNotes(toolTexts)
+  if notes.len > 0:
+    if result.len > 0:
+      result.add '\n'
+    result.add notes
+
 func shouldSkipAutoMemoryCapture*(userText, responseText: string): bool =
   isTrivialUserText(userText) or responseText.strip.len == 0 or
     isOperationalFailure(responseText)
