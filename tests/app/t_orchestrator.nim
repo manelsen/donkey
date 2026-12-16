@@ -948,6 +948,37 @@ proc runTests*() =
 
       check reply.text == "pong"
 
+    test "a subagent result is processed as a new agent turn":
+      ## `tkSubagentResult` is delivered by the background completion rail and
+      ## must pass the same actor gate as a heartbeat or scheduled task.
+      let tmpDir = getTempDir() / "donkey_test_orch_subagent_result"
+      removeDir(tmpDir)
+      defer: removeDir(tmpDir)
+
+      proc doTest(dir: string): Future[OutboundMessage] {.async.} =
+        let userDir = dir / "u-subagent"
+        createDir(userDir)
+        writeFile(userDir / "USER.md", "# Bob")
+        let mem    = MdFileAdapter(paddocksDir: dir)
+        let inbox  = newAsyncQueue[AgentMessage]()
+        let outbox = newAsyncQueue[OutboundMessage]()
+        var session = makeSessionEntry()
+        session.inbox = inbox
+        let state = newSessionState()
+        let orchFut = runOrchestrator(inbox, addr session, outbox, mem.toRuntimePort(), stubComplete,
+                                   newStdHttpAdapter().toRuntimePort(), StreamFactory(), @[], @[],
+                                   dir / "u-subagent", state, env = fastDebounce())
+        await inbox.put(newTaskMsg("subagent-sub-1", tkSubagentResult, "u-subagent",
+          "[Subagente sub-1 completed]\n\nresultado final"))
+        let reply = await outbox.get()
+        await inbox.put(newCancelMsg())
+        await orchFut
+        return reply
+
+      let reply = waitFor doTest(tmpDir)
+
+      check reply.text == "pong"
+
     test "heartbeat is ignored while onboarding is still pending":
       let tmpDir = getTempDir() / "donkey_test_orch_heartbeat_onboarding_guard"
       removeDir(tmpDir)

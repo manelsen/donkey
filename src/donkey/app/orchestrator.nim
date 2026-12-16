@@ -38,6 +38,7 @@ import ../core/tooling/tool_loop
 import ../domain/agent_message
 import ../domain/gateway/identity_pure
 import ../domain/memory/capture_pure
+import ../domain/subagent_pure
 import ../domain/turn_trace_pure
 import ./turn_traces
 import ./proactive_runtime

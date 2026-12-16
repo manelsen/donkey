@@ -15,6 +15,7 @@ import chronos/asyncsync
 import ../core/log
 import ../core/agent_events
 import ../core/pipeops
+import ../infra/queue/nonblocking
 import ../domain/agent_message
 import ../domain/message
 import ../domain/subagent_pure
@@ -611,10 +612,13 @@ proc enqueueSubagentCompletion*(parent: NativeCtx; res: SubagentResult): bool
   ## non-blocking and the parent actor consumes it only between its turns.
   if parent.session == nil or parent.session[].inbox == nil:
     return false
-  parent.session[].inbox.addLastNoWait(newTaskMsg(
+  let delivered = tryAddLastNoWait(parent.session[].inbox, newTaskMsg(
     "subagent-" & res.subagentId, tkSubagentResult, $parent.uid,
     formatSubagentCompletion(res), parent.channel, parent.replyTo))
-  true
+  if delivered.isErr:
+    parent.log.warn("subagent completion not delivered id=" & res.subagentId &
+                    " error=" & delivered.error)
+  delivered.isOk
 
 proc spawn*(mgr: SubagentManager; parent: NativeCtx;
             request: SubagentRequest; fanoutId = "";

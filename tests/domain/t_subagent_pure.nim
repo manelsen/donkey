@@ -2,6 +2,7 @@
 
 import std/[json, strutils, unittest]
 import donkey/domain/subagent_pure
+import donkey/domain/tools/ptc_pure
 
 proc runTests*() =
   suite "subagent_pure":
@@ -33,6 +34,20 @@ proc runTests*() =
       for i in 0 .. SubagentMaxRequestedTools:
         tooMany.add("session_search")
       check resolveSubagentTools(tooMany).error.len > 0
+
+    test "PTC in a child is the intersection with the child's tools":
+      ## execute_code is opt-in, but the script inside it can only reach the
+      ## read-only PTC allowlist intersected with what the child itself got.
+      let childTools =
+        resolveSubagentTools(@["execute_code", "read_file", "web_search"]).tools
+      check "execute_code" in childTools
+      let allowed = ptcAllowedTools(childTools, true, childTools)
+      check "read_file" in allowed
+      check "web_search" in allowed
+      check "execute_code" notin allowed
+      ## A parent-only tool never enters the child's script allowlist.
+      check ptcAllowedTools(@["read_file", "bash"], true, childTools) ==
+        @["read_file"]
 
     test "limits are clamped and zero means default":
       let defaults = defaultSubagentLimits()

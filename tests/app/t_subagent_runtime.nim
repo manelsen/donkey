@@ -246,6 +246,36 @@ proc runTests*() =
       check msg.taskKind == tkSubagentResult
       check msg.channel == ckCli
       check "background" in msg.payload or "child answer" in msg.payload
+      ## Exactly one delivery: the completion rail must not enqueue again.
+      waitFor sleepAsync(chronos.milliseconds(20))
+      check entry.inbox.len == 0
+
+    test "await_subagent suppresses the background delivery":
+      let base = subagentBase / "background-awaited"
+      removeDir(base)
+      defer: removeDir(base)
+      var entry = SessionEntry(inbox: newAsyncQueue[AgentMessage]())
+      var parent = makeParent(base, textComplete)
+      parent.asyncCompleteFn = slowAsyncComplete
+      parent.session = addr entry
+      let mgr = newSubagentManager(testWorkspace())
+      attachSubagentRuntime(parent, mgr)
+      mgr.onBackgroundComplete = proc(res: SubagentResult; p: NativeCtx)
+          {.gcsafe, raises: [].} =
+        discard enqueueSubagentCompletion(p, res)
+
+      let started = waitFor executeNativeTool(
+        spawnCall("await before completion", "\"wait\":false"),
+        parent, SessionState(), @[])
+      check started.handled
+      let id = parseJson(started.text)["subagent_id"].getStr()
+      let awaited = waitFor executeNativeTool(
+        awaitCall(id), parent, SessionState(), @[])
+      check awaited.handled
+      check parseJson(awaited.text)["status"].getStr() == "completed"
+      ## The explicit wait owns the result; nothing is delivered as a new turn.
+      waitFor sleepAsync(chronos.milliseconds(20))
+      check entry.inbox.len == 0
 
     test "list reports status and cancel is idempotent":
       let base = subagentBase / "list"
