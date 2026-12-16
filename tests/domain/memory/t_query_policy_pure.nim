@@ -22,8 +22,16 @@ proc runTests*() =
 
     test "the temporal policy has a name a router can ask for":
       check classifyQuery("what did we say yesterday?") == temporalPolicy()
-      check classifyQuery("what is my wifi password?") == defaultPolicy()
+      check classifyQuery("what is my wifi password?") == generalPolicy()
       check temporalPolicy().intent == qiTemporal
+
+    test "a general question gets a small recency weight":
+      let p = classifyQuery("what is my wifi password?")
+      check p.intent == qiSemantic
+      check p.temporalWeight > 0.0
+      check p.temporalWeight < temporalPolicy().temporalWeight
+      check p.semanticWeight + p.lexicalWeight + p.temporalWeight +
+            p.neighborWeight == 1.0
 
     test "a question about order or a date ranks by meaning and words":
       ## "Which came first?" needs both events found by what they are, not
@@ -38,10 +46,12 @@ proc runTests*() =
                     "what was the discount on my first purchase?"]:
         check classifyQuery(query) == defaultPolicy()
 
-    test "entity and causal wording do not change the policy":
-      check classifyQuery("who is Alice?") == defaultPolicy()
-      check classifyQuery("why did the deployment roll back?") == defaultPolicy()
-      check classifyQuery("programming languages") == defaultPolicy()
+    test "entity and causal wording stay non-temporal":
+      for query in ["who is Alice?", "why did the deployment roll back?",
+                    "programming languages"]:
+        check classifyQuery(query).intent == qiSemantic
+        check classifyQuery(query).temporalWeight < temporalPolicy().temporalWeight
+        check classifyQuery(query) != temporalPolicy()
 
     test "questions about a recent period are recognised in Portuguese":
       for query in ["o que falamos ontem?", "e anteontem?", "qual foi o Último deploy?",

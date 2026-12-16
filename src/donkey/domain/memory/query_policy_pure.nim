@@ -37,6 +37,17 @@ const
   ## recentemente.
   RecentPeriodStems = ["recent"]
 
+  ## Words that ask about order, a date or a position in the conversation.
+  ## Recency would bury the two events the question wants to compare, so these
+  ## keep the pure meaning+terms policy (bench/search/RESULTS.md).
+  OrderOrDateWords = [
+    "first", "before", "after", "when", "then", "earlier", "previous",
+    "prior", "order", "chronological",
+    "primeiro", "primeira", "antes", "depois", "quando", "anterior",
+    "ordem", "cronologica",
+  ]
+  OrderOrDateStems = ["chronolog", "primeir"]
+
 func defaultPolicy*(): QueryPolicy =
   ## Meaning and literal terms weigh the same: names, error messages and
   ## file names are found by their words, paraphrases by their embedding.
@@ -47,6 +58,12 @@ func temporalPolicy*(): QueryPolicy =
   ## Recency and the memories next to the hits join meaning and terms.
   QueryPolicy(intent: qiTemporal, semanticWeight: 0.30, lexicalWeight: 0.20,
               temporalWeight: 0.40, neighborWeight: 0.10)
+
+func generalPolicy*(): QueryPolicy =
+  ## Any other question: meaning and terms dominate, recency only breaks
+  ## near-ties instead of pulling an unrelated old memory to the top.
+  QueryPolicy(intent: qiSemantic, semanticWeight: 0.45, lexicalWeight: 0.45,
+              temporalWeight: 0.10, neighborWeight: 0.0)
 
 func asksAboutRecentPeriod*(query: string): bool =
   ## Matches whole words, not substrings: "contem" holds "ontem" and
@@ -59,12 +76,25 @@ func asksAboutRecentPeriod*(query: string): bool =
         return true
   false
 
+func asksAboutOrderOrDate*(query: string): bool =
+  ## Whole words or known stems that ask for order/position in time.
+  for word in queryTerms(query):
+    if word in OrderOrDateWords:
+      return true
+    for stem in OrderOrDateStems:
+      if word.startsWith(stem):
+        return true
+  false
+
 func classifyQuery*(query: string): QueryPolicy =
   ## A query about a recent period, or naming a relative date ("há 3 dias"),
-  ## also ranks by recency and pulls in the memories next to its hits; any
-  ## other query, including one about order or a date, ranks by meaning and
-  ## words. (Whether a relative date is present does not depend on "now".)
+  ## also ranks by recency and pulls in the memories next to its hits. A
+  ## question about order or a date keeps meaning and words only; anything
+  ## else gets a small recency weight. (Whether a relative date is present
+  ## does not depend on "now".)
   if asksAboutRecentPeriod(query) or relativeWindow(query, 0).isSome:
     temporalPolicy()
-  else:
+  elif asksAboutOrderOrDate(query):
     defaultPolicy()
+  else:
+    generalPolicy()

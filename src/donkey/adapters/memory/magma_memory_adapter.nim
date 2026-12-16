@@ -72,7 +72,7 @@ when defined(withPostgres) or defined(withSqlite):
       recentTopKMultiplier: 4,
       rerankPoolSize: 24,
       rerankWeight: 0.85'f32,
-      minScoreRatio: 0.0'f32,
+      minScoreRatio: 0.35'f32,
     )
 
   func clampUnit(score: float32): float32 =
@@ -570,9 +570,11 @@ when defined(withPostgres) or defined(withSqlite):
     let recentNodes = a.graph.queryByTimeRange(uid, 0, nowSec + 1,
                                                limit = recentTopK,
                                                nodeType = NtMemory)
-    if policy.intent == qiTemporal:
+    if policy.temporalWeight > 0.0'f32:
       ## A relative date ("há 3 dias", "last week") names a period: recency
-      ## counts inside it, not over all time, where today would win.
+      ## counts inside it, not over all time, where today would win. The
+      ## weight, not the intent, decides whether the recent list is fused: a
+      ## general query has qiSemantic intent but a small recency weight.
       let window = relativeWindow(query, nowSec)
       let temporalNodes =
         if window.isSome:
