@@ -211,9 +211,9 @@ const
 const
   WebSearchToolName* = "web_search"
   WebSearchToolDescription* =
-    "Search the web using Brave Search API. " &
+    "Search the web using the Tavily Search API. " &
     "Returns titles, URLs, and descriptions for the top results. " &
-    "Requires BRAVE_API_KEY environment variable."
+    "Requires TAVILY_API_KEY environment variable."
   WebSearchToolSchema* =
     "{\"type\":\"object\",\"properties\":{" &
     "\"query\":{\"type\":\"string\",\"description\":\"Search query\"}," &

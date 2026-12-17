@@ -282,7 +282,7 @@ proc buildNativeCtx*(uid: UserId;
     completeFn:   completeFn,
     http:         http,
     fs:           fs,
-    braveApiKey:  webSearchKey(),
+    searchApiKey: webSearchKey(),
     env:          cfg.env,
     webAllowlist: cfg.webAllowlist,
     toolWebPolicy: cfg.toolWebPolicy,

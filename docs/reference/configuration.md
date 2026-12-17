@@ -181,7 +181,7 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `AWS_REGION` / `AWS_DEFAULT_REGION` | Bedrock region (default `us-east-1`) |
 | `BEDROCK_BASE_URL` | Override the Bedrock runtime endpoint |
 | `MISTRAL_BASE_URL` | Override the Mistral endpoint (base URL; `/chat/completions` is appended) |
-| `BRAVE_API_KEY` | Enables `web_search` via Brave Search |
+| `TAVILY_API_KEY` | Enables `web_search` via Tavily Search |
 
 Example:
 
@@ -258,7 +258,7 @@ read_only_rootfs = true
 ```bash
 TELEGRAM_BOT_TOKEN=...
 ZAI_CODING_API_KEY=...
-BRAVE_API_KEY=...   # optional
+TAVILY_API_KEY=...   # optional
 ```
 
 Validation and startup:

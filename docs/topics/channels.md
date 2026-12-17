@@ -796,7 +796,7 @@ Snapshot
 --------
 - storage: SQLite-first MAGMA (/home/user/.donkey/state/magma.sqlite)
 - default model: smart routing
-- web search: disabled (set BRAVE_API_KEY to enable web_search)
+- web search: disabled (set TAVILY_API_KEY to enable web_search)
 - sandbox: mode=oci, runtime=docker, network=off, rootfs=ro, host-fallback=off
 ```
 

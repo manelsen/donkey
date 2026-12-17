@@ -83,7 +83,7 @@ type
     isGroup*:       bool     ## a conversa é de grupo (a aprovação vai ao privado, E20.5)
     dmTarget*:      string   ## destino DM do dono no canal, quando há grupo
     http*:         httpPort.HttpRuntimePort
-    braveApiKey*:  string
+    searchApiKey*: string
     env*:          Environment  ## the snapshot tool settings are read from
     webAllowlist*: seq[string]
     toolWebPolicy*: seq[cfgTypes.ToolWebPolicy]
@@ -156,7 +156,7 @@ proc normalizedErrorMessage*(text: string): string =
 func isOperationalErrorText*(text: string): bool =
   text.startsWith("Error:") or
   text.startsWith("HTTP error ") or
-  text.startsWith("Brave API error ")
+  text.startsWith("Tavily API error ")
 
 proc handledOutcome*(text: string): NativeToolResult {.gcsafe, raises: [].} =
   if isOperationalErrorText(text):

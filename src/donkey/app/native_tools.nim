@@ -4,7 +4,7 @@
 ##   fs_tools       — paddock resolution, bash
 ##   text_tools      — hashline anchors, HTML stripping, todo_write
 ##   search_tools    — find, grep (with log.warn on errors)
-##   web_tools       — fetch, Brave web_search
+##   web_tools       — fetch, Tavily web_search
 ##   utility_tools   — calc, render_mermaid, inspect_image
 ##   task_tools      — task/job spawning, skill management
 ##

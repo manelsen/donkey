@@ -687,7 +687,7 @@ proc spawn*(mgr: SubagentManager; parent: NativeCtx;
   childCtx.budget = usage
   childCtx.budgetLimits = limits
   if "web_search" notin childTools.names:
-    childCtx.braveApiKey = ""
+    childCtx.searchApiKey = ""
   childCtx.spawnSubagent = nil
   childCtx.awaitSubagent = nil
   childCtx.listSubagents = nil

@@ -115,7 +115,7 @@ proc buildAboutText*(memory: MdFileAdapter;
     else:
       "Markdown paddocks"
   let webSearch =
-    if credentialSet("BRAVE_API_KEY"): "enabled"
+    if credentialSet("TAVILY_API_KEY"): "enabled"
     else: "disabled"
   var channels: seq[string] = @[]
   if credentialSet("TELEGRAM_BOT_TOKEN"): channels.add("Telegram")

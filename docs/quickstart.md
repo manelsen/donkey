@@ -34,7 +34,7 @@ It also:
 
 - detects a usable OCI runtime and writes it into `[sandbox].runtime`
 - keeps the hardened sandbox defaults
-- offers optional Brave Search setup for the `web_search` tool
+- offers optional Tavily Search setup for the `web_search` tool
 - asks for the instance-wide default provider/model used before a user picks one
 - prints the exact `doctor` and `start` commands at the end
 
@@ -61,7 +61,7 @@ Your generated `donkey.env` will contain only the tokens and keys you supplied. 
 ```bash
 TELEGRAM_BOT_TOKEN=YOUR_BOT_TOKEN_HERE
 ZAI_CODING_API_KEY=YOUR_PROVIDER_KEY_HERE
-BRAVE_API_KEY=YOUR_BRAVE_SEARCH_KEY   # optional, enables web_search
+TAVILY_API_KEY=YOUR_TAVILY_SEARCH_KEY   # optional, enables web_search
 GITHUB_TOKEN=YOUR_GITHUB_TOKEN        # optional, enables the read-only github tool
 ```
 
@@ -95,7 +95,7 @@ This checks:
 - the active storage path and default provider/model
 - sandbox policy
 - availability of the configured OCI runtime
-- provider, channel, and optional Brave Search credentials
+- provider, channel, and optional Tavily Search credentials
 
 ## 4. Start
 
