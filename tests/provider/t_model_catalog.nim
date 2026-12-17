@@ -22,6 +22,25 @@ proc runTests*() =
       check parsed[1].modelName == "paid-model"
       check parsed[2].modelName == "prefixed-model"
 
+    test "parseSimpleListCatalog puts zero-priced models first":
+      ## MartLLM publishes per-model pricing; a paid model listed first must
+      ## not stay ahead of a free one.
+      let body = """
+{"data":[
+  {"id":"paid/model","pricing":{"input_usd":1.5,"output_usd":3.0},"available":true},
+  {"id":"free/model","pricing":{"input_usd":0,"output_usd":0},"available":true},
+  {"id":"gone/model","pricing":{"input_usd":0.5,"output_usd":1.0},"available":false}
+]}
+"""
+      let parsed = parseSimpleListCatalog("martllm", body).get()
+      check parsed[0].modelName == "free/model"
+      check parsed[0].isFree
+      check not parsed[1].isFree
+      ## Paid models keep their label order; the unavailable one is marked.
+      check parsed[1].modelName == "gone/model"
+      check parsed[1].available == false
+      check parsed[2].available
+
     test "parseSimpleListCatalog accepts nested data list":
       let body = """
 {"data":{"list":[
