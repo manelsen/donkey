@@ -1,7 +1,7 @@
-## web_tools.nim — HTTP fetch and Brave web search.
+## web_tools.nim — HTTP fetch and Tavily web search.
 ##
 ## performFetch retrieves and sanitises text from public URLs.
-## performWebSearch queries the Brave Search API.
+## performWebSearch queries the Tavily Search API.
 
 import std/[json, math, strutils, uri]
 import ../../core/pipeops
@@ -128,9 +128,9 @@ proc performFetchStructured*(http: httpPort.HttpRuntimePort;
   except Exception as e:  ## effect boundary: callee raises are unannotated
     operationalErrorToolResult(e.msg)
 
-# ── web_search (Brave) ────────────────────────────────────────────────────────
+# ── web_search (Tavily) ───────────────────────────────────────────────────────
 
-const BraveSearchUrl = "https://api.search.brave.com/res/v1/web/search"
+const TavilySearchUrl = "https://api.tavily.com/search"
 
 proc performWebSearch*(query: string; count: int;
                        apiKey: string;
@@ -138,30 +138,37 @@ proc performWebSearch*(query: string; count: int;
                        allowRules: seq[cfgTypes.WebAccessRule] = @[];
                        fallbackAllowlist: seq[string] = @[]): string {.gcsafe, raises: [].} =
   if apiKey.len == 0:
-    return "Error: BRAVE_API_KEY not configured. Set the environment variable."
+    return "Error: TAVILY_API_KEY not configured. Set the environment variable."
   try:
-    let url     = BraveSearchUrl & "?q=" & encodeUrl(query) & "&count=" & $min(count, 20)
+    let url = TavilySearchUrl
     if not isAllowedPublicUrl(url, allowRules, fallbackAllowlist):
       return buildUrlAccessError(url, allowRules, fallbackAllowlist, "web_search")
+    let body = %* {
+      "query": query,
+      "max_results": min(max(count, 1), 20),
+      "search_depth": "basic",
+      "include_answer": false,
+    }
     let headers = @[
-      ("X-Subscription-Token", apiKey),
-      ("Accept",               "application/json"),
+      ("Authorization", "Bearer " & apiKey),
+      ("Content-Type",  "application/json"),
+      ("Accept",        "application/json"),
     ]
     var resp: Result[HttpResponse, string]
-    try: resp = http.get(url, headers)
+    try: resp = http.post(url, $body, headers)
     except CatchableError as e: return "Error: " & e.msg
     if resp.isErr: return "Error: " & resp.error
     if resp.value.status != 200:
-      return "Brave API error " & $resp.value.status
+      return "Tavily API error " & $resp.value.status
     let j = parseJson(resp.value.body)
-    let webResults = j.getOrDefault("web").getOrDefault("results")
-    if webResults == nil or webResults.kind != JArray or webResults.len == 0:
+    let results = j.getOrDefault("results")
+    if results == nil or results.kind != JArray or results.len == 0:
       return "(no results)"
     var lines: seq[string] = @[]
-    for item in webResults:
+    for item in results:
       let title = item.getOrDefault("title").getStr("(no title)")
       let url2  = item.getOrDefault("url").getStr("")
-      let desc  = item.getOrDefault("description").getStr("")
+      let desc  = item.getOrDefault("content").getStr("")
       lines.add(title & "\n" & url2 & "\n" & desc)
     lines.join("\n\n")
   except Exception as e:  ## effect boundary: callee raises are unannotated

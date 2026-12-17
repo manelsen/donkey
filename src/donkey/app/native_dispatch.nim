@@ -625,7 +625,7 @@ proc executeWebNativeTool(tc: ToolCallRequest;
       return handledError(error)
     let rules = toolWebRules(ctx, WebSearchToolName)
     return webToolResult(await runWeb(WebToolJob(kind: wtkSearch, query: searchCtx.query,
-      count: searchCtx.count, apiKey: ctx.braveApiKey, rules: rules,
+      count: searchCtx.count, apiKey: ctx.searchApiKey, rules: rules,
       allowlist: ctx.webAllowlist), ctx))
   of DelegateToolName:
     return await delegateToAgent(ctx, j)

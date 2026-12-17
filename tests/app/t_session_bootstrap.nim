@@ -488,12 +488,12 @@ model = "gemini-2.5-flash"
       ]:
         check bundled.tools.anyIt(it.name == name)
 
-    test "nativeSessionTools only exposes web_search when Brave is configured":
-      defer: setCredentialForTest("BRAVE_API_KEY", "")
-      setCredentialForTest("BRAVE_API_KEY", "")
+    test "nativeSessionTools only exposes web_search when Tavily is configured":
+      defer: setCredentialForTest("TAVILY_API_KEY", "")
+      setCredentialForTest("TAVILY_API_KEY", "")
       check not nativeSessionTools().anyIt(it.name == WebSearchToolName)
 
-      setCredentialForTest("BRAVE_API_KEY", "test-brave-key")
+      setCredentialForTest("TAVILY_API_KEY", "test-tavily-key")
       check nativeSessionTools().anyIt(it.name == WebSearchToolName)
 
     test "no tool grants a permission; revoke_permission is the only one (E21.3 sweep)":

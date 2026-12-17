@@ -82,8 +82,8 @@ proc githubToken*(): string {.gcsafe, raises: [].} =
   credentialValue("GITHUB_TOKEN")
 
 proc webSearchKey*(): string {.gcsafe, raises: [].} =
-  ## The Brave Search key behind the web_search tool; "" when it is off.
-  credentialValue("BRAVE_API_KEY")
+  ## The Tavily Search key behind the web_search tool; "" when it is off.
+  credentialValue("TAVILY_API_KEY")
 
 func firstCredential*(env: Environment; envNames: openArray[string]): string =
   ## The first value over the names, single or plural; "" when none is set.

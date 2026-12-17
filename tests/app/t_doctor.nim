@@ -244,13 +244,13 @@ proc runTests*() =
       check "Snapshot" in summary
       check "SQLite-first MAGMA" in summary
       check "smart routing" in summary
-      check "disabled (set BRAVE_API_KEY" in summary
+      check "disabled (set TAVILY_API_KEY" in summary
       check "mode=oci" in summary
 
     test "doctor summary reflects configured defaults and pg runtime":
       let cfg = DonkeyConfig(
         env: environmentOf({"DONKEY_PG_DSN": "postgres://localhost/test",
-                            "BRAVE_API_KEY": "brave-key"}),
+                            "TAVILY_API_KEY": "tavily-key"}),
         home: "/tmp/donkey-home",
         defaultProvider: "zai-coding",
         defaultModel: "glm-4.7",
@@ -263,7 +263,7 @@ proc runTests*() =
       let summary = buildDoctorSummary(cfg)
       check "PostgreSQL-backed MAGMA" in summary
       check "zai-coding / glm-4.7" in summary
-      check "enabled via Brave Search" in summary
+      check "enabled via Tavily Search" in summary
 
   # ── provider credentials ──────────────────────────────────────────────────────
 

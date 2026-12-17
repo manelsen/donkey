@@ -103,7 +103,7 @@ type
 
 func buildEnvContent*(providers: seq[ProviderSecret];
                       channels: seq[(string, string)];
-                      braveApiKey = ""): string =
+                      tavilyApiKey = ""): string =
   ## Generates donkey.env content from wizard answers.
   ## providers: seq of (provider_name, source_env_name, api_key)
   ## channels: seq of (channel_name, token)
@@ -139,8 +139,8 @@ func buildEnvContent*(providers: seq[ProviderSecret];
       writtenEnv.add envVar
       result &= envVar & "=" & provKey & "\n"
   result &= "\n# Optional web search\n"
-  result &= "# Used by the `web_search` tool (Brave Search API)\n"
-  result &= "BRAVE_API_KEY=" & braveApiKey & "\n"
+  result &= "# Used by the `web_search` tool (Tavily Search API)\n"
+  result &= "TAVILY_API_KEY=" & tavilyApiKey & "\n"
   result &= "\n# Channels\n"
   result &= "TELEGRAM_BOT_TOKEN="   & channelToken(channels, "telegram") & "\n"
   result &= "DISCORD_BOT_TOKEN="    & channelToken(channels, "discord")  & "\n"
@@ -151,14 +151,14 @@ func buildEnvContent*(providers: seq[ProviderSecret];
 
 func buildEnvContent*(providers: seq[(string, string)];
                       channels: seq[(string, string)];
-                      braveApiKey = ""): string =
+                      tavilyApiKey = ""): string =
   ## Backwards-compatible form: (provider_name, api_key) without a source env
   ## name. The key is written under the provider's first descriptor env name.
   var secrets: seq[ProviderSecret]
   for (provName, provKey) in providers:
     secrets.add((provider: provName, envName: providerEnvVar(provName),
                  key: provKey))
-  buildEnvContent(secrets, channels, braveApiKey)
+  buildEnvContent(secrets, channels, tavilyApiKey)
 
 proc configDirPath*(): string =
   getConfigDir() / ConfigDirName
@@ -368,15 +368,15 @@ proc runSetupWizard*(fs: FsRuntimePort; home: string; env: Environment) =
 
   # ── [1.6/3] Web search ─────────────────────────────────────────────────────
   echo "Busca web opcional"
-  echo "  O tool `web_search` usa a Brave Search API."
-  echo "  Se você preencher `BRAVE_API_KEY`, o agente poderá pesquisar na web."
-  let existingBrave = env.get("BRAVE_API_KEY")
-  let braveApiKey =
-    if existingBrave.len > 0:
-      echo "    (usando BRAVE_API_KEY do ambiente)"
-      existingBrave
+  echo "  O tool `web_search` usa a Tavily Search API."
+  echo "  Se você preencher `TAVILY_API_KEY`, o agente poderá pesquisar na web."
+  let existingTavily = env.get("TAVILY_API_KEY")
+  let tavilyApiKey =
+    if existingTavily.len > 0:
+      echo "    (usando TAVILY_API_KEY do ambiente)"
+      existingTavily
     else:
-      askSecret("  Brave Search API key  (enter para pular)")
+      askSecret("  Tavily Search API key  (enter para pular)")
   echo ""
 
   # ── [2/3] Canais ────────────────────────────────────────────────────────────
@@ -447,7 +447,7 @@ proc runSetupWizard*(fs: FsRuntimePort; home: string; env: Environment) =
     return
   echo "  ✓ " & tomlPath
 
-  let envContent = buildEnvContent(providers, channels, braveApiKey)
+  let envContent = buildEnvContent(providers, channels, tavilyApiKey)
   fs.writePrivate(envPath, envContent).isOkOr:
     echo "  ✗ " & envPath & ": " & error
     return

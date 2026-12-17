@@ -17,6 +17,10 @@ proc mockHttp(status: int; body: string; errMsg = ""): HttpRuntimePort =
       if errMsg.len > 0:
         return err(errMsg)
       ok(HttpResponse(status: status, body: body)),
+    post: proc(url, reqBody: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
+      if errMsg.len > 0:
+        return err(errMsg)
+      ok(HttpResponse(status: status, body: body)),
   )
 
 proc redirectHttp(location: string): HttpRuntimePort =
@@ -36,9 +40,24 @@ proc redirectHttp(location: string): HttpRuntimePort =
 proc runTests*() =
   suite "structured web tools":
 
-    test "Brave responses without web results are reported as empty":
+    test "Tavily responses without results are reported as empty":
       check performWebSearch("current news", 5, "test-key",
                              mockHttp(200, """{"type":"search"}""")) == "(no results)"
+
+    test "a non-positive count still asks for one result":
+      var sent = ""
+      let http = HttpRuntimePort(
+        post: proc(url, body: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
+          sent = body
+          ok(HttpResponse(status: 200, body: """{"results":[]}""")),
+      )
+      discard performWebSearch("nim", 0, "test-key", http)
+      check parseJson(sent)["max_results"].getInt() == 1
+
+    test "Tavily results are rendered as title, url and content":
+      let body = """{"results":[{"title":"Nim docs","url":"https://nim-lang.org","content":"A linguagem."}]}"""
+      check performWebSearch("nim", 5, "test-key", mockHttp(200, body)) ==
+        "Nim docs\nhttps://nim-lang.org\nA linguagem."
 
     test "performFetchStructured returns text body envelope":
       let parsed = parse(performFetchStructured(mockHttp(200, "<p>Hello structured web</p>"),

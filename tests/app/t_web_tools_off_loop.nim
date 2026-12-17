@@ -15,6 +15,8 @@ proc mockHttp(status: int; body: string): HttpRuntimePort =
     get: proc(url: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
       ok(HttpResponse(status: status, body: body)),
     getNoRedirect: proc(url: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
+      ok(HttpResponse(status: status, body: body)),
+    post: proc(url, reqBody: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
       ok(HttpResponse(status: status, body: body)))
 
 proc runTests*() =
@@ -41,7 +43,7 @@ proc runTests*() =
     test "a search job answers like performWebSearch":
       let job = WebToolJob(kind: wtkSearch, query: "nim", count: 3, apiKey: "k")
       check runWebToolJob(job, mockHttp(200, """{"type":"search"}""")).text == "(no results)"
-      check "BRAVE_API_KEY" in runWebToolJob(WebToolJob(kind: wtkSearch, query: "x"),
+      check "TAVILY_API_KEY" in runWebToolJob(WebToolJob(kind: wtkSearch, query: "x"),
                                              mockHttp(200, "{}")).text
 
 when isMainModule:

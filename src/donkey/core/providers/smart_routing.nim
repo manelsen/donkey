@@ -257,7 +257,10 @@ func buildRoutingSignals*(prefs: SmartRoutingPrefs;
     thinking: normalizeThinking(prefs.thinking),
   )
 
-func isAvailable(availability: ProviderAvailability; providerName: string): bool =
+func isProviderAvailable*(availability: ProviderAvailability;
+                          providerName: string): bool =
+  ## Whether the provider has a usable credential in this availability
+  ## snapshot. The one table the routing and the /models window both read.
   case providerName
   of "openrouter": availability.openrouter
   of "anthropic": availability.anthropic
@@ -282,6 +285,10 @@ func isAvailable(availability: ProviderAvailability; providerName: string): bool
   of "martllm", "mart": availability.martllm
   of "freeai", "free-ai": availability.freeai
   else: false
+
+func isAvailable(availability: ProviderAvailability; providerName: string): bool =
+  ## One table only: `isProviderAvailable` is the source of truth.
+  isProviderAvailable(availability, providerName)
 
 # ── Catalog-driven routing helpers ────────────────────────────────────────────
 

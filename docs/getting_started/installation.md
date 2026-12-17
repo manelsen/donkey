@@ -78,7 +78,7 @@ That command now:
 - auto-selects a usable OCI runtime when available
 - keeps the hardened sandbox defaults
 - asks for the instance-wide default provider/model
-- offers optional Brave Search setup for `web_search`
+- offers optional Tavily Search setup for `web_search`
 
 If you prefer a manual setup, copy the example files:
 
@@ -113,7 +113,7 @@ read_only_rootfs = true
 ```bash
 TELEGRAM_BOT_TOKEN=YOUR_TELEGRAM_BOT_TOKEN
 ZAI_CODING_API_KEY=YOUR_PROVIDER_KEY
-BRAVE_API_KEY=YOUR_BRAVE_SEARCH_KEY   # optional, enables web_search
+TAVILY_API_KEY=YOUR_TAVILY_SEARCH_KEY   # optional, enables web_search
 ```
 
 Fill in only the tokens and keys you actually use.
@@ -138,7 +138,7 @@ Fill in only the tokens and keys you actually use.
 
 `doctor` verifies config parsing, storage wiring, sandbox policy, runtime
 availability, the effective default provider/model, and optional credentials
-such as `BRAVE_API_KEY` when you want the `web_search` tool to work.
+such as `TAVILY_API_KEY` when you want the `web_search` tool to work.
 
 ## Running
 

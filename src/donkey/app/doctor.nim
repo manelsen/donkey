@@ -145,10 +145,10 @@ proc defaultModelSummary*(cfg: DonkeyConfig): string =
     "smart routing"
 
 proc webSearchSummary*(env: Environment): string =
-  if env.get("BRAVE_API_KEY").len > 0:
-    "enabled via Brave Search"
+  if env.get("TAVILY_API_KEY").len > 0:
+    "enabled via Tavily Search"
   else:
-    "disabled (set BRAVE_API_KEY to enable web_search)"
+    "disabled (set TAVILY_API_KEY to enable web_search)"
 
 proc buildDoctorSummary*(cfg: DonkeyConfig;
                          devMode = false): string =
@@ -235,7 +235,7 @@ proc checkProviderRow*(env: Environment; row: DoctorProviderRow): DiagResult =
 const AuxKeyChecks = [
   ("Telegram",       "TELEGRAM_BOT_TOKEN"),
   ("Discord",        "DISCORD_BOT_TOKEN"),
-  ("Brave Search",   "BRAVE_API_KEY"),
+  ("Tavily Search",  "TAVILY_API_KEY"),
 ]
 
 proc checkPromptCache*(fs: FsRuntimePort; paddocksDir: string;
