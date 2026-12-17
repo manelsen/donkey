@@ -26,6 +26,9 @@ const
   DefaultModelAzure*       = "gpt-4.1"
     ## On Azure the model is the operator's deployment name; this is only a
     ## common one. Set the deployment in the preferences (`model = ...`).
+  DefaultModelSubQ*        = "subq-savant-latest"
+  DefaultModelMartLLM*     = "deepseek/deepseek-v4-flash"
+  DefaultModelFreeAi*      = "auto"
   DefaultModelFireworks*   = "accounts/fireworks/models/kimi-k2p6"
     ## Donkey's choice, not a Hermes default: this is
     ## `fallback_models[0]` in the Fireworks profile

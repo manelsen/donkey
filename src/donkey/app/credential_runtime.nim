@@ -232,6 +232,9 @@ proc detectProviderAvailability*(): ProviderAvailability {.gcsafe, raises: [].} 
     bedrock: providerConfigured("bedrock"),
     alibaba: providerConfigured("alibaba"),
     fireworks: providerConfigured("fireworks"),
+    subq: providerConfigured("subq"),
+    martllm: providerConfigured("martllm"),
+    freeai: providerConfigured("freeai"),
     # Azure needs its resource URL as well as the key.
     azure: providerConfigured("azure") and
            descriptorBaseUrl(descriptorOr("azure")).len > 0,

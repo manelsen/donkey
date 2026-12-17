@@ -18,6 +18,9 @@ const
   ## does not carry every aggregator/free variant; only env names and the Ollama
   ## base URL come from the descriptor table.
   OpenRouterModelsEndpoint = "https://openrouter.ai/api/v1/models"
+  SubQModelsEndpoint = "https://api.subq.ai/v1/models"
+  MartLlmModelsEndpoint = "https://api.martllm.com/v1/models"
+  FreeAiModelsEndpoint = "https://www.freeai.com/api/v1/models"
   GroqModelsEndpoint = "https://api.groq.com/openai/v1/models"
   AnthropicModelsEndpoint = "https://api.anthropic.com/v1/models"
   GeminiModelsEndpoint = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -695,6 +698,20 @@ proc buildModelCatalogLoader*(env: Environment;
       loadOpencodeGoCatalog(env.catalogEnvValue("opencode-go"), http)
     of "zen", "opencode-zen":
       loadZenCatalog(http, env.catalogEnvValue("zen"))
+    of "subq":
+      let parser: CatalogParser = proc(json: JsonNode): Result[seq[ModelCatalogEntry], string] {.gcsafe.} =
+        parseSimpleListCatalog("subq", $json)
+      ## The list is public: no key needed to see the models.
+      fetchHttpCatalog(http, SubQModelsEndpoint, @[], parser)
+    of "martllm", "mart":
+      let parser: CatalogParser = proc(json: JsonNode): Result[seq[ModelCatalogEntry], string] {.gcsafe.} =
+        parseSimpleListCatalog("martllm", $json)
+      fetchHttpCatalog(http, MartLlmModelsEndpoint, @[], parser)
+    of "freeai", "free-ai":
+      let parser: CatalogParser = proc(json: JsonNode): Result[seq[ModelCatalogEntry], string] {.gcsafe.} =
+        parseSimpleListCatalog("freeai", $json)
+      fetchWithApiKey(http, FreeAiModelsEndpoint,
+                      env.catalogEnvValue("freeai"), parser)
     of "ollama":
       loadOllamaCatalog(env.catalogEnvValue("ollama"), http)
     else:

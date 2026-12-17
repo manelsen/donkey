@@ -193,6 +193,9 @@ const ProviderKeyLabels = [
   ("bedrock",       "AWS Bedrock"),
   ("alibaba",       "Alibaba DashScope"),
   ("fireworks",     "Fireworks AI"),
+  ("subq",          "SubQ"),
+  ("martllm",       "MartLLM"),
+  ("freeai",        "FreeAI"),
   ("azure",         "Azure OpenAI"),
 ]
 

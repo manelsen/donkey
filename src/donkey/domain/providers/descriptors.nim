@@ -64,6 +64,21 @@ const ProviderDescriptors*: seq[ProviderDescriptor] = @[
     baseUrl: "https://api.groq.com/openai/v1/chat/completions",
     defaultModel: DefaultModelGroq),
   ProviderDescriptor(
+    id: "subq", streamsToolCalls: true, transport: ptOpenAiChat, authType: atApiKey,
+    envNames: @["SUBQ_API_KEY"],
+    baseUrl: "https://api.subq.ai/v1/chat/completions",
+    defaultModel: DefaultModelSubQ),
+  ProviderDescriptor(
+    id: "martllm", streamsToolCalls: true, transport: ptOpenAiChat, authType: atApiKey,
+    envNames: @["MARTLLM_API_KEY"],
+    baseUrl: "https://api.martllm.com/v1/chat/completions",
+    defaultModel: DefaultModelMartLLM, aggregator: true),
+  ProviderDescriptor(
+    id: "freeai", streamsToolCalls: true, transport: ptOpenAiChat, authType: atApiKey,
+    envNames: @["FREEAI_API_KEY"],
+    baseUrl: "https://www.freeai.com/api/v1/chat/completions",
+    defaultModel: DefaultModelFreeAi),
+  ProviderDescriptor(
     id: "opencode-go", streamsToolCalls: true, transport: ptOpenAiChat, authType: atApiKey,
     envNames: @["OPENCODE_API_KEY", "OPENCODE_GO_API_KEY"],
     baseUrl: "https://opencode.ai/zen/go/v1/chat/completions",
