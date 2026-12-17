@@ -80,6 +80,10 @@ when defined(withPostgres) or defined(withSqlite):
       "DONKEY_MEMORY_SCORE_CUTOFF_RATIO",
       result.minScoreRatio,
     )
+    result.minSimilarity = env.envFloatOrUnit(
+      "DONKEY_MEMORY_MIN_SIMILARITY",
+      result.minSimilarity,
+    )
 
   func normalizeRerankProvider(raw: string): string =
     case raw.strip.toLowerAscii()

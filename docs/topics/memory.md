@@ -206,6 +206,19 @@ by reciprocal rank, at equal weight:
 - **literal terms**: the words of the message, the same matching used by
   `session_search`. Names, error messages and file names are found here.
 
+The literal terms are the words of the message that can tell one memory from
+another: function words (articles, prepositions, pronouns, auxiliaries, in
+Portuguese and English) are not terms, and the score is BM25 over the stored
+memories, so a word found in few of them outweighs one found in most and a
+long turn does not win by repeating a word. A message made only of function
+words has no literal list.
+
+A memory is recalled only for a reason: it is similar to the message (a
+positive cosine, or at least `DONKEY_MEMORY_MIN_SIMILARITY` when set) or it
+holds a literal term. A message that matches nothing recalls nothing. Recency
+orders the memories found that way; it brings in memories of its own only on
+a question about a period.
+
 A message about a recent period (`yesterday`, `last`, `ago`, `recently`;
 `ontem`, `último`, `atrás`, `passado`, ...) also ranks by recency and pulls in
 the memories next to its hits. A message about order or a date (`first`,

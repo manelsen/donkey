@@ -48,7 +48,11 @@ type
   MemoryHit* = object
     ## Single result from a memory search.
     content*:   string
-    score*:     float32  ## relevance in [0, 1]; higher = more relevant
+    score*:     float32  ## relevance in [0, 1], relative to the best hit of
+                         ## the same search (the best is always 1)
+    similarity*: float32 ## cosine between the message and this memory, as
+                         ## the store measured it; 0 when the hit did not
+                         ## come from the embedding list
     kind*:      string   ## node kind: "memory", "fact", …
     id*:        string   ## node id; empty when the backend has none
     timestamp*: int64    ## unix seconds; 0 when unknown
