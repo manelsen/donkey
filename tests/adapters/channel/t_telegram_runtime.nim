@@ -317,6 +317,16 @@ thinking = "high"
           callbacks.add button["callback_data"].getStr()
       check callbacks == @["models:provider:gemini"]
 
+    test "modelProviderView explains an empty provider list":
+      ## An empty keyboard would leave the person stuck with no buttons.
+      resetLiveCatalogCacheForTest()
+      let live: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsLive))
+      let view = modelProviderView("", live, ProviderAvailability())
+      check view.buttons.len == 0
+      check view.text == NoProviderText
+
     test "buildThinkButtons marks the level it is given":
       let buttons = buildThinkButtons("medium")
       check buttons.len == 1
