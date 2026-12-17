@@ -48,9 +48,9 @@ proc buildModelMenu*(): seq[ModelMenuEntry] =
     let models = entries.mapIt(it.canonicalName)
     result.add((provider, models))
   # Providers not in the catalog but still referenced in routing:
-  result.add(("zen", @[]))
-  for extra in ["subq", "martllm", "freeai"]:
-    result.add((extra, @[]))
+  for extra in ["zen", "subq", "martllm", "freeai"]:
+    if extra notin providers:
+      result.add((extra, @[]))
   withMenuCache:
     modelMenuCache = result
 
