@@ -283,7 +283,7 @@ proc runTests*() =
         check reply.kind == amkError
         check reply.text.len > 0
 
-    test "loadCtx puts recalled memory before preferences, with no lessons block":
+    test "loadCtx labels the profile and the memory, and leaves the preferences out":
       let tmpDir = getTempDir() / "donkey_test_mem_order"
       removeDir(tmpDir)
       defer: removeDir(tmpDir)
@@ -309,10 +309,16 @@ proc runTests*() =
 
       let reply = waitFor doTest(tmpDir)
       check reply.kind == amkResult
+      let profilePos = reply.text.find("### Profile of the person")
       let memoryPos = reply.text.find("Investigated retry amplification.")
-      let prefsPos = reply.text.find("language = \"pt-BR\"")
-      check memoryPos >= 0
-      check prefsPos > memoryPos
+      check reply.text.startsWith("### Who is who")
+      check "The person writing to you is Alice." in reply.text
+      check profilePos > 0
+      check reply.text.find("### Recalled memories") > profilePos
+      check memoryPos > reply.text.find("### Recalled memories")
+      ## The preferences hold the agent's own name and settings as bare
+      ## lines; under the person's memory they read as facts about the person.
+      check "language = \"pt-BR\"" notin reply.text
       check "Relevant lessons" notin reply.text
 
     test "loadCtx leaves memory out when recall comes back empty":
@@ -484,7 +490,7 @@ proc runTests*() =
       check open >= 0
       check open < wrong and wrong < fix and fix < close
       check reply.text.contains("- [memory] gosta de Nim")
-      check reply.text.find("language = \"pt-BR\"") > close
+      check "language = \"pt-BR\"" notin reply.text
 
   # ── ToolAgent ─────────────────────────────────────────────────────────────────
 

@@ -18,6 +18,7 @@ import ../ports/memory
 import ../domain/memory/backtrail_pure
 import ../domain/memory/context_policy_pure
 import ../domain/memory/recall_pure
+import ../domain/memory/turn_memory_pure
 import ../core/log
 
 func errorText(error: string): string =
@@ -99,8 +100,10 @@ proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
                      " kept=" & $keptHits & " min=" & $minScore &
                      " bytes=" & $recalled.len
           newLogger("memory.agent").info(line)
-          let parts = @[ctx.userMd, memSection, ctx.preferencesMd]
-          let text = parts.join("\n")
+          ## The preferences stay out: what the model needs from them is in
+          ## the system prompt, and here `agent_name = "…"` read as a fact
+          ## about the person.
+          let text = renderTurnMemory(ctx.userMd, memSection)
           await outbox.put(newResultMsg(msg.id, text))
         except Exception as e:  ## effect boundary: callee raises are unannotated
           await outbox.put(newErrorMsg(msg.id, "MemoryAgent loadCtx: " & e.msg))

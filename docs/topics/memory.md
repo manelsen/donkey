@@ -251,6 +251,29 @@ of about two seconds; the daemon makes it on a worker thread
 (`app/blocking_executor`), so recall never stalls other sessions while it
 waits.
 
+## What the Turn Receives
+
+The memory agent hands each turn one labelled block
+(`domain/memory/turn_memory_pure.nim`), placed with the person's message:
+
+```text
+### Who is who
+The person writing to you is Void (name: Manel). In the memories below,
+**User** is this person and **Response** is you, the assistant. A name the
+person uses to address you is your name, never theirs.
+
+### Profile of the person
+…USER.md…
+
+### Recalled memories
+…
+```
+
+A stored turn reads `**User:** … **Response:** …` and names nobody, and the
+person often addresses the agent by its name; without the first section a
+model shown such a turn can take that name for the person's. The preferences
+are not in the block: the agent's name and manner are in the system prompt.
+
 ## Memory Origin
 
 Each memory node records where it came from, in its `meta`:
