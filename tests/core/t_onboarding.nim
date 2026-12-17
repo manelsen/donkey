@@ -2,6 +2,7 @@ import std/unittest
 import donkey/core/onboarding/onboarding
 import donkey/core/pipeops
 import donkey/domain/agent_message
+import donkey/domain/constellation_pure
 import donkey/domain/personality
 
 proc runTests*() =
@@ -15,11 +16,11 @@ proc runTests*() =
       check decision.keyboard.len > 0
 
     test "guided phases reject text and keep state":
-      let decision = decideOnboardingTurn(OnboardingRuntime(phase: opGuidedTone), "oi")
+      let decision = decideOnboardingTurn(OnboardingRuntime(phase: opGuidedTraits), "oi")
       check decision.kind == oekButtonOnly
       check decision.handled
       check decision.replyText.contains("botões")
-      check decision.onboarding.phase == opGuidedTone
+      check decision.onboarding.phase == opGuidedTraits
 
     test "free convo and profile phases route to effectful handlers":
       check decideOnboardingTurn(OnboardingRuntime(phase: opFreeConvo), "").kind == oekFreeConvoText
@@ -57,12 +58,8 @@ proc runTests*() =
       )
       let identity = IdentityRuntime(
         name: "Ostervalt",
-        traits: PersonalityTraits(
-          energy: "neutro",
-          tone: "casual",
-          length: "moderado",
-          initiative: "proativo",
-        ),
+        traits: PersonalityTraits(core: "Falo curto e gosto de números.",
+                                  traits: @["economica", "matematica"]),
         identityLoaded: true,
       )
       let ctx = startUserProfileContext(onboarding, identity, "Português brasileiro").get()
@@ -70,6 +67,39 @@ proc runTests*() =
       check ctx.saveUserMd
       check ctx.saveIdentity
       check ctx.replyText.contains("Serei Ostervalt")
+
+    test "the guided mode samples a self and offers to keep it or reborn":
+      let c = Constellation(
+        dimensions: @[ConstellationDimension(id: "voz", pick: 1)],
+        traits: @[ConstellationTrait(id: "economica", dimension: "voz",
+                                    description: "fala pouco")],
+      )
+      let first = startGuidedChoiceContext(
+        OnboardingRuntime(phase: opGuidedTraits), "traits", "birth:7", c).get()
+      check first.onboarding.phase == opGuidedTraits
+      check first.onboarding.traits.traits == @["economica"]
+      check first.replyText.contains("fala pouco")
+      check first.keyboard.len == 1
+      var callbacks: seq[string]
+      for (_, cb) in first.keyboard[0]:
+        callbacks.add cb
+      check "personality:traits:keep" in callbacks
+      check "personality:traits:resample" in callbacks
+
+      ## A reborn self drops the prose of the previous sample.
+      var withProse = first.onboarding
+      withProse.traits.core = "núcleo antigo"
+      let reborn = startGuidedChoiceContext(withProse, "traits", "birth:8", c).get()
+      check reborn.onboarding.traits.core == ""
+
+      let kept = startGuidedChoiceContext(first.onboarding, "traits", "keep", c).get()
+      check kept.onboarding.phase == opNameChoice
+      check kept.needsNames
+
+    test "an invalid constellation does not produce a self":
+      let broken = Constellation()
+      check startGuidedChoiceContext(
+        OnboardingRuntime(phase: opGuidedTraits), "traits", "birth:1", broken).isErr
 
     test "parse user profile ready extracts conversational profile":
       let parsed = parseUserProfileReady("""USER_PROFILE_READY:

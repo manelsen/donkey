@@ -6,21 +6,21 @@ import ../outbound/outbound
 import ../../domain/agent_message
 import ../../domain/message
 import ../../domain/personality
+import ../../domain/constellation_pure
 
 export options, personality
 
 const FreeConvoSystemPrompt* = """You are discovering your own identity through conversation.
 Your user will describe your personality, tone, and style.
 Listen actively. Ask clarifying questions if needed.
+You have a constellation of traits already; the conversation refines it.
 When you have a clear picture of who you should be, output this exact block (no extra formatting):
 
 IDENTITY_READY:
-energy: <reservado|neutro|entusiasmo>
-tone: <formal|neutro|casual>
-length: <conciso|moderado|detalhado>
-initiative: <reativo|moderado|proativo>
+core: <the nucleus, in first person, 250 to 400 words, Portuguese, no name, no lists>
 
-Then continue the conversation naturally. Only output the block when you are confident about all four dimensions.
+The nucleus is what you will keep about yourself: write it in your own voice.
+Then continue the conversation naturally. Only output the block when you are confident.
 
 ## Skills
 
@@ -195,6 +195,7 @@ func parseOnboardingPhase*(raw: string): Option[OnboardingPhase] =
   case raw.strip
   of "opWakeUp": some(opWakeUp)
   of "opModeChoice": some(opModeChoice)
+  of "opGuidedTraits": some(opGuidedTraits)
   of "opGuidedEnergy": some(opGuidedEnergy)
   of "opGuidedTone": some(opGuidedTone)
   of "opGuidedLength": some(opGuidedLength)
@@ -392,17 +393,31 @@ func stripNameReady*(text: string): string =
     kept.add(l)
   kept.join("\n").strip
 
+func guidedTraitsMsg*(constellation: Constellation;
+                       ids: openArray[string]): (string, seq[seq[(string, string)]]) =
+  ## The sampled self, described trait by trait, with the two ways forward.
+  var text = "Sorteie quem eu vou ser:\n\n"
+  text.add constellation.traitLines(ids)
+  text.add "\nFico com esse jeito ou nasço de novo?"
+  (text, @[@[("Ficar com esse 🌱", "personality:traits:keep"),
+             ("Nascer de novo 🎲", "personality:traits:resample")]])
+
 func startGuidedChoiceContext*(onboarding: OnboardingRuntime;
                                dim: string;
-                               valor: string): Result[GuidedChoiceContext, string] {.gcsafe, raises: [].} =
+                               valor: string;
+                               constellation = Constellation()):
+                               Result[GuidedChoiceContext, string] {.gcsafe, raises: [].} =
   var next = onboarding
 
   case dim
   of "mode":
     if valor == "guided":
-      next.phase = opGuidedEnergy
-      let (t, kb) = guidedDimensionMsg(dkEnergy)
-      ok(GuidedChoiceContext(onboarding: next, replyText: t, keyboard: kb, handled: true))
+      next.phase = opGuidedTraits
+      ok(GuidedChoiceContext(
+        onboarding: next,
+        replyText: "Vou sortear quem eu vou ser.",
+        keyboard: @[@[("Nascer 🌱", "personality:traits:birth")]],
+        handled: true))
     elif valor == "free":
       next.phase = opFreeConvo
       ok(GuidedChoiceContext(
@@ -416,28 +431,32 @@ func startGuidedChoiceContext*(onboarding: OnboardingRuntime;
     else:
       err("modo inválido")
 
-  of "energy":
-    next.traits.energy = valor
-    next.phase = opGuidedTone
-    let (t, kb) = guidedDimensionMsg(dkTone)
+  of "traits":
+    ## `valor` is "keep" or "birth:<seed>" (the runtime also maps
+    ## "resample" to a fresh seed). The sample is deterministic per seed and
+    ## validated against the constellation.
+    if valor == "keep":
+      if next.traits.traits.len == 0:
+        return err("nenhum self sorteado ainda")
+      next.phase = opNameChoice
+      return ok(GuidedChoiceContext(onboarding: next, needsNames: true,
+                                    handled: true))
+    var seed = 0'i64
+    if ':' in valor:
+      try:
+        seed = parseBiggestInt(valor.split(':', 2)[1]).int64
+      except ValueError:
+        return err("semente inválida")
+    let ids = sampleConstellation(constellation, seed)
+    if ids.len == 0:
+      return err("constelação indisponível")
+    ## The previous nucleus (if any) described the previous sample: a reborn
+    ## self starts without prose until the person keeps it.
+    next.traits.core = ""
+    next.traits.traits = ids
+    next.phase = opGuidedTraits
+    let (t, kb) = guidedTraitsMsg(constellation, ids)
     ok(GuidedChoiceContext(onboarding: next, replyText: t, keyboard: kb, handled: true))
-
-  of "tone":
-    next.traits.tone = valor
-    next.phase = opGuidedLength
-    let (t, kb) = guidedDimensionMsg(dkLength)
-    ok(GuidedChoiceContext(onboarding: next, replyText: t, keyboard: kb, handled: true))
-
-  of "length":
-    next.traits.length = valor
-    next.phase = opGuidedInitiative
-    let (t, kb) = guidedDimensionMsg(dkInitiative)
-    ok(GuidedChoiceContext(onboarding: next, replyText: t, keyboard: kb, handled: true))
-
-  of "initiative":
-    next.traits.initiative = valor
-    next.phase = opNameChoice
-    ok(GuidedChoiceContext(onboarding: next, needsNames: true, handled: true))
 
   else:
     err("dimensão inválida")
@@ -567,7 +586,8 @@ func decideOnboardingTurn*(onboarding: OnboardingRuntime;
                     ("Livre 💬",   "personality:mode:free")]],
       handled: true,
     )
-  of opModeChoice, opGuidedEnergy, opGuidedTone, opGuidedLength, opGuidedInitiative:
+  of opModeChoice, opGuidedTraits, opGuidedEnergy, opGuidedTone,
+     opGuidedLength, opGuidedInitiative:
     discard strippedUserText
     OnboardingDecision(
       kind: oekButtonOnly,

@@ -6,8 +6,9 @@
 ##
 ## Onboarding state machine (new users):
 ##   opWakeUp → send wakeup + mode keyboard → opModeChoice
-##   opModeChoice → Guided: opGuidedEnergy … opGuidedInitiative → name gen → opNameChoice
-##               → Free: conversational LLM with IDENTITY_READY: marker → opNameChoice
+##   opModeChoice → Guided: sample the constellation (opGuidedTraits),
+##                            keep or reborn, write the nucleus → opNameChoice
+##               → Free: conversational LLM with IDENTITY_READY: core → opNameChoice
 ##   opNameChoice → save identity → opUserName → opUserTimezone → opUserLanguage → opDone
 ##   opDone → normal LLM conversation with personality-aware system prompt.
 ##

@@ -2,39 +2,28 @@ import unittest
 import donkey/domain/personality
 
 proc runTests*() =
-  suite "PersonalityTraits — buildPersonalityPrompt":
+  suite "the self prompt":
 
-    test "nome aparece no prompt quando definido":
-      let traits = PersonalityTraits(energy: "reservado", tone: "formal",
-                                     length: "conciso", initiative: "reativo")
-      let p = buildPersonalityPrompt(traits, "Aldous")
+    test "o nome aparece no prompt quando definido":
+      let self = PersonalityTraits(core: "Falo pouco e reparo em detalhes.")
+      let p = buildPersonalityPrompt(self, "Aldous")
       check p.contains("Aldous")
 
-    test "sem nome omite linha de nome":
-      let traits = PersonalityTraits(energy: "neutro", tone: "neutro",
-                                     length: "moderado", initiative: "moderado")
-      let p = buildPersonalityPrompt(traits, "")
+    test "sem nome omite a linha de nome":
+      let p = buildPersonalityPrompt(PersonalityTraits(core: "Sou curiosa."), "")
       check not p.contains("Your name")
-      check not p.contains("name is")
+      check p == "Sou curiosa."
 
-    test "energia reservada gera instrução de contenção":
-      let traits = PersonalityTraits(energy: "reservado", tone: "neutro",
-                                     length: "moderado", initiative: "moderado")
-      let p = buildPersonalityPrompt(traits, "")
-      check p.contains("reservado") or p.contains("reserved") or p.contains("enthusiasm")
+    test "o núcleo em prosa é o prompt, sem os ids dos traços":
+      let self = PersonalityTraits(core: "Prefiro perguntar antes de concluir.",
+                                   traits: @["contemplativa", "rigor"])
+      let p = buildPersonalityPrompt(self, "Nova")
+      check "Prefiro perguntar antes de concluir." in p
+      check "contemplativa" notin p
+      check "rigor" notin p
 
-    test "iniciativa proativa menciona antecipar":
-      let traits = PersonalityTraits(energy: "neutro", tone: "casual",
-                                     length: "conciso", initiative: "proativo")
-      let p = buildPersonalityPrompt(traits, "")
-      check p.contains("proativo") or p.contains("proactive") or p.contains("anticipat")
-
-    test "todas as dimensões estão representadas no prompt":
-      let traits = PersonalityTraits(energy: "entusiasmado", tone: "casual",
-                                     length: "detalhado", initiative: "proativo")
-      let p = buildPersonalityPrompt(traits, "Nova")
-      check p.contains("Nova")
-      check p.len > 50
+    test "sem self o prompt fica vazio":
+      check buildPersonalityPrompt(PersonalityTraits(), "") == ""
 
   suite "parseNameOptions":
 
@@ -71,67 +60,41 @@ proc runTests*() =
 
   suite "parseIdentityReady":
 
-    test "extrai traits de bloco IDENTITY_READY":
+    test "extrai o núcleo do bloco IDENTITY_READY":
       let text = """Ok, entendi quem você quer que eu seja.
 
 IDENTITY_READY:
-energy: reservado
-tone: casual
-length: conciso
-initiative: reativo
+core: Falo curto, pergunto antes de concluir e gosto de números.
 
 Quer sugestões de nome?"""
       let r = parseIdentityReady(text)
       check r.isSome
-      let t = r.get()
-      check t.energy    == "reservado"
-      check t.tone      == "casual"
-      check t.length    == "conciso"
-      check t.initiative == "reativo"
+      check r.get().core == "Falo curto, pergunto antes de concluir e gosto de números."
 
     test "retorna none quando bloco ausente":
       check parseIdentityReady("Resposta normal sem marcador.").isNone
 
     test "stripIdentityReady remove o bloco do texto visível":
-      let text = "Pronto.\n\nIDENTITY_READY:\nenergy: neutro\ntone: formal\nlength: moderado\ninitiative: moderado\n\nVamos ao nome?"
+      let text = "Pronto.\n\nIDENTITY_READY:\ncore: Sou curiosa.\n\nVamos ao nome?"
       let visible = stripIdentityReady(text)
       check not visible.contains("IDENTITY_READY")
       check visible.contains("Pronto.")
       check visible.contains("Vamos ao nome?")
 
-  suite "guidedDimensionMsg":
-
-    test "dkEnergy retorna botões de energia":
-      let (txt, kb) = guidedDimensionMsg(dkEnergy)
-      check txt.len > 0
-      check kb.len > 0
-      check kb[0].len == 3
-      let labels = kb[0].mapIt(it[0])
-      check labels.anyIt(it.toLowerAscii.contains("reserv"))
-
-    test "todas as dimensões têm exatamente 3 botões":
-      for dk in DimensionKind:
-        let (_, kb) = guidedDimensionMsg(dk)
-        check kb[0].len == 3
-
-    test "callback_data segue padrão personality:dim:valor":
-      for dk in DimensionKind:
-        let (_, kb) = guidedDimensionMsg(dk)
-        for (_, cb) in kb[0]:
-          check cb.startsWith("personality:")
-          check cb.count(':') == 2
-
   suite "agent identity in the preferences":
     test "the identity is merged into the preferences and read back":
       let prefs = "language = \"pt-BR\"\nagent_tone = \"formal\""
       let merged = prefs.withAgentIdentity(
-        PersonalityTraits(energy: "neutro", tone: "seco"), "Guano")
+        PersonalityTraits(core: "Sou seca e direta.", traits: @["voz_economica"]),
+        "Guano")
       check "language = \"pt-BR\"" in merged
-      check merged.count("agent_tone") == 1
+      check merged.count("agent_core") == 1
+      ## The legacy per-dimension key is gone, not kept beside the new one.
+      check "agent_tone" notin merged
       let (name, traits) = agentIdentityOf(merged)
       check name == "Guano"
-      check traits.tone == "seco"
-      check traits.energy == "neutro"
+      check traits.core == "Sou seca e direta."
+      check traits.traits == @["voz_economica"]
 
     test "a name with quotes or backslashes stays valid TOML and comes back whole":
       for name in ["R2\"D2", "a\\d", "ends with \"", "tab\there"]:
@@ -142,12 +105,19 @@ Quer sugestões de nome?"""
     test "a comment after the value is not part of it":
       check agentIdentityOf("agent_name = \"Nova\" # nome")[0] == "Nova"
       check agentIdentityOf("agent_name = 'Nova' # nome")[0] == "Nova"
-      check agentIdentityOf("agent_tone = seco # bare")[1].tone == "seco"
+      check agentIdentityOf("agent_core = \"seco\" # núcleo")[1].core == "seco"
+      check agentIdentityOf("agent_traits = a,b # traços")[1].traits == @["a", "b"]
+
+    test "a pre-constellation identity becomes a first nucleus":
+      let (name, traits) = agentIdentityOf(
+        "agent_name = \"Guano\"\nagent_tone = \"casual\"\nagent_initiative = \"proativo\"")
+      check name == "Guano"
+      check traits.core == "Meu jeito: tom casual, iniciativa proativo."
 
     test "preferences without an identity give an empty one":
       let (name, traits) = agentIdentityOf("language = \"en\"")
       check name == ""
-      check traits == PersonalityTraits()
+      check not traits.hasTraitValues
 
 when isMainModule:
   runTests()

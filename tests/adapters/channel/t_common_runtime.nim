@@ -149,10 +149,8 @@ proc runTests*() =
             removeDir(tmpDir)
 
         check memory.toRuntimePort().saveAgentIdentity(userId, PersonalityTraits(
-          energy: "neutro",
-          tone: "casual",
-          length: "moderado",
-          initiative: "proativo",
+          core: "Sou casual e explico por etapas.",
+          traits: @["voz_coloquial", "voz_didatica"],
         ), "Ostervalt").isOk
 
         let text = preferenceCommandDeps(memory).runModelsCommand(userId, "minimax MiniMax-M3").get()
