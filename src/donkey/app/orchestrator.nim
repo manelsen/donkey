@@ -1314,7 +1314,8 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
                       journal:        TurnJournalPort = TurnJournalPort();
                       botPersonas:    BotPersonas = BotPersonas();
                       activity:       SessionActivity = nil;
-                      initialHistory: ConversationHistory = @[]): Future[void] {.async.} =
+                      initialHistory: ConversationHistory = @[];
+                      initialSessionId = ""): Future[void] {.async.} =
   ## Persistent actor. Loops: debounce → memory → LLM → reply → repeat.
   ## `env` is the snapshot tool and turn settings are read from.
   if daemonShuttingDown():
@@ -1375,7 +1376,12 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
       {.gcsafe, raises: [].} =
     enqueueSubagentCompletion(parent, res)
   stateRuntime.stopGeneration = currentSessionStopGeneration()
-  let sessionId   = $nowMs()
+  ## A runtime rebuilt from a transcript continues that session: the same
+  ## transcript (only new messages are appended, the stored ones keep their
+  ## times) and the same origin for the memories of its turns.
+  let sessionId =
+    if initialHistory.len > 0 and initialSessionId.len > 0: initialSessionId
+    else: $nowMs()
   stateRuntime.sessionId = sessionId
   registerActor()
   pushAgentEvent(AgentEvent(kind: aekSessionStart, summary: "session " & sessionId))

@@ -343,6 +343,8 @@ thinking = "medium"
       check restored.history[3].text == "resposta 9"
       check restored.history[3].seq > restored.history[0].seq
       check restored.lastSeq >= restored.history[3].seq
+      ## The session the history came from: the rebuilt runtime continues it.
+      check restored.sessionId == "100"
 
     test "loadSessionHistory orders session ids numerically":
       let tmpDir = getTempDir() / "donkey_restored_numeric"

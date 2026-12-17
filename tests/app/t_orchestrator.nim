@@ -35,6 +35,7 @@ import donkey/app/provider_executor
 import donkey/app/session_manager
 import donkey/app/session_bootstrap
 import donkey/app/session_state
+import donkey/app/session_history
 import donkey/ports/tool
 import donkey/ports/turn_journal
 import donkey/core/types
@@ -783,6 +784,59 @@ proc runTests*() =
       check seen[0].text == "restored user"
       check seen[1].text == "restored assistant"
       check seen[^1].text.contains("nova pergunta")
+
+    test "a restored runtime continues the transcript it was restored from":
+      ## The rebuilt actor took a new session id, so the first save wrote the
+      ## whole restored history to a new file stamped with the time of the
+      ## restart: the conversation existed twice, the copy dated today.
+      let tmpDir = getTempDir() / "donkey_test_orch_restored_transcript"
+      removeDir(tmpDir)
+      defer: removeDir(tmpDir)
+
+      proc doTest(dir: string): Future[(string, string, seq[string])] {.async.} =
+        let userDir = dir / "u-restored"
+        createDir(userDir)
+        writeFile(userDir / "USER.md", "# Bob")
+        let mem = MdFileAdapter(paddocksDir: dir)
+        var earlier = newHistory()
+        var lastSeq = 0'i64
+        earlier.addUser("pergunta antiga")
+        earlier.addAssistant("resposta antiga")
+        numberMessages(earlier, lastSeq)
+        mem.saveSession(UserId("u-restored"), "777", earlier)
+        let path = userDir / "sessions" / "777.jsonl"
+        let before = readFile(path)
+
+        let restored = loadSessionHistory(mem.toRuntimePort(), newFsAdapter(),
+                                          UserId("u-restored"))
+        let inbox  = newAsyncQueue[AgentMessage]()
+        let outbox = newAsyncQueue[OutboundMessage]()
+        var session = makeSessionEntry()
+        session.inbox = inbox
+        let state = newSessionState()
+        state.messageSeq = restored.lastSeq
+        let orchFut = runOrchestrator(
+          inbox, addr session, outbox, mem.toRuntimePort(), stubComplete,
+          newStdHttpAdapter().toRuntimePort(), StreamFactory(), @[], @[], userDir,
+          state, env = fastDebounce(), fs = newFsAdapter(),
+          initialHistory = restored.history,
+          initialSessionId = restored.sessionId)
+        await inbox.put(newTaskMsg("req-restored", tkUserMsg, "u-restored", "pergunta nova"))
+        discard await outbox.get()
+        await inbox.put(newCancelMsg())
+        await orchFut
+        var files: seq[string]
+        for kind, file in walkDir(userDir / "sessions"):
+          if kind == pcFile: files.add(extractFilename(file))
+        return (before, readFile(path), files)
+
+      let (before, after, files) = waitFor doTest(tmpDir)
+      check files == @["777.jsonl"]
+      ## What was stored is untouched, times included; the new turn follows.
+      check after.startsWith(before)
+      check after.len > before.len
+      check after.count("pergunta antiga") == 1
+      check "pergunta nova" in after[before.len .. ^1]
 
     test "brand-new api user skips onboarding and gets a terminal answer":
       let tmpDir = getTempDir() / "donkey_test_orch_api_new_user"
