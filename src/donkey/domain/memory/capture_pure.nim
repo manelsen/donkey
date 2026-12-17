@@ -111,9 +111,16 @@ func responseForCapture*(finalText: string; toolTexts: openArray[string]): strin
       result.add '\n'
     result.add notes
 
-func shouldSkipAutoMemoryCapture*(userText, responseText: string): bool =
-  isTrivialUserText(userText) or responseText.strip.len == 0 or
-    isOperationalFailure(responseText)
+type TurnSource* = enum
+  tsPerson     ## the person wrote the message
+  tsScheduled  ## a schedule or a heartbeat fired a stored prompt
+
+func shouldSkipAutoMemoryCapture*(userText, responseText: string;
+                                  source = tsPerson): bool =
+  ## A turn nobody wrote is not a memory: its "user" side is a stored prompt,
+  ## the same text at every firing. Its transcript is still in the session.
+  source == tsScheduled or isTrivialUserText(userText) or
+    responseText.strip.len == 0 or isOperationalFailure(responseText)
 
 func clipAutoMemoryCapture*(text: string): string =
   ## Trims and bounds one side of the entry, never splitting a UTF-8 code
@@ -144,11 +151,12 @@ func formatAutoMemoryEntry*(userText, responseText: string;
      (isClippedAutoMemory(userText) or isClippedAutoMemory(responseText)):
     result.add(transcriptPointerLine(sessionId))
 
-func shouldCaptureUnanswered*(userText: string; replyFailed: bool): bool =
+func shouldCaptureUnanswered*(userText: string; replyFailed: bool;
+                              source = tsPerson): bool =
   ## A turn whose reply failed (the provider gave an error) has no response
   ## to pair with, but what the person said may be the one thing worth
-  ## remembering: kept when it is substantive.
-  replyFailed and not isTrivialUserText(userText)
+  ## remembering: kept when it is substantive, and when a person said it.
+  replyFailed and source == tsPerson and not isTrivialUserText(userText)
 
 func formatUnansweredMemoryEntry*(userText: string;
                                   sessionId = ""): string =

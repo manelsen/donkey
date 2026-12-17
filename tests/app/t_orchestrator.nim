@@ -1026,6 +1026,41 @@ proc runTests*() =
 
       check reply.text == "pong"
 
+    test "a scheduled turn is not captured as a memory; a person's turn is":
+      let tmpDir = getTempDir() / "donkey_test_orch_schedule_capture"
+      removeDir(tmpDir)
+      defer: removeDir(tmpDir)
+
+      proc doTest(dir, user: string; kind: TaskKind; text: string): Future[string] {.async.} =
+        let userDir = dir / user
+        createDir(userDir)
+        writeFile(userDir / "USER.md", "# Bob")
+        let mem      = MdFileAdapter(paddocksDir: dir)
+        let inbox    = newAsyncQueue[AgentMessage]()
+        let outbox   = newAsyncQueue[OutboundMessage]()
+        var session = makeSessionEntry()
+        session.inbox = inbox
+        let state = newSessionState()
+        let orchFut = runOrchestrator(inbox, addr session, outbox, mem.toRuntimePort(), stubComplete,
+                                   newStdHttpAdapter().toRuntimePort(), StreamFactory(), @[], @[],
+                                   userDir, state, env = fastDebounce())
+        await inbox.put(newTaskMsg("req-cap", kind, user, text))
+        let replyFut = outbox.get()
+        let arrived = await withTimeout(replyFut, 5.seconds)
+        await inbox.put(newCancelMsg())
+        await orchFut
+        if not arrived:
+          raise newException(ValueError, "turn produced no reply")
+        let memoryPath = userDir / "MEMORY.md"
+        return (if fileExists(memoryPath): readFile(memoryPath) else: "")
+
+      let scheduled = waitFor doTest(tmpDir, "u-sched-cap", tkSchedule,
+        "Resumo diário das pendências.\n\n[schedule daily fired at 1700000000000 ms]")
+      check "Resumo diário" notin scheduled
+      let person = waitFor doTest(tmpDir, "u-person-cap", tkUserMsg,
+        "Resumo diário das pendências, por favor.")
+      check "Resumo diário" in person
+
     test "a subagent result is processed as a new agent turn":
       ## `tkSubagentResult` is delivered by the background completion rail and
       ## must pass the same actor gate as a heartbeat or scheduled task.

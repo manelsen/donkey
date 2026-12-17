@@ -977,14 +977,18 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
   let capturedResponse = responseForCapture(loopResult.finalText, toolTexts)
   ## A failed turn is decided first: whatever text it carries is not an
   ## answer, so it is kept as an unanswered message, never as a normal turn.
+  let turnSource =
+    if msg.taskKind in {tkHeartbeat, tkSchedule}: tsScheduled else: tsPerson
   if loopResult.providerFailed:
-    if shouldCaptureUnanswered(turnSetup.userText, replyFailed = true):
+    if shouldCaptureUnanswered(turnSetup.userText, replyFailed = true,
+                               source = turnSource):
       onboarding_runtime.safeAppendMemory(
         memory, turnSetup.uid,
         formatUnansweredMemoryEntry(turnSetup.userText, result.sessionId),
         turnOrigin(result.sessionId)).isOkOr:
           log.warn("auto memory capture: " & error)
-  elif not shouldSkipAutoMemoryCapture(turnSetup.userText, capturedResponse):
+  elif not shouldSkipAutoMemoryCapture(turnSetup.userText, capturedResponse,
+                                       source = turnSource):
     onboarding_runtime.safeAppendMemory(
       memory, turnSetup.uid,
       formatAutoMemoryEntry(turnSetup.userText, capturedResponse, result.sessionId),

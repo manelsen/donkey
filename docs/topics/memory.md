@@ -138,6 +138,9 @@ Recent hardening in the runtime makes this safer:
 
 - operational failure text is no longer auto-captured as memory
 - turns are capped at 4,000 bytes per side; truncated turns carry a `**Transcript:** sessions/<id>.jsonl` pointer back to the unclipped session log
+- a turn fired by a schedule or a heartbeat is not captured: its "user" side
+  is a stored prompt, the same at every firing (the turn stays in the session
+  transcript)
 - short user messages are captured too, because a short message is often a
   correction; only greetings, bare acknowledgements and slash commands are
   skipped (policy in `domain/memory/capture_pure.nim`)
