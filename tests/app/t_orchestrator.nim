@@ -35,6 +35,7 @@ import donkey/app/provider_executor
 import donkey/app/session_manager
 import donkey/app/session_bootstrap
 import donkey/app/session_state
+import donkey/app/session_history
 import donkey/ports/tool
 import donkey/ports/turn_journal
 import donkey/core/types
@@ -283,7 +284,7 @@ proc runTests*() =
         check reply.kind == amkError
         check reply.text.len > 0
 
-    test "loadCtx puts recalled memory before preferences, with no lessons block":
+    test "loadCtx labels the profile and the memory, and leaves the preferences out":
       let tmpDir = getTempDir() / "donkey_test_mem_order"
       removeDir(tmpDir)
       defer: removeDir(tmpDir)
@@ -309,22 +310,30 @@ proc runTests*() =
 
       let reply = waitFor doTest(tmpDir)
       check reply.kind == amkResult
+      let profilePos = reply.text.find("### Profile of the person")
       let memoryPos = reply.text.find("Investigated retry amplification.")
-      let prefsPos = reply.text.find("language = \"pt-BR\"")
-      check memoryPos >= 0
-      check prefsPos > memoryPos
+      check reply.text.startsWith("### Who is who")
+      check "The person writing to you is Alice." in reply.text
+      check profilePos > 0
+      check reply.text.find("### Recalled memories") > profilePos
+      check memoryPos > reply.text.find("### Recalled memories")
+      ## The preferences hold the agent's own name and settings as bare
+      ## lines; under the person's memory they read as facts about the person.
+      check "language = \"pt-BR\"" notin reply.text
       check "Relevant lessons" notin reply.text
 
-    test "loadCtx falls back to the budgeted dump when recall comes back empty":
-      ## O dump é a reserva: com `loadProfile` presente (os adaptadores
-      ## reais), ele devolve `memoryMd` vazio de propósito — quem precisa do
-      ## dump tem que ler o contexto inteiro, não o perfil.
-      proc doTest(): Future[AgentMessage] {.async.} =
+    test "loadCtx leaves memory out when recall comes back empty":
+      ## An empty recall used to be replaced by the dump of the newest nodes:
+      ## unrelated memory in front of every question with no stored answer.
+      proc doTest(payload: string): Future[(AgentMessage, int, int)] {.async.} =
+        let dumps = new(int)
+        let searches = new(int)
         let port = MemoryRuntimePort(
           loadProfile: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
             UserContext(userId: userId, userMd: "# Alice",
                         memoryMd: "", preferencesMd: "pt-BR"),
           loadContext: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+            dumps[] += 1
             UserContext(userId: userId, userMd: "# Alice",
                         memoryMd: "dump orcamentado de 16 KB",
                         preferencesMd: "pt-BR"))
@@ -333,16 +342,53 @@ proc runTests*() =
         let searchFn: SearchFn =
           proc(userId: UserId; query: string; limit: int;
                policy: Option[QueryPolicy]): Future[seq[MemoryHit]] {.async.} =
+            searches[] += 1
             return @[]
         asyncSpawn runMemoryAgent(inbox, outbox, port, searchFn)
-        await inbox.put(newTaskMsg("req-dump", tkLoadCtx, "u1", "pergunta nova"))
+        await inbox.put(newTaskMsg("req-dump", tkLoadCtx, "u1", payload))
+        let reply = await outbox.get()
+        await inbox.put(newCancelMsg())
+        return (reply, dumps[], searches[])
+      let (reply, dumps, searches) = waitFor doTest("pergunta nova")
+      check reply.kind == amkResult
+      check "dump orcamentado" notin reply.text
+      check reply.text.contains("# Alice")
+      check dumps == 0
+      check searches == 1
+
+      ## A greeting does not even search.
+      let (hello, helloDumps, helloSearches) = waitFor doTest("Valeu! 😊")
+      check hello.kind == amkResult
+      check "dump orcamentado" notin hello.text
+      check helloDumps == 0
+      check helloSearches == 0
+
+    test "loadCtx keeps the recalled block inside the budget it was given":
+      proc doTest(): Future[AgentMessage] {.async.} =
+        let port = MemoryRuntimePort(
+          loadProfile: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+            UserContext(userId: userId, userMd: "# Alice"))
+        let inbox = newAsyncQueue[AgentMessage]()
+        let outbox = newAsyncQueue[AgentMessage]()
+        let searchFn: SearchFn =
+          proc(userId: UserId; query: string; limit: int;
+               policy: Option[QueryPolicy]): Future[seq[MemoryHit]] {.async.} =
+            var hits: seq[MemoryHit]
+            for i in 0 ..< 8:
+              hits.add(MemoryHit(content: "nota " & $i & " " & repeat("x", 900),
+                                 score: 0.9'f32, kind: "memory"))
+            return hits
+        asyncSpawn runMemoryAgent(inbox, outbox, port, searchFn,
+                                  recallBudget = 2000)
+        await inbox.put(newTaskMsg("req-budget", tkLoadCtx, "u1", "nota"))
         let reply = await outbox.get()
         await inbox.put(newCancelMsg())
         return reply
       let reply = waitFor doTest()
       check reply.kind == amkResult
-      check reply.text.contains("dump orcamentado de 16 KB")
-      check reply.text.contains("# Alice")
+      check "nota 0" in reply.text
+      check "nota 7" notin reply.text
+      check reply.text.len < 2400
 
     test "loadCtx with a recall hit does not read the full context":
       proc doTest(): Future[(AgentMessage, int)] {.async.} =
@@ -445,7 +491,7 @@ proc runTests*() =
       check open >= 0
       check open < wrong and wrong < fix and fix < close
       check reply.text.contains("- [memory] gosta de Nim")
-      check reply.text.find("language = \"pt-BR\"") > close
+      check "language = \"pt-BR\"" notin reply.text
 
   # ── ToolAgent ─────────────────────────────────────────────────────────────────
 
@@ -739,6 +785,59 @@ proc runTests*() =
       check seen[1].text == "restored assistant"
       check seen[^1].text.contains("nova pergunta")
 
+    test "a restored runtime continues the transcript it was restored from":
+      ## The rebuilt actor took a new session id, so the first save wrote the
+      ## whole restored history to a new file stamped with the time of the
+      ## restart: the conversation existed twice, the copy dated today.
+      let tmpDir = getTempDir() / "donkey_test_orch_restored_transcript"
+      removeDir(tmpDir)
+      defer: removeDir(tmpDir)
+
+      proc doTest(dir: string): Future[(string, string, seq[string])] {.async.} =
+        let userDir = dir / "u-restored"
+        createDir(userDir)
+        writeFile(userDir / "USER.md", "# Bob")
+        let mem = MdFileAdapter(paddocksDir: dir)
+        var earlier = newHistory()
+        var lastSeq = 0'i64
+        earlier.addUser("pergunta antiga")
+        earlier.addAssistant("resposta antiga")
+        numberMessages(earlier, lastSeq)
+        mem.saveSession(UserId("u-restored"), "777", earlier)
+        let path = userDir / "sessions" / "777.jsonl"
+        let before = readFile(path)
+
+        let restored = loadSessionHistory(mem.toRuntimePort(), newFsAdapter(),
+                                          UserId("u-restored"))
+        let inbox  = newAsyncQueue[AgentMessage]()
+        let outbox = newAsyncQueue[OutboundMessage]()
+        var session = makeSessionEntry()
+        session.inbox = inbox
+        let state = newSessionState()
+        state.messageSeq = restored.lastSeq
+        let orchFut = runOrchestrator(
+          inbox, addr session, outbox, mem.toRuntimePort(), stubComplete,
+          newStdHttpAdapter().toRuntimePort(), StreamFactory(), @[], @[], userDir,
+          state, env = fastDebounce(), fs = newFsAdapter(),
+          initialHistory = restored.history,
+          initialSessionId = restored.sessionId)
+        await inbox.put(newTaskMsg("req-restored", tkUserMsg, "u-restored", "pergunta nova"))
+        discard await outbox.get()
+        await inbox.put(newCancelMsg())
+        await orchFut
+        var files: seq[string]
+        for kind, file in walkDir(userDir / "sessions"):
+          if kind == pcFile: files.add(extractFilename(file))
+        return (before, readFile(path), files)
+
+      let (before, after, files) = waitFor doTest(tmpDir)
+      check files == @["777.jsonl"]
+      ## What was stored is untouched, times included; the new turn follows.
+      check after.startsWith(before)
+      check after.len > before.len
+      check after.count("pergunta antiga") == 1
+      check "pergunta nova" in after[before.len .. ^1]
+
     test "brand-new api user skips onboarding and gets a terminal answer":
       let tmpDir = getTempDir() / "donkey_test_orch_api_new_user"
       removeDir(tmpDir)
@@ -986,6 +1085,41 @@ proc runTests*() =
       let reply = waitFor doTest(tmpDir)
 
       check reply.text == "pong"
+
+    test "a scheduled turn is not captured as a memory; a person's turn is":
+      let tmpDir = getTempDir() / "donkey_test_orch_schedule_capture"
+      removeDir(tmpDir)
+      defer: removeDir(tmpDir)
+
+      proc doTest(dir, user: string; kind: TaskKind; text: string): Future[string] {.async.} =
+        let userDir = dir / user
+        createDir(userDir)
+        writeFile(userDir / "USER.md", "# Bob")
+        let mem      = MdFileAdapter(paddocksDir: dir)
+        let inbox    = newAsyncQueue[AgentMessage]()
+        let outbox   = newAsyncQueue[OutboundMessage]()
+        var session = makeSessionEntry()
+        session.inbox = inbox
+        let state = newSessionState()
+        let orchFut = runOrchestrator(inbox, addr session, outbox, mem.toRuntimePort(), stubComplete,
+                                   newStdHttpAdapter().toRuntimePort(), StreamFactory(), @[], @[],
+                                   userDir, state, env = fastDebounce())
+        await inbox.put(newTaskMsg("req-cap", kind, user, text))
+        let replyFut = outbox.get()
+        let arrived = await withTimeout(replyFut, 5.seconds)
+        await inbox.put(newCancelMsg())
+        await orchFut
+        if not arrived:
+          raise newException(ValueError, "turn produced no reply")
+        let memoryPath = userDir / "MEMORY.md"
+        return (if fileExists(memoryPath): readFile(memoryPath) else: "")
+
+      let scheduled = waitFor doTest(tmpDir, "u-sched-cap", tkSchedule,
+        "Resumo diário das pendências.\n\n[schedule daily fired at 1700000000000 ms]")
+      check "Resumo diário" notin scheduled
+      let person = waitFor doTest(tmpDir, "u-person-cap", tkUserMsg,
+        "Resumo diário das pendências, por favor.")
+      check "Resumo diário" in person
 
     test "a subagent result is processed as a new agent turn":
       ## `tkSubagentResult` is delivered by the background completion rail and

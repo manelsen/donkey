@@ -46,5 +46,14 @@ proc runTests*() =
       check outcomesWithAbstention(attempted = true, rawHits = 0, keptHits = 0) == "empty"
       check outcomesWithAbstention(attempted = false, rawHits = 0, keptHits = 0) == "skip"
 
+    test "a faixa de similaridade ignora quem não veio do embedding":
+      let hits = @[MemoryHit(content: "a", similarity: 0.62'f32),
+                   MemoryHit(content: "b", similarity: 0.0'f32),
+                   MemoryHit(content: "c", similarity: 0.48'f32)]
+      let r = similarityRange(hits)
+      check r.low == 0.48'f32
+      check r.high == 0.62'f32
+      check similarityRange(@[MemoryHit(content: "só palavra")]).high == 0.0'f32
+
 when isMainModule:
   runTests()

@@ -33,6 +33,19 @@ proc runTests*() =
       check shouldSkipAutoMemoryCapture(
         "pesquise isso na web para mim agora", "Não consigo acessar a web agora.")
 
+    test "a turn fired by a schedule or a heartbeat is not a memory":
+      ## Its "user" text is a stored prompt, repeated at every firing: fifteen
+      ## copies of a daily prompt were a fifth of one person's store and
+      ## ranked for questions that had nothing to do with it.
+      check shouldSkipAutoMemoryCapture(
+        "RADAR DIÁRIO — leia radar-prompt.md e execute.", "# Radar de hoje …",
+        source = tsScheduled)
+      check not shouldCaptureUnanswered(
+        "RADAR DIÁRIO — leia radar-prompt.md e execute.", replyFailed = true,
+        source = tsScheduled)
+      check not shouldSkipAutoMemoryCapture(
+        "roda o radar agora, por favor", "# Radar de hoje …", source = tsPerson)
+
     test "substantive turn is captured":
       check not shouldSkipAutoMemoryCapture(
         "Prefiro respostas curtas e sem elogio.", "Combinado, sem elogio.")

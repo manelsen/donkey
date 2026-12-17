@@ -1,5 +1,5 @@
-## A ordem entre recall e dump de memória: a memória entra no prompt pelo
-## recall; o dump de todos os nós só quando a recall não devolve nada.
+## De onde vem a memória do turno: do recall quando há busca e a mensagem tem
+## assunto; do dump de todos os nós só quando não há busca.
 
 import std/unittest
 import donkey/core/types
@@ -8,14 +8,34 @@ import donkey/domain/memory/context_policy_pure
 
 proc runTests*() =
   suite "política do contexto de memória":
-    test "recall com hit dispensa o dump":
-      check not needsMemoryDump(recallAttempted = true, recalledLen = 3)
+    test "com busca e uma mensagem com assunto, a memória vem do recall":
+      check planMemory(searchAvailable = true, "qual a senha do wifi?") == mpRecall
 
-    test "recall vazio pede o dump":
-      check needsMemoryDump(recallAttempted = true, recalledLen = 0)
+    test "sem busca, o dump é a única fonte de memória":
+      check planMemory(searchAvailable = false, "qual a senha do wifi?") == mpDump
+      check planMemory(searchAvailable = false, "oi") == mpDump
 
-    test "sem recall (sem busca ou sem texto) pede o dump":
-      check needsMemoryDump(recallAttempted = false, recalledLen = 0)
+    test "sem texto na mensagem, o dump":
+      check planMemory(searchAvailable = true, "") == mpDump
+      check planMemory(searchAvailable = true, "   ") == mpDump
+
+    test "cumprimento ou agradecimento não busca nem despeja memória":
+      ## "Valeu!" não pergunta nada: os oito vizinhos mais próximos de um
+      ## agradecimento são conversa velha na frente da mensagem.
+      check planMemory(searchAvailable = true, "oi") == mpNone
+      check planMemory(searchAvailable = true, "Valeu! 😊") == mpNone
+      check planMemory(searchAvailable = true, "bom dia") == mpNone
+
+    test "um sim ou um não é decisão: busca":
+      check planMemory(searchAvailable = true, "não") == mpRecall
+
+    test "só o plano de dump lê o contexto inteiro":
+      ## Recall que volta vazio fica vazio: despejar os nós mais novos no
+      ## lugar punha memória sem relação na frente de toda pergunta sem
+      ## resposta guardada.
+      check needsMemoryDump(mpDump)
+      check not needsMemoryDump(mpRecall)
+      check not needsMemoryDump(mpNone)
 
     test "resultado do recall para o log":
       check recallOutcome(true, 3) == "hit"

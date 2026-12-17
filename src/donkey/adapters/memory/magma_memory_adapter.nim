@@ -65,6 +65,10 @@ when defined(withPostgres) or defined(withSqlite):
       rerankPoolSize*:         int
       rerankWeight*:           float32
       minScoreRatio*:          float32
+      minSimilarity*:          float32
+        ## Cosine a memory needs to count as a semantic hit. Zero keeps
+        ## every memory with a positive cosine: the right value depends on
+        ## the embedding model, and the turn log reports the range seen.
 
   func defaultSearchConfig*(): SearchConfig =
     SearchConfig(
@@ -73,6 +77,7 @@ when defined(withPostgres) or defined(withSqlite):
       rerankPoolSize: 24,
       rerankWeight: 0.85'f32,
       minScoreRatio: 0.35'f32,
+      minSimilarity: 0.0'f32,
     )
 
   func clampUnit(score: float32): float32 =
@@ -492,6 +497,7 @@ when defined(withPostgres) or defined(withSqlite):
         id:          string
         content:     string
         timestamp:   int64
+        similarity:    float32
         semanticScore: float
         lexicalScore:  float
         temporalScore: float
@@ -546,10 +552,20 @@ when defined(withPostgres) or defined(withSqlite):
     ## limit: node types that are no longer written may still be in the table.
     let semanticHits = a.graph.searchSimilar(uid, emb, topK = semanticTopK,
                                              nodeType = NtMemory)
-    for rank, hit in semanticHits:
-      if hit.node.nodeType == NtMemory:
-        addSignal(hit.node, semantic = rrfScoreWeighted(
-          rank, policy.semanticWeight))
+    ## The store returns the nearest memories however far they are. One with
+    ## no similarity at all, or under the configured floor, is not a hit:
+    ## without this every message recalls something, the nearest neighbour
+    ## of a question that has no stored answer.
+    var semanticRank = 0
+    for hit in semanticHits:
+      if hit.node.nodeType != NtMemory:
+        continue
+      if hit.score <= 0.0'f32 or hit.score < a.searchConfig.minSimilarity:
+        continue
+      addSignal(hit.node, semantic = rrfScoreWeighted(
+        semanticRank, policy.semanticWeight))
+      rankedById[hit.node.id].similarity = hit.score
+      inc semanticRank
 
     ## Literal terms, over the most recent memory nodes. The candidate read
     ## carries no meta and may clip content, so each ranked node is fetched
@@ -581,8 +597,13 @@ when defined(withPostgres) or defined(withSqlite):
           a.graph.queryByTimeRange(uid, window.get.fromSec, window.get.toSec,
                                    limit = recentTopK, nodeType = NtMemory)
         else: recentNodes
+      ## Recency ranks; it does not admit. On a question about a period the
+      ## recent memories are the answer and join the pool. On any other
+      ## question the weight only orders memories found by meaning or by
+      ## their words: being new is no reason to be recalled.
+      let recencyAdmits = policy.intent == qiTemporal
       for rank, node in temporalNodes:
-        if node.nodeType == NtMemory:
+        if node.nodeType == NtMemory and (recencyAdmits or node.id in rankedById):
           addSignal(node, temporal = rrfScoreWeighted(rank, policy.temporalWeight))
       ## The memories next to the strongest hits in time: each takes the
       ## best score it gets (rrf.neighborScores), not one per hit, so filler
@@ -603,11 +624,6 @@ when defined(withPostgres) or defined(withSqlite):
       for id, score in neighborScores(neighborsOfHits, policy.neighborWeight):
         if id in neighborNodes:   ## filled in the same loop as the ids
           addSignal(neighborNodes[id], neighbor = score)
-
-    if rankedById.len == 0:
-      for m in recentNodes:
-        if m.nodeType == NtMemory:
-          ensureNode(m)
 
     var rankedMemories: seq[RankedMemory]
     for _, entry in rankedById:
@@ -693,6 +709,7 @@ when defined(withPostgres) or defined(withSqlite):
       var hit = MemoryHit(
         content: entry.content,
         score: entry.finalScore,
+        similarity: entry.similarity,
         kind: entry.kind,
         id: entry.id,
         timestamp: entry.timestamp,

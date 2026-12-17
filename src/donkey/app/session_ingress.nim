@@ -316,7 +316,8 @@ proc startSessionOrchestrator*(plan: EnsureSessionPlan;
                              process = process, attachments = attachments,
                              journal = journal, botPersonas = botPersonas,
                              activity = plan.entry[].activity,
-                             initialHistory = restored.history)
+                             initialHistory = restored.history,
+                             initialSessionId = restored.sessionId)
 
 func sessionTaskMsg(msg: InboundMessage; msgId: string;
                      recentContext = ""): AgentMessage =

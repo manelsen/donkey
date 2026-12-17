@@ -162,6 +162,20 @@ func clipAround*(text, phrase: string; width = PhraseLineChars): string =
   if start > 0: result = "…" & result
   if stop < flat.len: result.add("…")
 
+func findWordStart*(text, foldedTerm: string): int =
+  ## Byte offset in `text` of the first word that starts with `foldedTerm`
+  ## (already folded), or -1. The offset is in the original text, so a cut
+  ## made there keeps accents and never splits a character.
+  if foldedTerm.len == 0:
+    return -1
+  let (folded, offsets) = foldWithOffsets(text)
+  var at = folded.find(foldedTerm)
+  while at >= 0:
+    if at == 0 or not (folded[at - 1].isAlphaNumeric or ord(folded[at - 1]) >= 0x80):
+      return offsets[at]
+    at = folded.find(foldedTerm, at + foldedTerm.len)
+  -1
+
 # ── transcripts ──────────────────────────────────────────────────────────────
 
 proc parseTranscriptMessages*(sessionId, content: string;

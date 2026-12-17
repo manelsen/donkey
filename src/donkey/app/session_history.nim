@@ -8,7 +8,8 @@
 ## the recent thread instead of a blank one.
 ##
 ## Only the tail is read (the transcript is append-only), and the result is
-## bounded both by a message count and by a byte budget. A brand-new session
+## bounded both by a message count and by a byte budget. The restored history
+## names its session, and the actor keeps writing to that transcript. A brand-new session
 ## never calls this: `initialHistoryFor` decides from the ingress plan.
 
 import std/[json, strutils]
@@ -32,6 +33,10 @@ type
     lastSeq*: int64
       ## Highest session number seen in the tail (`seq` or `hi`), so the new
       ## actor numbers its messages after the stored ones.
+    sessionId*: string
+      ## The session the history was read from. The rebuilt actor continues
+      ## it: with a new id, its first save would write the restored messages
+      ## again, to a new transcript, stamped with the time of the restart.
 
 func under(dir, name: string): string =
   ## `dir`/`name` without importing `std/os`.
@@ -175,4 +180,6 @@ proc loadSessionHistory*(memory: MemoryRuntimePort; fs: FsRuntimePort;
   let path = latestTranscript(fs, under(memory.paddockDir(userId), "sessions"))
   if path.len == 0:
     return
-  readRestoredHistory(fs, path, limit, tailBytes)
+  result = readRestoredHistory(fs, path, limit, tailBytes)
+  if result.history.len > 0:
+    result.sessionId = transcriptName(path)

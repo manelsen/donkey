@@ -5,6 +5,7 @@
 
 import std/[algorithm, math, strutils, unicode]
 import ./conversation_search_pure
+import ./function_words_pure
 
 type
   SessionHitKind* = enum
@@ -151,37 +152,113 @@ func rankSessionRecords*(records: seq[SessionSearchRecord]; query: string;
   if result.len > capped:
     result.setLen(capped)
 
+const
+  LexicalK1 = 1.2
+  LexicalB = 0.75
+    ## BM25 constants, the same as `conversation_search_pure`: `K1` bounds how
+    ## much a repeated term adds, `B` how much a long text is discounted.
+  LexicalScoreFloorRatio* = 0.5
+    ## A text enters the list with at least this share of the best score.
+    ## Reciprocal rank fusion is nearly flat (rank 20 is worth three quarters
+    ## of rank 0), so a text that only shares a common word would weigh almost
+    ## as much as the real match.
+
+  LexicalPrefixMinRunes* = 4
+    ## A term this long matches the words that start with it ("deploy" finds
+    ## "deployments", "gato" finds "gatos"). A shorter one matches whole
+    ## words only: three letters are the start of too many unrelated words
+    ## ("tai" found "Tailscale").
+
+func countWholeWords(folded, term: string): int =
+  ## Words of `folded` equal to `term`.
+  func isWordByte(c: char): bool = c.isAlphaNumeric or ord(c) >= 0x80
+  var at = folded.find(term)
+  while at >= 0:
+    let stop = at + term.len
+    if (at == 0 or not isWordByte(folded[at - 1])) and
+       (stop >= folded.len or not isWordByte(folded[stop])):
+      inc result
+    at = folded.find(term, stop)
+
+func countTerm(folded, term: string): int =
+  if term.runeLen >= LexicalPrefixMinRunes: countPrefixed(folded, term)
+  else: countWholeWords(folded, term)
+
+func literalTerms*(query: string): seq[string] =
+  ## The words of the query that can tell one memory from another: function
+  ## words are dropped, and words of one or two letters are dropped when
+  ## longer ones exist. Empty when the query names no subject.
+  var short: seq[string]
+  for term in queryTerms(query):
+    if isFunctionWord(term):
+      continue
+    if term.runeLen >= 3:
+      result.add(term)
+    else:
+      short.add(term)
+  if result.len == 0:
+    result = short
+
 func rankTextsLexically*(texts: openArray[string]; query: string;
                          limit: int): seq[int] =
-  ## Indexes of the texts that match the query, best first. Same matching as
-  ## session search: every term must be present, and only when no text holds
-  ## them all do partial matches count. Role and recency play no part here;
-  ## ties keep the input order.
-  let allTerms = queryTerms(query)
-  if limit <= 0 or allTerms.len == 0:
+  ## Indexes of the texts that match the query, best first.
+  ##
+  ## Terms are the query's `literalTerms`, matched as word prefixes (whole
+  ## words under `LexicalPrefixMinRunes` letters). Texts
+  ## that hold every term rank first; only when none does do partial matches
+  ## count. Within either group the score is BM25 over the given texts: a
+  ## term found in few of them weighs more than one found in most, and a long
+  ## text does not win by repeating a term. Texts scoring under
+  ## `LexicalScoreFloorRatio` of the best are left out. Role and recency play
+  ## no part here; ties keep the input order.
+  let terms = literalTerms(query)
+  if limit <= 0 or terms.len == 0 or texts.len == 0:
     return
-  ## Matching is by substring, so a one- or two-letter term ("o", "de") is
-  ## inside almost every text. Such terms are dropped when longer ones exist.
-  var terms: seq[string]
-  for term in allTerms:
-    if term.runeLen >= 3:
-      terms.add(term)
-  let query = if terms.len > 0: terms.join(" ") else: query
-  var complete: seq[tuple[score: float32, index: int]]
-  var partial: seq[tuple[score: float32, index: int]]
+  var tf = newSeq[seq[int]](texts.len)
+  var df = newSeq[int](terms.len)
+  var totalLen = 0
   for index, text in texts:
-    let record = SessionSearchRecord(text: text)
-    let score = scoreSessionRecord(record, query, 0)
-    if score <= 0:
+    totalLen += text.len
+    if text.len == 0:
       continue
-    if matchesAllTerms(record, query):
+    let folded = foldSearchText(text)
+    tf[index] = newSeq[int](terms.len)
+    for t, term in terms:
+      let count = countTerm(folded, term)
+      tf[index][t] = count
+      if count > 0:
+        inc df[t]
+  let n = float(texts.len)
+  let avgLen = max(float(totalLen) / n, 1.0)
+  var complete: seq[tuple[score: float, index: int]]
+  var partial: seq[tuple[score: float, index: int]]
+  for index, counts in tf:
+    if counts.len == 0:
+      continue
+    var score = 0.0
+    var matched = 0
+    for t in 0 ..< terms.len:
+      if counts[t] == 0:
+        continue
+      inc matched
+      let idf = ln(1.0 + (n - float(df[t]) + 0.5) / (float(df[t]) + 0.5))
+      let count = float(counts[t])
+      score += idf * count * (LexicalK1 + 1) /
+        (count + LexicalK1 * (1 - LexicalB + LexicalB * float(texts[index].len) / avgLen))
+    if matched == 0:
+      continue
+    if matched == terms.len:
       complete.add((score, index))
     else:
       partial.add((score, index))
   var ranked = if complete.len > 0: complete else: partial
-  ranked.sort(proc(a, b: tuple[score: float32, index: int]): int =
+  ranked.sort(proc(a, b: tuple[score: float, index: int]): int =
     if a.score != b.score: cmp(b.score, a.score)
     else: cmp(a.index, b.index))
-  for i in 0 ..< min(limit, ranked.len):
-    result.add(ranked[i].index)
-
+  if ranked.len == 0:
+    return
+  let floor = ranked[0].score * LexicalScoreFloorRatio
+  for entry in ranked:
+    if result.len >= limit or entry.score < floor:
+      break
+    result.add(entry.index)

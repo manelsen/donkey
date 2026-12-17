@@ -138,6 +138,9 @@ Recent hardening in the runtime makes this safer:
 
 - operational failure text is no longer auto-captured as memory
 - turns are capped at 4,000 bytes per side; truncated turns carry a `**Transcript:** sessions/<id>.jsonl` pointer back to the unclipped session log
+- a turn fired by a schedule or a heartbeat is not captured: its "user" side
+  is a stored prompt, the same at every firing (the turn stays in the session
+  transcript)
 - short user messages are captured too, because a short message is often a
   correction; only greetings, bare acknowledgements and slash commands are
   skipped (policy in `domain/memory/capture_pure.nim`)
@@ -206,6 +209,37 @@ by reciprocal rank, at equal weight:
 - **literal terms**: the words of the message, the same matching used by
   `session_search`. Names, error messages and file names are found here.
 
+The literal terms are the words of the message that can tell one memory from
+another: function words (articles, prepositions, pronouns, auxiliaries, in
+Portuguese and English) and the verbs of asking about the past ("lembra",
+"falei", "told") are not terms. A term matches the words that start with it;
+under four letters, whole words only. The score is BM25 over the stored
+memories, so a word found in few of them outweighs one found in most and a
+long turn does not win by repeating a word. A message made only of function
+words has no literal list.
+
+A memory is recalled only for a reason: it is similar to the message (a
+positive cosine, or at least `DONKEY_MEMORY_MIN_SIMILARITY` when set) or it
+holds a literal term. A message that matches nothing recalls nothing. Recency
+orders the memories found that way; it brings in memories of its own only on
+a question about a period.
+
+A greeting or a bare acknowledgement ("oi", "valeu", the same list automatic
+capture skips) does not search. When the search finds nothing, the turn goes
+without recalled memory: the dump of the newest memories is only for an
+install with no search at all. The turn log says which case it was and how
+big the block was:
+
+```text
+recall=hit scores=0.42..1.0 cos=0.48..0.71 kept=5 min=0.0 bytes=4812
+recall=empty
+recall=trivial
+```
+
+`scores` is relative to the best hit (always 1.0 at the top); `cos` is the
+raw cosine of the hits that came from the embedding, the range a
+`DONKEY_MEMORY_MIN_SIMILARITY` should be chosen from.
+
 A message about a recent period (`yesterday`, `last`, `ago`, `recently`;
 `ontem`, `último`, `atrás`, `passado`, ...) also ranks by recency and pulls in
 the memories next to its hits. A message about order or a date (`first`,
@@ -218,6 +252,29 @@ embedding provider the literal terms still rank. The question's embedding is an 
 of about two seconds; the daemon makes it on a worker thread
 (`app/blocking_executor`), so recall never stalls other sessions while it
 waits.
+
+## What the Turn Receives
+
+The memory agent hands each turn one labelled block
+(`domain/memory/turn_memory_pure.nim`), placed with the person's message:
+
+```text
+### Who is who
+The person writing to you is Void (name: Manel). In the memories below,
+**User** is this person and **Response** is you, the assistant. A name the
+person uses to address you is your name, never theirs.
+
+### Profile of the person
+…USER.md…
+
+### Recalled memories
+…
+```
+
+A stored turn reads `**User:** … **Response:** …` and names nobody, and the
+person often addresses the agent by its name; without the first section a
+model shown such a turn can take that name for the person's. The preferences
+are not in the block: the agent's name and manner are in the system prompt.
 
 ## Memory Origin
 
@@ -255,8 +312,14 @@ the next turn of the same session, oldest first, inside explicit borders:
 - Only the three best-ranked dialogue hits are expanded.
 - Neighbours are found on the `TEMPORAL` chain; nodes of another origin or
   session are skipped.
-- A context entry longer than 2000 characters is clipped and ends in
-  `[…truncated]`. The matched entry is never clipped.
+- A context entry longer than 600 characters is clipped and ends in
+  `[…truncated]`.
+- A matched entry longer than 1,200 characters keeps its beginning and a
+  window around the first literal term of the message; each cut is marked
+  (`[…]`, `[…truncated]`). The whole turn stays in the session transcript.
+- The whole recalled block has a budget (6 KB by default,
+  `DONKEY_RECALL_BUDGET_BYTES`): hits are rendered best first until the next
+  one would not fit. The best hit is always rendered.
 - Excerpts that share an entry are merged, and no entry appears twice.
 - Hits of any other origin, and legacy nodes, are delivered alone.
 
@@ -271,6 +334,10 @@ transcript keeps every message that was said: a message is appended when its
 number is not in the file yet. Compaction summaries have no number and are
 never written. `session_search` reads the most recent 512 KiB of each
 transcript, newest lines first.
+
+A runtime rebuilt after a restart resumes the newest transcript and keeps its
+session id: the same file receives the new messages, and the stored ones keep
+their times.
 
 ## Ingesting Documents and Attachments
 
