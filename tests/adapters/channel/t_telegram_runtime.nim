@@ -220,6 +220,30 @@ thinking = "high"
       check buttons.len > 0
       check buttons.anyIt(it.anyIt(it[0].startsWith("✓ gemini")))
 
+    test "buildProviderButtons only shows the providers it is given":
+      let buttons = buildProviderButtons("gemini", only = @["gemini"])
+      check buttons.len == 1
+      check buttons[0].len == 1
+      check buttons[0][0][1] == "models:provider:gemini"
+
+    test "providerCatalogIsLive caches the live answer":
+      let state = new(int)
+      let loader: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          if state[] > 0:
+            return err("the loader must not be called twice")
+          inc state[]
+          ok(ModelCatalogResult(source: mcsLive))
+      check providerCatalogIsLive(loader, "cache-test-provider")
+      check providerCatalogIsLive(loader, "cache-test-provider")
+      check state[] == 1
+
+    test "providerCatalogIsLive rejects a fallback catalog":
+      let loader: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsFallback))
+      check not providerCatalogIsLive(loader, "fallback-test-provider")
+
     test "buildThinkButtons marks the level it is given":
       let buttons = buildThinkButtons("medium")
       check buttons.len == 1

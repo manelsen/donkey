@@ -191,7 +191,9 @@ func staticCatalog(providerName: string): seq[ModelCatalogEntry] =
     @[]
 
 func fallbackCatalog(providerName: string): ModelCatalogResult =
-  catalogResult(staticCatalog(providerName), mcsFallback, 0)
+  ## Sorted like a live catalog, so free models come first whichever endpoint
+  ## answered.
+  catalogResult(staticCatalog(providerName).sortCatalog(), mcsFallback, 0)
 
 func defaultCatalogHttp(): HttpRuntimePort =
   newStdHttpAdapter().toRuntimePort()
@@ -366,6 +368,38 @@ proc parseOpenRouterCatalog*(body: string): Result[seq[ModelCatalogEntry], strin
   except CatchableError as e:
     err(e.msg)
 
+func pricingSaysFree(item: JsonNode): bool =
+  ## List endpoints that publish pricing (MartLLM, OpenRouter-shaped ones) say
+  ## free with zero input and output cost. Absent or unreadable pricing is not
+  ## "free": the name heuristic stays the only signal then.
+  let pricing = item.getOrDefault("pricing")
+  if pricing == nil or pricing.kind != JObject:
+    return false
+  var sawCost = false
+  for key in ["input_usd", "output_usd", "prompt", "completion", "input", "output"]:
+    let value = pricing.getOrDefault(key)
+    if value == nil:
+      continue
+    var cost = 0.0
+    case value.kind
+    of JInt, JFloat: cost = value.getFloat
+    of JString:
+      try:
+        cost = parseFloat(value.getStr)
+      except ValueError:
+        continue
+    else:
+      continue
+    sawCost = true
+    if cost > 0.0:
+      return false
+  sawCost
+
+func itemAvailable(item: JsonNode): bool =
+  ## Marketplaces list models they cannot serve right now as unavailable.
+  let available = item.getOrDefault("available")
+  available == nil or available.kind != JBool or available.getBool(true)
+
 func modelLooksFree(modelId, label: string): bool =
   let lowerId = modelId.toLowerAscii()
   let lowerLabel = label.toLowerAscii()
@@ -436,8 +470,8 @@ proc parseSimpleListCatalog*(providerName, body: string): Result[seq[ModelCatalo
         providerName: providerName,
         modelName: modelId,
         label: label,
-        isFree: modelLooksFree(modelId, label),
-        available: true,
+        isFree: modelLooksFree(modelId, label) or pricingSaysFree(item),
+        available: itemAvailable(item),
       ))
     ok(entries.sortCatalog())
   except CatchableError as e:
