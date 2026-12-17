@@ -11,6 +11,7 @@ import ../../core/utf8
 import ../../core/commands/command_text
 import ../../core/providers/provider_catalog
 import ../../core/commands/preference_commands
+import ../../core/providers/smart_routing
 import ../../ports/provider
 import ../../infra/thread_owner
 
@@ -119,8 +120,14 @@ proc supportedModels*(provider: string): seq[string] =
       return models
   @[]
 
+proc resetLiveCatalogCacheForTest*() {.gcsafe.} =
+  ## Test hook: the cache is thread-local state of the daemon loop and would
+  ## otherwise leak between tests in one process.
+  withMenuCache:
+    liveCatalogCache.clear()
+
 proc providerCatalogIsLive*(loader: ModelCatalogLoader; provider: string;
-                            ttlSec = 300'i64): bool =
+                            ttlSec = 300'i64): bool {.gcsafe.} =
   ## True when the provider answered a live catalog call recently (cached for
   ## `ttlSec`). A provider that only has a static fallback is not live: the
   ## /models window shows only what really answered.
@@ -143,7 +150,28 @@ proc providerCatalogIsLive*(loader: ModelCatalogLoader; provider: string;
   live
 
 proc buildProviderButtons*(currProv: string;
-                           only: seq[string] = @[]): seq[seq[(string, string)]] =
+                           only: seq[string] = @[]): seq[seq[(string, string)]] {.gcsafe.}
+
+proc modelProviderButtons*(currProv: string; loader: ModelCatalogLoader;
+                           availability: ProviderAvailability):
+                           seq[seq[(string, string)]] {.gcsafe.} =
+  ## The provider keyboard: only providers with a configured credential and a
+  ## live catalog. The one place that decides it, so the first screen and the
+  ## "back" screen cannot diverge.
+  var shown: seq[string]
+  for (provider, _) in modelMenu():
+    if not isProviderAvailable(availability, provider):
+      continue
+    if providerCatalogIsLive(loader, provider):
+      shown.add provider
+  ## `buildProviderButtons` reads an empty `only` as "every provider", so an
+  ## empty live list must short-circuit instead of showing everything.
+  if shown.len == 0:
+    return @[]
+  buildProviderButtons(currProv, shown)
+
+proc buildProviderButtons*(currProv: string;
+                           only: seq[string] = @[]): seq[seq[(string, string)]] {.gcsafe.} =
   ## The providers, three per row; `currProv` is marked. `only` restricts the
   ## list (empty means every provider in the menu).
   result = @[]

@@ -12,6 +12,7 @@ import donkey/adapters/memory/md_file
 import donkey/domain/agent_message
 import donkey/domain/message
 import donkey/ports/provider
+import donkey/core/providers/smart_routing
 
 proc runTests*() =
   suite "telegram_runtime":
@@ -243,6 +244,29 @@ thinking = "high"
         proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
           ok(ModelCatalogResult(source: mcsFallback))
       check not providerCatalogIsLive(loader, "fallback-test-provider")
+
+    test "modelProviderButtons keeps only keyed providers with a live catalog":
+      resetLiveCatalogCacheForTest()
+      let live: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsLive))
+      let buttons = modelProviderButtons("gemini", live,
+                                         ProviderAvailability(gemini: true))
+      check buttons.len == 1
+      check buttons[0].len == 1
+      check buttons[0][0][1] == "models:provider:gemini"
+
+    test "modelProviderButtons hides a provider without a key or a live catalog":
+      resetLiveCatalogCacheForTest()
+      let fallback: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsFallback))
+      check modelProviderButtons("gemini", fallback,
+                                 ProviderAvailability(gemini: true)).len == 0
+      let live: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsLive))
+      check modelProviderButtons("gemini", live, ProviderAvailability()).len == 0
 
     test "buildThinkButtons marks the level it is given":
       let buttons = buildThinkButtons("medium")
