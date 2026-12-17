@@ -44,6 +44,16 @@ proc runTests*() =
       check performWebSearch("current news", 5, "test-key",
                              mockHttp(200, """{"type":"search"}""")) == "(no results)"
 
+    test "a non-positive count still asks for one result":
+      var sent = ""
+      let http = HttpRuntimePort(
+        post: proc(url, body: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
+          sent = body
+          ok(HttpResponse(status: 200, body: """{"results":[]}""")),
+      )
+      discard performWebSearch("nim", 0, "test-key", http)
+      check parseJson(sent)["max_results"].getInt() == 1
+
     test "Tavily results are rendered as title, url and content":
       let body = """{"results":[{"title":"Nim docs","url":"https://nim-lang.org","content":"A linguagem."}]}"""
       check performWebSearch("nim", 5, "test-key", mockHttp(200, body)) ==

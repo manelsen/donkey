@@ -145,7 +145,7 @@ proc performWebSearch*(query: string; count: int;
       return buildUrlAccessError(url, allowRules, fallbackAllowlist, "web_search")
     let body = %* {
       "query": query,
-      "max_results": min(count, 20),
+      "max_results": min(max(count, 1), 20),
       "search_depth": "basic",
       "include_answer": false,
     }
