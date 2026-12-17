@@ -17,6 +17,8 @@ import ../../domain/channels/telegram_policy
 import ../../domain/channels/telegram_pure
 import ../../ports/provider
 import ../../app/command_dispatch
+import ../../app/credential_runtime
+import ../../core/providers/smart_routing
 import ../../ports/channel_capability
 import ../identity/identity_resolver
 import ./common_runtime
@@ -36,6 +38,17 @@ proc gAlbumMentions(): AlbumMentionGate =
   if gAlbumMentionsGate == nil:
     gAlbumMentionsGate = newAlbumMentionGate()
   gAlbumMentionsGate
+
+proc usableModelProviders(loader: ModelCatalogLoader): seq[string] =
+  ## Providers worth showing: a configured credential AND a live catalog.
+  ## A provider whose model list cannot be fetched would only answer "não
+  ## respondeu" when picked.
+  let availability = detectProviderAvailability()
+  for (provider, _) in modelMenu():
+    if not isProviderAvailable(availability, provider):
+      continue
+    if providerCatalogIsLive(loader, provider):
+      result.add provider
 
 func replyTarget*(msg: InboundMessage): string =
   ## Carries the forum thread along with the message id, so command replies
@@ -270,6 +283,10 @@ proc handleTelegramModels*(msg: InboundMessage;
     let (currProv, currModel) = memory.getCurrentProviderModel(msg.userId).valueOr:
       tellPrefsUnreadable(tgAdapter, presentationState, msg, error, UiSlotModels)
       return true
+    if catalog.source != mcsLive:
+      sendTelegramText(tgAdapter, msg,
+        "Esse provider não respondeu agora; o catálogo ao vivo não veio.", logger)
+      return true
     let title = buildModelPageText(providerOnly, 0, entries, catalog)
     let buttons = buildModelPageButtons(providerOnly, entries, currProv, currModel, 0)
     if currentKbdId.len > 0:
@@ -291,11 +308,12 @@ proc handleTelegramModels*(msg: InboundMessage;
     tgAdapter.editKeyboardText(
       msg.userId, currentKbdId,
       "Escolha o provider:",
-      buildProviderButtons(currProv)).isOkOr:
+      buildProviderButtons(currProv, usableModelProviders(modelCatalogLoader))).isOkOr:
         logSendFailure("handleTelegramModels", error)
   else:
     let sentId = tgAdapter.sendKeyboard(msg.userId,
-      "Escolha o provider:", buildProviderButtons(currProv),
+      "Escolha o provider:",
+      buildProviderButtons(currProv, usableModelProviders(modelCatalogLoader)),
       replyTo = replyTarget(msg)).valueOr:
         core_log.log(logger, core_log.lvlError, "tg send provider keyboard error: " & error)
         return true
@@ -320,6 +338,10 @@ proc handleTelegramModelCallback*(msg: InboundMessage;
       tellPrefsUnreadable(tgAdapter, presentationState, msg, error, UiSlotModels)
       return true
     let catalog = modelCatalogLoader(callback.provider).valueOr: emptyCatalogResult()
+    if catalog.source != mcsLive:
+      sendTelegramText(tgAdapter, msg,
+        "Esse provider não respondeu agora; o catálogo ao vivo não veio.", logger)
+      return true
     let entries = sortModelCatalog(normalizeModelCatalog(callback.provider, catalog.entries))
     if kbdId.len > 0:
       tgAdapter.editKeyboardText(

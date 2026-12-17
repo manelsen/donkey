@@ -24,6 +24,9 @@ type ModelMenuEntry* = tuple[provider: string, models: seq[string]]
 ## channel runtime builds menus and resolves button taps. Thread-local to it
 ## (gcsafe, no lock, no cast); gMenuOwner reports any other thread.
 var modelMenuCache {.threadvar.}: seq[ModelMenuEntry]
+## Whether a provider's catalog came from a live call, with when it was
+## checked: opening /models must not hammer a provider on every tap.
+var liveCatalogCache {.threadvar.}: Table[string, tuple[live: bool, at: int64]]
 var gMenuOwner: ThreadOwner
 
 template withMenuCache(body: untyped) =
@@ -116,11 +119,34 @@ proc supportedModels*(provider: string): seq[string] =
       return models
   @[]
 
-proc buildProviderButtons*(currProv: string): seq[seq[(string, string)]] =
-  ## The providers, three per row; `currProv` is marked.
+proc providerCatalogIsLive*(loader: ModelCatalogLoader; provider: string;
+                            ttlSec = 300'i64): bool =
+  ## True when the provider answered a live catalog call recently (cached for
+  ## `ttlSec`). A provider that only has a static fallback is not live: the
+  ## /models window shows only what really answered.
+  if loader == nil:
+    return false
+  let now = getTime().toUnix()
+  withMenuCache:
+    if liveCatalogCache.hasKey(provider):
+      let cached = liveCatalogCache[provider]
+      if now - cached.at <= ttlSec:
+        return cached.live
+  let res = loader(provider)
+  let live = res.isOk and res.get().source == mcsLive
+  withMenuCache:
+    liveCatalogCache[provider] = (live: live, at: now)
+  live
+
+proc buildProviderButtons*(currProv: string;
+                           only: seq[string] = @[]): seq[seq[(string, string)]] =
+  ## The providers, three per row; `currProv` is marked. `only` restricts the
+  ## list (empty means every provider in the menu).
   result = @[]
   var row: seq[(string, string)]
   for (prov, _) in modelMenu():
+    if only.len > 0 and prov notin only:
+      continue
     let label = if prov == currProv: "✓ " & prov else: prov
     row.add((label, "models:provider:" & prov))
     if row.len == 3:
