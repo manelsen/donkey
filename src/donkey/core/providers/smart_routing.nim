@@ -287,30 +287,8 @@ func isProviderAvailable*(availability: ProviderAvailability;
   else: false
 
 func isAvailable(availability: ProviderAvailability; providerName: string): bool =
-  case providerName
-  of "openrouter": availability.openrouter
-  of "anthropic": availability.anthropic
-  of "openai": availability.openai
-  of "deepseek": availability.deepseek
-  of "zai-anthropic": availability.zaiAnthropic
-  of "gemini": availability.gemini
-  of "minimax": availability.minimax
-  of "zai": availability.zai
-  of "zai-coding": availability.zaiCoding
-  of "groq": availability.groq
-  of "ollama": availability.ollama
-  of "opencode-go", "opencode": availability.opencodeGo
-  of "zen", "opencode-zen": availability.zen
-  of "nvidia", "nvidia-nim", "nim", "build-nvidia": availability.nvidia
-  of "mistral", "mistralai", "mistral-ai": availability.mistral
-  of "bedrock", "aws-bedrock", "amazon-bedrock", "aws": availability.bedrock
-  of "alibaba", "dashscope", "alibaba-cloud", "aliyun": availability.alibaba
-  of "fireworks", "fireworks-ai", "fw": availability.fireworks
-  of "azure", "azure-openai", "azure_openai", "aoai": availability.azure
-  of "subq": availability.subq
-  of "martllm", "mart": availability.martllm
-  of "freeai", "free-ai": availability.freeai
-  else: false
+  ## One table only: `isProviderAvailable` is the source of truth.
+  isProviderAvailable(availability, providerName)
 
 # ── Catalog-driven routing helpers ────────────────────────────────────────────
 

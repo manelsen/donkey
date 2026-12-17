@@ -26,7 +26,7 @@ type ModelMenuEntry* = tuple[provider: string, models: seq[string]]
 var modelMenuCache {.threadvar.}: seq[ModelMenuEntry]
 ## Whether a provider's catalog came from a live call, with when it was
 ## checked: opening /models must not hammer a provider on every tap.
-var liveCatalogCache {.threadvar.}: Table[string, tuple[live: bool, at: int64]]
+var liveCatalogCache {.threadvar.}: Table[string, tuple[live: bool, expiresAt: int64]]
 var gMenuOwner: ThreadOwner
 
 template withMenuCache(body: untyped) =
@@ -126,16 +126,20 @@ proc providerCatalogIsLive*(loader: ModelCatalogLoader; provider: string;
   ## /models window shows only what really answered.
   if loader == nil:
     return false
+  const NegativeTtlSec = 30'i64
   let now = getTime().toUnix()
   withMenuCache:
     if liveCatalogCache.hasKey(provider):
       let cached = liveCatalogCache[provider]
-      if now - cached.at <= ttlSec:
+      if now <= cached.expiresAt:
         return cached.live
   let res = loader(provider)
   let live = res.isOk and res.get().source == mcsLive
   withMenuCache:
-    liveCatalogCache[provider] = (live: live, at: now)
+    ## A negative answer expires fast: a provider that was down for a moment
+    ## must come back on the next tap, not five minutes later.
+    liveCatalogCache[provider] =
+      (live: live, expiresAt: now + (if live: ttlSec else: NegativeTtlSec))
   live
 
 proc buildProviderButtons*(currProv: string;
