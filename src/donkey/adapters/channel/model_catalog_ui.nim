@@ -11,6 +11,7 @@ import ../../core/utf8
 import ../../core/commands/command_text
 import ../../core/providers/provider_catalog
 import ../../core/commands/preference_commands
+import ../../core/providers/smart_routing
 import ../../ports/provider
 import ../../infra/thread_owner
 
@@ -24,9 +25,13 @@ type ModelMenuEntry* = tuple[provider: string, models: seq[string]]
 ## channel runtime builds menus and resolves button taps. Thread-local to it
 ## (gcsafe, no lock, no cast); gMenuOwner reports any other thread.
 var modelMenuCache {.threadvar.}: seq[ModelMenuEntry]
-## Whether a provider's catalog came from a live call, with when it was
-## checked: opening /models must not hammer a provider on every tap.
-var liveCatalogCache {.threadvar.}: Table[string, tuple[live: bool, expiresAt: int64]]
+## The last catalog answer per provider, with when it expires: opening
+## /models must not hammer a provider on every tap, and every screen must
+## read the same answer (a notice and the keyboard cannot disagree).
+type CachedCatalog = object
+  res:       Result[ModelCatalogResult, string]
+  expiresAt: int64
+var catalogCache {.threadvar.}: Table[string, CachedCatalog]
 var gMenuOwner: ThreadOwner
 
 template withMenuCache(body: untyped) =
@@ -119,31 +124,80 @@ proc supportedModels*(provider: string): seq[string] =
       return models
   @[]
 
-proc providerCatalogIsLive*(loader: ModelCatalogLoader; provider: string;
-                            ttlSec = 300'i64): bool =
-  ## True when the provider answered a live catalog call recently (cached for
-  ## `ttlSec`). A provider that only has a static fallback is not live: the
-  ## /models window shows only what really answered.
+proc resetLiveCatalogCacheForTest*() {.gcsafe.} =
+  ## Test hook: the cache is thread-local state of the daemon loop and would
+  ## otherwise leak between tests in one process.
+  withMenuCache:
+    catalogCache.clear()
+
+proc cachedCatalog*(loader: ModelCatalogLoader; provider: string;
+                    ttlSec = 300'i64): Result[ModelCatalogResult, string] {.gcsafe.} =
+  ## The catalog answer for `provider`, cached for `ttlSec` when it is live
+  ## and for 30 s otherwise (a provider that was down for a moment must come
+  ## back on the next tap, not five minutes later). Every screen reads this,
+  ## so the page and the keyboard always agree.
   if loader == nil:
-    return false
+    return err("no catalog loader")
   const NegativeTtlSec = 30'i64
   let now = getTime().toUnix()
   withMenuCache:
-    if liveCatalogCache.hasKey(provider):
-      let cached = liveCatalogCache[provider]
+    if catalogCache.hasKey(provider):
+      let cached = catalogCache[provider]
       if now <= cached.expiresAt:
-        return cached.live
+        return cached.res
   let res = loader(provider)
   let live = res.isOk and res.get().source == mcsLive
   withMenuCache:
-    ## A negative answer expires fast: a provider that was down for a moment
-    ## must come back on the next tap, not five minutes later.
-    liveCatalogCache[provider] =
-      (live: live, expiresAt: now + (if live: ttlSec else: NegativeTtlSec))
-  live
+    catalogCache[provider] = CachedCatalog(
+      res: res, expiresAt: now + (if live: ttlSec else: NegativeTtlSec))
+  res
+
+proc providerCatalogIsLive*(loader: ModelCatalogLoader; provider: string;
+                            ttlSec = 300'i64): bool {.gcsafe.} =
+  ## True when the provider answered a live catalog call recently. A provider
+  ## that only has a static fallback is not live: the /models window shows
+  ## only what really answered.
+  let res = cachedCatalog(loader, provider, ttlSec)
+  res.isOk and res.get().source == mcsLive
 
 proc buildProviderButtons*(currProv: string;
-                           only: seq[string] = @[]): seq[seq[(string, string)]] =
+                           only: seq[string] = @[]): seq[seq[(string, string)]] {.gcsafe.}
+
+proc modelProviderButtons*(currProv: string; loader: ModelCatalogLoader;
+                           availability: ProviderAvailability):
+                           seq[seq[(string, string)]] {.gcsafe.} =
+  ## The provider keyboard: only providers with a configured credential and a
+  ## live catalog. The one place that decides it, so the first screen and the
+  ## "back" screen cannot diverge.
+  var shown: seq[string]
+  for (provider, _) in modelMenu():
+    if not isProviderAvailable(availability, provider):
+      continue
+    if providerCatalogIsLive(loader, provider):
+      shown.add provider
+  ## `buildProviderButtons` reads an empty `only` as "every provider", so an
+  ## empty live list must short-circuit instead of showing everything.
+  if shown.len == 0:
+    return @[]
+  buildProviderButtons(currProv, shown)
+
+const NoProviderText* =
+  "Nenhum provider com chave configurada e resposta ao vivo agora. " &
+  "Configure uma chave (donkey.env ou /config) e use /models de novo."
+
+proc modelProviderView*(currProv: string; loader: ModelCatalogLoader;
+                        availability: ProviderAvailability):
+                        tuple[text: string, buttons: seq[seq[(string, string)]]] {.gcsafe.} =
+  ## What the provider screen shows: the keyboard, or a text explaining why
+  ## there is none (an empty keyboard would leave the person stuck).
+  let buttons = modelProviderButtons(currProv, loader, availability)
+  if buttons.len == 0:
+    (text: NoProviderText, buttons: @[])
+  else:
+    (text: "Escolha o provider:", buttons: buttons)
+
+proc buildProviderButtons*(currProv: string;
+                           only: seq[string] = @[]): seq[seq[(string, string)]] {.gcsafe.} =
   ## The providers, three per row; `currProv` is marked. `only` restricts the
   ## list (empty means every provider in the menu).
   result = @[]

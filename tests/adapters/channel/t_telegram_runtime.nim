@@ -1,4 +1,4 @@
-import std/[os, sequtils, strutils, unittest]
+import std/[json, os, sequtils, strutils, tables, unittest]
 import results
 import donkey/core/commands/command_routing
 import donkey/core/commands/command_outcome
@@ -7,11 +7,15 @@ import donkey/core/outbound/outbound
 import donkey/adapters/channel/telegram
 import donkey/adapters/channel/telegram_runtime
 import donkey/adapters/channel/model_catalog_ui
+import donkey/adapters/channel/common_runtime
+import donkey/ports/http
 import donkey/app/session_manager
 import donkey/adapters/memory/md_file
 import donkey/domain/agent_message
 import donkey/domain/message
 import donkey/ports/provider
+import donkey/core/providers/smart_routing
+import donkey/app/credential_runtime
 
 proc runTests*() =
   suite "telegram_runtime":
@@ -243,6 +247,85 @@ thinking = "high"
         proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
           ok(ModelCatalogResult(source: mcsFallback))
       check not providerCatalogIsLive(loader, "fallback-test-provider")
+
+    test "modelProviderButtons keeps only keyed providers with a live catalog":
+      resetLiveCatalogCacheForTest()
+      let live: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsLive))
+      let buttons = modelProviderButtons("gemini", live,
+                                         ProviderAvailability(gemini: true))
+      check buttons.len == 1
+      check buttons[0].len == 1
+      check buttons[0][0][1] == "models:provider:gemini"
+
+    test "modelProviderButtons hides a provider without a key or a live catalog":
+      resetLiveCatalogCacheForTest()
+      let fallback: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsFallback))
+      check modelProviderButtons("gemini", fallback,
+                                 ProviderAvailability(gemini: true)).len == 0
+      let live: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsLive))
+      check modelProviderButtons("gemini", live, ProviderAvailability()).len == 0
+
+    test "models:back rebuilds the provider keyboard with the same filter":
+      resetLiveCatalogCacheForTest()
+      setCredentialForTest("GEMINI_API_KEY", "test-key")
+      defer: setCredentialForTest("GEMINI_API_KEY", "")
+      var sm: SessionManager
+      sm.init()
+      var captured = ""
+      let apiHttp = HttpRuntimePort(
+        post: proc(url, body: string; headers: seq[HttpHeader] = @[]):
+                Result[HttpResponse, string] {.gcsafe.} =
+          captured = body
+          ok(HttpResponse(status: 200,
+                          body: """{"ok":true,"result":{"message_id":1}}""")))
+      var tgAdapter = TelegramAdapter(
+        resolver: newIdentityResolver(getTempDir() / "donkey_tg_back_resolver"),
+        apiHttp: apiHttp,
+        chatIds: {"u-tg-back": "42"}.toTable,
+      )
+      var presentationState = initPresentationState()
+      setUiMsgId(presentationState, ckTelegram, UserId("u-tg-back"),
+                 UiSlotModels, "77")
+      let tmpDir = getTempDir() / "donkey_tg_back_models"
+      let memory = MdFileAdapter(paddocksDir: tmpDir)
+      defer:
+        if dirExists(tmpDir):
+          removeDir(tmpDir)
+      let msg = InboundMessage(
+        userId: UserId("u-tg-back"), channel: ckTelegram, channelId: "42",
+        callbackId: "cb-back", text: "/callback models:back")
+      let completeBuilder =
+        proc(preferencesMd: string): CompleteFn {.gcsafe.} = nil
+      let loader: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsLive))
+      var msgSeq = 0
+      check handleTelegramUiCallback(
+        msg, parseCallbackData("models:back"), sm, tgAdapter, presentationState,
+        memory, completeBuilder, loader, 0, 0, msgSeq, 0,
+        newLogger("test.telegram"))
+      ## Only the provider with a key (and a live catalog) is offered.
+      var callbacks: seq[string]
+      for row in parseJson(captured)["reply_markup"]["inline_keyboard"]:
+        for button in row:
+          callbacks.add button["callback_data"].getStr()
+      check callbacks == @["models:provider:gemini"]
+
+    test "modelProviderView explains an empty provider list":
+      ## An empty keyboard would leave the person stuck with no buttons.
+      resetLiveCatalogCacheForTest()
+      let live: ModelCatalogLoader =
+        proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
+          ok(ModelCatalogResult(source: mcsLive))
+      let view = modelProviderView("", live, ProviderAvailability())
+      check view.buttons.len == 0
+      check view.text == NoProviderText
 
     test "buildThinkButtons marks the level it is given":
       let buttons = buildThinkButtons("medium")
