@@ -315,16 +315,18 @@ proc runTests*() =
       check prefsPos > memoryPos
       check "Relevant lessons" notin reply.text
 
-    test "loadCtx falls back to the budgeted dump when recall comes back empty":
-      ## O dump é a reserva: com `loadProfile` presente (os adaptadores
-      ## reais), ele devolve `memoryMd` vazio de propósito — quem precisa do
-      ## dump tem que ler o contexto inteiro, não o perfil.
-      proc doTest(): Future[AgentMessage] {.async.} =
+    test "loadCtx leaves memory out when recall comes back empty":
+      ## An empty recall used to be replaced by the dump of the newest nodes:
+      ## unrelated memory in front of every question with no stored answer.
+      proc doTest(payload: string): Future[(AgentMessage, int, int)] {.async.} =
+        let dumps = new(int)
+        let searches = new(int)
         let port = MemoryRuntimePort(
           loadProfile: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
             UserContext(userId: userId, userMd: "# Alice",
                         memoryMd: "", preferencesMd: "pt-BR"),
           loadContext: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+            dumps[] += 1
             UserContext(userId: userId, userMd: "# Alice",
                         memoryMd: "dump orcamentado de 16 KB",
                         preferencesMd: "pt-BR"))
@@ -333,16 +335,53 @@ proc runTests*() =
         let searchFn: SearchFn =
           proc(userId: UserId; query: string; limit: int;
                policy: Option[QueryPolicy]): Future[seq[MemoryHit]] {.async.} =
+            searches[] += 1
             return @[]
         asyncSpawn runMemoryAgent(inbox, outbox, port, searchFn)
-        await inbox.put(newTaskMsg("req-dump", tkLoadCtx, "u1", "pergunta nova"))
+        await inbox.put(newTaskMsg("req-dump", tkLoadCtx, "u1", payload))
+        let reply = await outbox.get()
+        await inbox.put(newCancelMsg())
+        return (reply, dumps[], searches[])
+      let (reply, dumps, searches) = waitFor doTest("pergunta nova")
+      check reply.kind == amkResult
+      check "dump orcamentado" notin reply.text
+      check reply.text.contains("# Alice")
+      check dumps == 0
+      check searches == 1
+
+      ## A greeting does not even search.
+      let (hello, helloDumps, helloSearches) = waitFor doTest("Valeu! 😊")
+      check hello.kind == amkResult
+      check "dump orcamentado" notin hello.text
+      check helloDumps == 0
+      check helloSearches == 0
+
+    test "loadCtx keeps the recalled block inside the budget it was given":
+      proc doTest(): Future[AgentMessage] {.async.} =
+        let port = MemoryRuntimePort(
+          loadProfile: proc(userId: UserId): UserContext {.gcsafe, raises: [].} =
+            UserContext(userId: userId, userMd: "# Alice"))
+        let inbox = newAsyncQueue[AgentMessage]()
+        let outbox = newAsyncQueue[AgentMessage]()
+        let searchFn: SearchFn =
+          proc(userId: UserId; query: string; limit: int;
+               policy: Option[QueryPolicy]): Future[seq[MemoryHit]] {.async.} =
+            var hits: seq[MemoryHit]
+            for i in 0 ..< 8:
+              hits.add(MemoryHit(content: "nota " & $i & " " & repeat("x", 900),
+                                 score: 0.9'f32, kind: "memory"))
+            return hits
+        asyncSpawn runMemoryAgent(inbox, outbox, port, searchFn,
+                                  recallBudget = 2000)
+        await inbox.put(newTaskMsg("req-budget", tkLoadCtx, "u1", "nota"))
         let reply = await outbox.get()
         await inbox.put(newCancelMsg())
         return reply
       let reply = waitFor doTest()
       check reply.kind == amkResult
-      check reply.text.contains("dump orcamentado de 16 KB")
-      check reply.text.contains("# Alice")
+      check "nota 0" in reply.text
+      check "nota 7" notin reply.text
+      check reply.text.len < 2400
 
     test "loadCtx with a recall hit does not read the full context":
       proc doTest(): Future[(AgentMessage, int)] {.async.} =

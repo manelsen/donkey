@@ -343,6 +343,21 @@ func scoreRange*(hits: seq[MemoryHit]): ScoreRange =
     if h.score < result.low: result.low = h.score
     if h.score > result.high: result.high = h.score
 
+func similarityRange*(hits: seq[MemoryHit]): ScoreRange =
+  ## A faixa de cosseno dos hits que vieram do embedding. O `score` é
+  ## relativo ao melhor hit e vale sempre 1 no topo; é desta faixa que sai
+  ## um `DONKEY_MEMORY_MIN_SIMILARITY`.
+  var any = false
+  result = ScoreRange(low: 1.0'f32, high: 0.0'f32)
+  for h in hits:
+    if h.similarity <= 0.0'f32:
+      continue
+    any = true
+    if h.similarity < result.low: result.low = h.similarity
+    if h.similarity > result.high: result.high = h.similarity
+  if not any:
+    result = ScoreRange()
+
 func outcomesWithAbstention*(attempted: bool; rawHits, keptHits: int): string =
   ## `abstain` quando a busca trouxe hits e **nenhum** passou do limiar: o
   ## modelo fica sem memória em vez de receber o vizinho mais próximo de uma

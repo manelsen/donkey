@@ -219,6 +219,22 @@ holds a literal term. A message that matches nothing recalls nothing. Recency
 orders the memories found that way; it brings in memories of its own only on
 a question about a period.
 
+A greeting or a bare acknowledgement ("oi", "valeu", the same list automatic
+capture skips) does not search. When the search finds nothing, the turn goes
+without recalled memory: the dump of the newest memories is only for an
+install with no search at all. The turn log says which case it was and how
+big the block was:
+
+```text
+recall=hit scores=0.42..1.0 cos=0.48..0.71 kept=5 min=0.0 bytes=4812
+recall=empty
+recall=trivial
+```
+
+`scores` is relative to the best hit (always 1.0 at the top); `cos` is the
+raw cosine of the hits that came from the embedding, the range a
+`DONKEY_MEMORY_MIN_SIMILARITY` should be chosen from.
+
 A message about a recent period (`yesterday`, `last`, `ago`, `recently`;
 `ontem`, `último`, `atrás`, `passado`, ...) also ranks by recency and pulls in
 the memories next to its hits. A message about order or a date (`first`,

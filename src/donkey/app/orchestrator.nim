@@ -1328,8 +1328,19 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
       try: v = parseFloat(env.get("DONKEY_RECALL_MIN_SCORE"))
       except ValueError: v = 0.0'f32
       v
+  ## Tamanho do bloco de memória recuperada, em bytes. Fora de uma faixa
+  ## sensata (ou ilegível), vale o padrão.
+  let recallBudget =
+    block:
+      var v = RecallBudgetBytes
+      try:
+        let parsed = parseInt(env.get("DONKEY_RECALL_BUDGET_BYTES"))
+        if parsed >= 512 and parsed <= 256 * 1024: v = parsed
+      except ValueError: discard
+      v
   let memAgentFut = runMemoryAgent(memInbox, memOut, memory, searchFn,
-                                   minScore = recallMinScore)
+                                   minScore = recallMinScore,
+                                   recallBudget = recallBudget)
   let toolAgentFut = runToolAgent(toolInbox, toolOut, clients)
   sandboxLogLevel(fs, sandboxMode, sandboxImage, sandboxRuntimeCmd, log)
   if paddockDir.len > 0:

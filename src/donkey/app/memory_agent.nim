@@ -17,6 +17,7 @@ import ../core/types
 import ../ports/memory
 import ../domain/memory/backtrail_pure
 import ../domain/memory/context_policy_pure
+import ../domain/memory/recall_pure
 import ../core/log
 
 func errorText(error: string): string =
@@ -27,9 +28,11 @@ proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
                      outbox:    AsyncQueue[AgentMessage];
                      memory:    MemoryRuntimePort;
                      searchFn:  SearchFn = nil;
-                     minScore:  float32 = 0.0'f32): Future[void] {.async.} =
+                     minScore:  float32 = 0.0'f32;
+                     recallBudget = RecallBudgetBytes): Future[void] {.async.} =
   ## searchFn: when non-nil, uses semantic search over the user query (payload)
   ## to retrieve relevant memories instead of returning raw MEMORY.md.
+  ## recallBudget: size in bytes of the recalled block.
   while true:
     let msg = await inbox.get()
     case msg.kind
@@ -43,15 +46,16 @@ proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
       of tkLoadCtx:
         try:
           let userId = UserId(msg.userId)
-          ## A memória entra no prompt pelo recall; o dump de todos os nós é
-          ## a reserva — lida quando a recall volta vazia **ou** quando tudo
-          ## ficou abaixo do limiar de abstenção.
-          let recallAttempted = searchFn != nil and msg.payload.len > 0
+          ## A memória entra no prompt pelo recall. O dump de todos os nós
+          ## é de quem não tem busca; um recall vazio fica vazio, e um
+          ## cumprimento não busca (`planMemory`).
+          let plan = planMemory(searchFn != nil, msg.payload)
           var recalled = ""
           var rawHits = 0
           var keptHits = 0
           var span = ScoreRange()
-          if recallAttempted:
+          var cosines = ScoreRange()
+          if plan == mpRecall:
             ## Async: the question's embedding is computed on a worker
             ## thread, so recall does not stall the loop.
             ## Backtrail's route, when the message had one, sets recall's
@@ -62,17 +66,17 @@ proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
             let kept = filterByScore(hits, minScore)
             keptHits = kept.len
             span = scoreRange(hits)
-            recalled = renderRecall(kept)
+            cosines = similarityRange(hits)
+            recalled = renderRecall(kept, msg.payload, recallBudget)
             if memory.noteRecall != nil and kept.len > 0:
               var ids: seq[string] = @[]
               for h in kept:
                 ids.add h.id
               memory.noteRecall(userId, ids)
-          let needsDump = needsMemoryDump(recallAttempted, keptHits)
+          let needsDump = needsMemoryDump(plan)
           ## Quem precisa do dump lê o contexto inteiro (que o adaptador já
           ## entrega orçamentado em bytes): o `loadProfile` devolve
-          ## `memoryMd` vazio de propósito, então usá-lo aqui esvaziaria a
-          ## reserva justamente quando a recall não trouxe nada.
+          ## `memoryMd` vazio de propósito.
           let ctx =
             if needsDump and memory.loadContext != nil:
               memory.loadContext(userId)
@@ -80,15 +84,20 @@ proc runMemoryAgent*(inbox:     AsyncQueue[AgentMessage];
               loadProfileOrContext(memory, userId)
           let memSection =
             if needsDump: ctx.memoryMd
-            else: recalled
-          ## Um rótulo por turno. `empty` diz se o orçamento do dump custa
-          ## alguma coisa; `abstain` diz se o limiar cortou; a faixa de scores
-          ## é de onde o limiar sai, sem chute.
-          var line = "recall=" &
-            outcomesWithAbstention(recallAttempted, rawHits, keptHits)
-          if recallAttempted and rawHits > 0:
+            elif plan == mpRecall: recalled
+            else: ""
+          ## Um rótulo por turno. `trivial` é a mensagem que não busca;
+          ## `empty`, a busca sem hit; `abstain`, o limiar cortou tudo. `cos`
+          ## é a faixa de cosseno dos hits: é dela que sai um limiar, porque
+          ## `scores` é relativo ao melhor hit e vale sempre 1 no topo.
+          var line = "recall=" & (
+            if plan == mpNone: "trivial"
+            else: outcomesWithAbstention(plan == mpRecall, rawHits, keptHits))
+          if plan == mpRecall and rawHits > 0:
             line.add " scores=" & $span.low & ".." & $span.high &
-                     " kept=" & $keptHits & " min=" & $minScore
+                     " cos=" & $cosines.low & ".." & $cosines.high &
+                     " kept=" & $keptHits & " min=" & $minScore &
+                     " bytes=" & $recalled.len
           newLogger("memory.agent").info(line)
           let parts = @[ctx.userMd, memSection, ctx.preferencesMd]
           let text = parts.join("\n")
