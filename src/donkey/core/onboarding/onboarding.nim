@@ -450,6 +450,9 @@ func startGuidedChoiceContext*(onboarding: OnboardingRuntime;
     let ids = sampleConstellation(constellation, seed)
     if ids.len == 0:
       return err("constelação indisponível")
+    ## The previous nucleus (if any) described the previous sample: a reborn
+    ## self starts without prose until the person keeps it.
+    next.traits.core = ""
     next.traits.traits = ids
     next.phase = opGuidedTraits
     let (t, kb) = guidedTraitsMsg(constellation, ids)

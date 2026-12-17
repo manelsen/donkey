@@ -86,6 +86,12 @@ proc runTests*() =
       check "personality:traits:keep" in callbacks
       check "personality:traits:resample" in callbacks
 
+      ## A reborn self drops the prose of the previous sample.
+      var withProse = first.onboarding
+      withProse.traits.core = "núcleo antigo"
+      let reborn = startGuidedChoiceContext(withProse, "traits", "birth:8", c).get()
+      check reborn.onboarding.traits.core == ""
+
       let kept = startGuidedChoiceContext(first.onboarding, "traits", "keep", c).get()
       check kept.onboarding.phase == opNameChoice
       check kept.needsNames

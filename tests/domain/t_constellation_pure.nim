@@ -87,6 +87,12 @@ proc runTests*() =
           inc coherent
       check coherent > 100
 
+    test "avoiding every trait of a dimension still fills it":
+      let c = small()
+      let ids = sampleConstellation(c, 5, avoid = ["calma", "intensa"])
+      check ids.len == 2
+      check "calma" in ids or "intensa" in ids
+
     test "the same seed gives the same self":
       let c = small()
       check sampleConstellation(c, 42) == sampleConstellation(c, 42)

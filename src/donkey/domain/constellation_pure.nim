@@ -112,50 +112,65 @@ func validationError*(c: Constellation): string =
              affinity.b
   ""
 
+func candidatesFor(c: Constellation; dimension: string;
+                    blocked: HashSet[string];
+                    picked: openArray[string]):
+                    tuple[ids: seq[string], weights: seq[float]] =
+  ## Traits of the dimension that can coexist with what was picked, weighted
+  ## by their affinity with it. An absolute incompatibility removes the
+  ## candidate; a positive affinity makes it likelier.
+  for trait in c.traits:
+    if trait.dimension != dimension or trait.id in blocked:
+      continue
+    var weight = 1.0
+    for other in picked:
+      let affinity = affinityWeight(c, trait.id, other)
+      if affinity <= -1.0:
+        weight = 0.0
+        break
+      weight *= 1.0 + affinity
+    if weight <= 0.0:
+      continue
+    result.ids.add trait.id
+    result.weights.add max(0.0001, weight)
+
+func pickWeighted(rng: var Rand; ids: seq[string]; weights: seq[float]): string =
+  var total = 0.0
+  for weight in weights:
+    total += weight
+  var roll = rng.rand(total)
+  for i, weight in weights:
+    roll -= weight
+    if roll <= 0.0:
+      return ids[i]
+  ids[^1]
+
 func sampleConstellation*(c: Constellation; seed: int64;
                           avoid: openArray[string] = []):
                           seq[string] =
   ## A coherent set of traits: one draw per dimension weighted by the
   ## affinity with what was already chosen. `avoid` traits are skipped (an
-  ## existing identity's traits, so a re-sample does not repeat them). With an
-  ## invalid constellation the result is empty; the caller validates first.
+  ## existing identity's traits, so a re-sample does not repeat them); when
+  ## that would empty a dimension, `avoid` is dropped for it rather than
+  ## returning an incomplete self. A dimension whose every trait is
+  ## absolutely incompatible with the picks contributes nothing: the
+  ## incompatibility is a hard rule and the result is then short on
+  ## purpose, which `validationError` never allows for a valid input without
+  ## `avoid`. With an invalid constellation the result is empty.
   if validationError(c).len > 0:
     return
   var rng = initRand(seed)
-  var chosen = initHashSet[string]()
+  var avoidSet = initHashSet[string]()
   for trait in avoid:
-    chosen.incl trait
+    avoidSet.incl trait
   var picked: seq[string] = @[]
   for dim in c.dimensions:
-    var candidates: seq[string] = @[]
-    var weights: seq[float] = @[]
-    for trait in c.traits:
-      if trait.dimension != dim.id or trait.id in chosen:
-        continue
-      var weight = 1.0
-      for other in picked:
-        let affinity = affinityWeight(c, trait.id, other)
-        if affinity <= -1.0:
-          weight = 0.0
-          break
-        weight *= 1.0 + affinity
-      candidates.add trait.id
-      weights.add max(0.0001, weight)
-    if candidates.len == 0:
+    var candidates = candidatesFor(c, dim.id, avoidSet, picked)
+    if candidates.ids.len == 0 and avoidSet.len > 0:
+      candidates = candidatesFor(c, dim.id, initHashSet[string](), picked)
+    if candidates.ids.len == 0:
       continue
-    var total = 0.0
-    for weight in weights:
-      total += weight
-    var roll = rng.rand(total)
-    var index = candidates.high
-    for i, weight in weights:
-      roll -= weight
-      if roll <= 0.0:
-        index = i
-        break
-    let chosenId = candidates[index]
-    chosen.incl chosenId
-    picked.add chosenId
+    picked.add pickWeighted(rng, candidates.ids, candidates.weights)
   picked
 
 func traitLines*(c: Constellation; ids: openArray[string]): string =

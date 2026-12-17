@@ -8,7 +8,9 @@ import std/[json, strutils]
 import ./constellation_pure
 
 const
-  ConstellationEmbeddedJson* = staticRead("constellation.json")
+  ## `assets/` is the only place outside `src/` that ships data with the
+  ## binary: `src/**` admits Nim sources only (see .gitignore).
+  ConstellationEmbeddedJson* = staticRead("../../../assets/constellation.json")
     ## The constellation shipped with the binary (compiled in, so an install
     ## never depends on a data directory).
 

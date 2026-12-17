@@ -23,9 +23,11 @@ proc runTests*() =
       check not usableNucleus("")
       check not usableNucleus("   \n  ")
 
-    test "a text mixing CJK script is rejected":
+    test "a text mixing another script is rejected":
       check not usableNucleus("Eu sou uma agente. 我需要中文.")
-      check usableNucleus("Eu sou uma agente que fala pouco.")
+      check not usableNucleus("Eu sou uma agente. Привет.")
+      ## Accented Latin is Portuguese, not a foreign script.
+      check usableNucleus("Eu sou uma agente que fala pouco, com atenção à ação.")
 
     test "an overlong text is rejected":
       check not usableNucleus(repeat("palavra ", BirthMaxWords + 10))
