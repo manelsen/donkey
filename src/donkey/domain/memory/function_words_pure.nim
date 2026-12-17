@@ -4,7 +4,8 @@
 ## auxiliary verbs are in almost every message. Ranked as literal terms they
 ## decide by length: the longest stored turn holds the most of them. They are
 ## closed classes, so a list covers them; content words are left to their
-## rarity in the store (see `rankTextsLexically`).
+## rarity in the store (see `rankTextsLexically`). The verbs of asking about
+## the past ("lembra", "falei", "told") are listed for the same reason.
 ##
 ## Words are compared folded: lower case, no Latin accents.
 
@@ -68,9 +69,22 @@ const
     "get", "got", "let",
   ]
 
+  MemoryQuestionWords = [
+    ## The verbs of asking about the past. "Você lembra o que eu te falei
+    ## sobre X?" is about X: these words describe the asking, and a memory
+    ## that happens to hold one of them is not an answer.
+    "lembra", "lembrar", "lembro", "lembras", "lembram", "recorda", "recordar",
+    "falei", "falou", "falamos", "falaram", "falar", "disse", "dissemos",
+    "disseram", "dizer", "contei", "contou", "contamos", "conversamos",
+    "conversou", "combinamos", "combinou", "mencionei", "mencionou",
+    "remember", "recall", "told", "said", "say", "mentioned", "talked",
+    "discussed", "spoke",
+  ]
+
 func buildFunctionWords(): HashSet[string] =
   for w in PortugueseFunctionWords: result.incl(w)
   for w in EnglishFunctionWords: result.incl(w)
+  for w in MemoryQuestionWords: result.incl(w)
 
 const FunctionWords = buildFunctionWords()
 

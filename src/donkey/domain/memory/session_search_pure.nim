@@ -163,6 +163,27 @@ const
     ## of rank 0), so a text that only shares a common word would weigh almost
     ## as much as the real match.
 
+  LexicalPrefixMinRunes* = 4
+    ## A term this long matches the words that start with it ("deploy" finds
+    ## "deployments", "gato" finds "gatos"). A shorter one matches whole
+    ## words only: three letters are the start of too many unrelated words
+    ## ("tai" found "Tailscale").
+
+func countWholeWords(folded, term: string): int =
+  ## Words of `folded` equal to `term`.
+  func isWordByte(c: char): bool = c.isAlphaNumeric or ord(c) >= 0x80
+  var at = folded.find(term)
+  while at >= 0:
+    let stop = at + term.len
+    if (at == 0 or not isWordByte(folded[at - 1])) and
+       (stop >= folded.len or not isWordByte(folded[stop])):
+      inc result
+    at = folded.find(term, stop)
+
+func countTerm(folded, term: string): int =
+  if term.runeLen >= LexicalPrefixMinRunes: countPrefixed(folded, term)
+  else: countWholeWords(folded, term)
+
 func literalTerms*(query: string): seq[string] =
   ## The words of the query that can tell one memory from another: function
   ## words are dropped, and words of one or two letters are dropped when
@@ -182,7 +203,8 @@ func rankTextsLexically*(texts: openArray[string]; query: string;
                          limit: int): seq[int] =
   ## Indexes of the texts that match the query, best first.
   ##
-  ## Terms are the query's `literalTerms`, matched as word prefixes. Texts
+  ## Terms are the query's `literalTerms`, matched as word prefixes (whole
+  ## words under `LexicalPrefixMinRunes` letters). Texts
   ## that hold every term rank first; only when none does do partial matches
   ## count. Within either group the score is BM25 over the given texts: a
   ## term found in few of them weighs more than one found in most, and a long
@@ -202,7 +224,7 @@ func rankTextsLexically*(texts: openArray[string]; query: string;
     let folded = foldSearchText(text)
     tf[index] = newSeq[int](terms.len)
     for t, term in terms:
-      let count = countPrefixed(folded, term)
+      let count = countTerm(folded, term)
       tf[index][t] = count
       if count > 0:
         inc df[t]

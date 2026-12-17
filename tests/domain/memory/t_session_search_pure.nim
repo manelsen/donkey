@@ -173,6 +173,23 @@ proc runTests*() =
                     "dentista na quinta as 15h"]
       check rankTextsLexically(texts, "dentista", 5)[0] == 1
 
+    test "a term of three letters matches whole words only":
+      ## By prefix, "taí" (folded "tai") found "Tailscale" and "Taiwan" in
+      ## every news digest. Longer terms keep matching by prefix.
+      let texts = @["o Tailscale lancou troca de chaves", "e ai, tai?"]
+      check rankTextsLexically(texts, "taí?", 5) == @[1]
+      check rankTextsLexically(@["os gatos dormem"], "gato", 5) == @[0]
+
+    test "the verbs of asking about the past are not terms":
+      ## "você lembra o que eu te falei sobre o Pincer?" is about the Pincer;
+      ## a memory that only holds "lembra" must not come before it.
+      let texts = @["e lembra: sou neutro e direto",
+                    "eu falei com o pessoal sobre o prazo",
+                    "o Pincer e um primo seu, escrito em Elixir"]
+      check rankTextsLexically(
+        texts, "Você lembra o que eu te falei sobre o Pincer?", 5) == @[2]
+      check literalTerms("do you remember what I told you about Pincer?") == @["pincer"]
+
     test "weak partial matches are left out of the list":
       ## Reciprocal rank fusion is nearly flat: a text that only shares a
       ## common word would weigh almost as much as the real match.
