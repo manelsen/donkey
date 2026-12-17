@@ -142,6 +142,46 @@ proc runTests*() =
     test "a query made only of short terms still matches":
       check rankTextsLexically(@["id 42", "outra coisa"], "id 42", 5) == @[0]
 
+    test "function words do not rank a memory":
+      ## "que", "sobre" and "eu" are in every Portuguese text; a long old turn
+      ## used to outrank the one memory that names the subject.
+      let chatty = "eu queria saber o que voce acha sobre o servidor, porque " &
+        "o que eles querem e que a gente resolva isso logo, e o que foi " &
+        "combinado e que voce decidiria sobre o que fazer"
+      let texts = @[chatty, chatty & " hoje", "marquei dentista pra quinta as 15h"]
+      check rankTextsLexically(texts, "o que eu te falei sobre o dentista?", 5) == @[2]
+
+    test "a query made only of function words has no literal terms":
+      let texts = @["o que e isso que voce fez", "e por que nao"]
+      check rankTextsLexically(texts, "o que é isso?", 5).len == 0
+      check rankTextsLexically(texts, "what is that?", 5).len == 0
+
+    test "a rare term outweighs terms that are everywhere":
+      ## No text holds every term, so partial matches rank: the one with the
+      ## rare word comes first, not the ones with the two common words.
+      var texts: seq[string]
+      for i in 0 ..< 8:
+        texts.add("reiniciei o servidor e migrei o servidor, nota " & $i)
+      texts.add("o zarabatana ficou pronto")
+      let ranked = rankTextsLexically(texts, "migrei servidor zarabatana", 20)
+      check ranked.len > 0
+      check ranked[0] == 8
+
+    test "a long text does not win by repeating a term":
+      let filler = repeat("conversa comprida sem relacao com o assunto ", 60)
+      let texts = @[filler & "dentista " & filler & "dentista",
+                    "dentista na quinta as 15h"]
+      check rankTextsLexically(texts, "dentista", 5)[0] == 1
+
+    test "weak partial matches are left out of the list":
+      ## Reciprocal rank fusion is nearly flat: a text that only shares a
+      ## common word would weigh almost as much as the real match.
+      var texts = @["o zarabatana do projeto ficou pronto"]
+      for i in 0 ..< 12:
+        texts.add("nota " & $i & " do projeto, sem mais")
+      let ranked = rankTextsLexically(texts, "zarabatana projeto quebrou", 20)
+      check ranked == @[0]
+
 
 when isMainModule:
   runTests()
