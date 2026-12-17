@@ -255,8 +255,14 @@ the next turn of the same session, oldest first, inside explicit borders:
 - Only the three best-ranked dialogue hits are expanded.
 - Neighbours are found on the `TEMPORAL` chain; nodes of another origin or
   session are skipped.
-- A context entry longer than 2000 characters is clipped and ends in
-  `[…truncated]`. The matched entry is never clipped.
+- A context entry longer than 600 characters is clipped and ends in
+  `[…truncated]`.
+- A matched entry longer than 1,200 characters keeps its beginning and a
+  window around the first literal term of the message; each cut is marked
+  (`[…]`, `[…truncated]`). The whole turn stays in the session transcript.
+- The whole recalled block has a budget (6 KB by default,
+  `DONKEY_RECALL_BUDGET_BYTES`): hits are rendered best first until the next
+  one would not fit. The best hit is always rendered.
 - Excerpts that share an entry are merged, and no entry appears twice.
 - Hits of any other origin, and legacy nodes, are delivered alone.
 

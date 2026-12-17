@@ -12,6 +12,8 @@
 
 import std/[algorithm, strutils]
 import ./provenance_pure
+import ./session_search_pure
+import ./conversation_search_pure
 
 const
   RecallWindowRadius* = 1
@@ -22,9 +24,20 @@ const
   RecallWindowMaxHops* = 6
     ## Nodes of other origins or sessions skipped while looking for the
     ## neighbouring turn of the same session.
-  RecallNeighborMaxChars* = 2000
-    ## Cap for a context entry. The retrieved entry itself is never clipped.
+  RecallNeighborMaxChars* = 600
+    ## Cap for a context entry.
+  RecallMatchMaxChars* = 1200
+    ## Cap for a retrieved entry. A stored turn holds up to 4,000 bytes per
+    ## side; eight of them, whole, put 30 KB of old conversation in front of
+    ## a ten-byte question. The entry is cut around what matched; the whole
+    ## turn is in the session transcript.
+  RecallMatchHeadChars* = 200
+    ## How much of the beginning of a cut entry is kept, so that who asked
+    ## what stays readable when the matching part is further down.
+  RecallBudgetBytes* = 6 * 1024
+    ## Default size of the whole recalled block.
   RecallTruncationMarker* = "\n[…truncated]"
+  RecallGapMarker* = "\n[…]\n"
   RecallExcerptNote* =
     "Entries inside <conversation-excerpt> are consecutive exchanges of one " &
     "past session, oldest first. [match] marks a retrieved entry, [context] " &
@@ -95,6 +108,40 @@ func clipNeighbor*(text: string): string =
     dec cut
   trimmed[0 ..< cut] & RecallTruncationMarker
 
+func runeBoundary(text: string; at: int): int =
+  ## The start of the character that holds byte `at`.
+  result = max(0, min(at, text.len))
+  while result > 0 and result < text.len and (ord(text[result]) and 0xC0) == 0x80:
+    dec result
+
+func clipMatch*(text, query: string): string =
+  ## Bounds a retrieved entry to `RecallMatchMaxChars`. An entry that fits is
+  ## returned as it is. A longer one keeps its beginning and, when the first
+  ## literal term of the query is further down, a window around it; every cut
+  ## is marked, so the reader knows text is missing.
+  let trimmed = text.strip
+  if trimmed.len <= RecallMatchMaxChars:
+    return trimmed
+  var at = -1
+  for term in literalTerms(query):
+    let found = findWordStart(trimmed, term)
+    if found >= 0 and (at < 0 or found < at):
+      at = found
+  if at < RecallMatchMaxChars * 2 div 3:
+    ## No literal term, or one that the beginning already shows.
+    return trimmed[0 ..< runeBoundary(trimmed, RecallMatchMaxChars)] &
+      RecallTruncationMarker
+  let headEnd = runeBoundary(trimmed, RecallMatchHeadChars)
+  let windowLen = RecallMatchMaxChars - headEnd
+  let start = runeBoundary(trimmed, max(headEnd, at - windowLen div 3))
+  let stop = runeBoundary(trimmed, min(trimmed.len, start + windowLen))
+  result = trimmed[0 ..< headEnd]
+  if start > headEnd:
+    result.add(RecallGapMarker)
+  result.add(trimmed[start ..< stop])
+  if stop < trimmed.len:
+    result.add(RecallTruncationMarker)
+
 func hasWindow(hit: MemoryHit): bool =
   hit.before.len > 0 or hit.after.len > 0
 
@@ -159,10 +206,22 @@ func renderExcerpt(entries: seq[ExcerptEntry]): string =
     result.add(entry.hit.content.strip & "\n")
   result.add("</conversation-excerpt>")
 
-func renderRecall*(ranked: seq[MemoryHit]): string =
+func renderRecall*(hits: seq[MemoryHit]; query = "";
+                   budgetBytes = RecallBudgetBytes): string =
   ## Renders ranked hits for the model, in rank order. Dialogue hits that
   ## carry neighbours become excerpts; windows that share an entry merge into
   ## one excerpt, and no entry is rendered twice. Every other hit is one line.
+  ##
+  ## Each entry is bounded (`clipMatch` around the terms of `query`,
+  ## `clipNeighbor` for context) and the block stops before it would pass
+  ## `budgetBytes`. The best hit is always rendered.
+  var ranked = hits
+  for hit in ranked.mitems:
+    hit.content = clipMatch(hit.content, query)
+    for neighbour in hit.before.mitems:
+      neighbour.content = clipNeighbor(neighbour.content)
+    for neighbour in hit.after.mitems:
+      neighbour.content = clipNeighbor(neighbour.content)
 
   ## `owner[i]` is the block that renders ranked hit `i`, or -1 for a single
   ## line. Blocks are tracked by index, not by id, because a backend may
@@ -217,15 +276,29 @@ func renderRecall*(ranked: seq[MemoryHit]): string =
 
   var parts: seq[string]
   var rendered = newSeq[bool](blocks.len)
+  var hasExcerpt = false
+  var used = 0
   for i, hit in ranked:
     let index = resolve(forward, owner[i])
+    var part = ""
     if index < 0:
-      parts.add("- [" & hit.kind & "] " & hit.content)
+      part = "- [" & hit.kind & "] " & hit.content
     elif not rendered[index]:
-      rendered[index] = true
       sortChronologically(blocks[index])
-      parts.add(renderExcerpt(blocks[index]))
-  if blocks.len > 0:
+      part = renderExcerpt(blocks[index])
+    else:
+      continue
+    ## The note is paid for by the first excerpt.
+    let cost = part.len + 1 +
+      (if index >= 0 and not hasExcerpt: RecallExcerptNote.len + 1 else: 0)
+    if parts.len > 0 and used + cost > budgetBytes:
+      break
+    used += cost
+    if index >= 0:
+      rendered[index] = true
+      hasExcerpt = true
+    parts.add(part)
+  if hasExcerpt:
     parts.insert(RecallExcerptNote, 0)
   parts.join("\n")
 

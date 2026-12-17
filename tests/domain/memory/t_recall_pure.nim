@@ -1,4 +1,4 @@
-import std/[strutils, unittest]
+import std/[strutils, unicode, unittest]
 import donkey/domain/memory/recall_pure
 import donkey/domain/memory/provenance_pure
 
@@ -35,6 +35,56 @@ proc runTests*() =
       check not passesAdaptiveCutoff(0.44'f32, 0.9'f32, 0.5'f32, keptCount = 1)
       check passesAdaptiveCutoff(0.01'f32, 0.9'f32, 0.0'f32, keptCount = 3)
       check passesAdaptiveCutoff(0.0'f32, 0.0'f32, 0.5'f32, keptCount = 2)
+
+  suite "recall — budget":
+
+    test "a long match is cut around the literal term and says so":
+      let long = "- **User:** pergunta\n  **Response:** " &
+        repeat("enchimento sem relacao ", 200) & "o dentista ficou pra quinta " &
+        repeat("mais enchimento ", 200)
+      let clipped = clipMatch(long, "quando é o dentista?")
+      check clipped.len <= RecallMatchMaxChars + 2 * RecallTruncationMarker.len
+      check "dentista ficou pra quinta" in clipped
+      check clipped.startsWith("- **User:** pergunta")
+      check "[…]" in clipped
+      check clipped.endsWith("[…truncated]")
+
+    test "a match that fits is not touched":
+      check clipMatch("- **User:** oi\n  **Response:** olá", "oi") ==
+        "- **User:** oi\n  **Response:** olá"
+
+    test "a long match with no literal term keeps its beginning":
+      let long = "começo do turno " & repeat("resto ", 1000)
+      let clipped = clipMatch(long, "assunto que não está no texto")
+      check clipped.startsWith("começo do turno")
+      check clipped.len <= RecallMatchMaxChars + RecallTruncationMarker.len
+
+    test "clipping never splits a UTF-8 character":
+      let long = repeat("ação ", 400) & "dentista " & repeat("coração ", 400)
+      check validateUtf8(clipMatch(long, "dentista")) == -1
+
+    test "the recalled block stays inside its budget, best hits first":
+      var hits: seq[MemoryHit]
+      for i in 0 ..< 8:
+        hits.add(MemoryHit(content: "memoria " & $i & " " & repeat("x", 900),
+                           kind: "memory", score: 1.0'f32 - float32(i) / 10))
+      let rendered = renderRecall(hits, "memoria", budgetBytes = 2500)
+      check rendered.len <= 2500
+      check "memoria 0" in rendered
+      check "memoria 1" in rendered
+      check "memoria 7" notin rendered
+
+    test "the best hit is rendered even when the budget is smaller than it":
+      let hits = @[MemoryHit(content: "unica " & repeat("x", 500), kind: "memory")]
+      check "unica" in renderRecall(hits, "unica", budgetBytes = 100)
+
+    test "every long entry of the block is bounded, match and context":
+      let big = repeat("palavra ", 2000)
+      var hit = turn("u1_m5", "- **User:** dentista\n  **Response:** " & big, 50)
+      hit.before = @[turn("u1_m4", clipNeighbor(big), 40)]
+      hit.after = @[turn("u1_m6", clipNeighbor(big), 60)]
+      let rendered = renderRecall(@[hit], "dentista", budgetBytes = 64 * 1024)
+      check rendered.len < RecallMatchMaxChars + 2 * RecallNeighborMaxChars + 600
 
   suite "recall — rendering":
 
