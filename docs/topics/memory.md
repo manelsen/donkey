@@ -211,7 +211,9 @@ by reciprocal rank, at equal weight:
 
 The literal terms are the words of the message that can tell one memory from
 another: function words (articles, prepositions, pronouns, auxiliaries, in
-Portuguese and English) are not terms, and the score is BM25 over the stored
+Portuguese and English) and the verbs of asking about the past ("lembra",
+"falei", "told") are not terms. A term matches the words that start with it;
+under four letters, whole words only. The score is BM25 over the stored
 memories, so a word found in few of them outweighs one found in most and a
 long turn does not win by repeating a word. A message made only of function
 words has no literal list.
@@ -332,6 +334,10 @@ transcript keeps every message that was said: a message is appended when its
 number is not in the file yet. Compaction summaries have no number and are
 never written. `session_search` reads the most recent 512 KiB of each
 transcript, newest lines first.
+
+A runtime rebuilt after a restart resumes the newest transcript and keeps its
+session id: the same file receives the new messages, and the stored ones keep
+their times.
 
 ## Ingesting Documents and Attachments
 
