@@ -12,6 +12,7 @@ import donkey/domain/providers/profile_alibaba
 import donkey/domain/providers/profile_fireworks
 import donkey/domain/providers/profile_mistral
 import donkey/domain/providers/profile_azure
+import donkey/domain/providers/profile_gateways
 import donkey/adapters/provider/zhipu
 import donkey/adapters/provider/minimax
 import donkey/adapters/provider/openrouter
@@ -91,6 +92,21 @@ proc expectations(): seq[ProfileExpectation] =
       profile: fireworksCompatProfile(),
       toolChoice: false, toolResultName: true, imageWithToolCalls: true,
       includeReasoning: false, reasoningSplit: false, streamOptions: false,
+      emptyContent: false),
+    ProfileExpectation(name: "subq", providerIds: @["subq"],
+      profile: subqCompatProfile(),
+      toolChoice: false, toolResultName: true, imageWithToolCalls: true,
+      includeReasoning: true, reasoningSplit: false, streamOptions: false,
+      emptyContent: false),
+    ProfileExpectation(name: "martllm", providerIds: @["martllm"],
+      profile: martllmCompatProfile(),
+      toolChoice: false, toolResultName: true, imageWithToolCalls: true,
+      includeReasoning: true, reasoningSplit: false, streamOptions: false,
+      emptyContent: false),
+    ProfileExpectation(name: "freeai", providerIds: @["freeai"],
+      profile: freeaiCompatProfile(),
+      toolChoice: false, toolResultName: true, imageWithToolCalls: true,
+      includeReasoning: true, reasoningSplit: false, streamOptions: false,
       emptyContent: false),
     ProfileExpectation(name: "azure", providerIds: @["azure"],
       profile: azureCompatProfileAt("https://acme.openai.azure.com/openai/v1/chat/completions"),

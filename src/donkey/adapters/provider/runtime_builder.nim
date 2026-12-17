@@ -13,6 +13,7 @@ import ../../domain/providers/profile_nvidia
 import ../../domain/providers/profile_alibaba
 import ../../domain/providers/profile_fireworks
 import ../../domain/providers/profile_mistral
+import ../../domain/providers/profile_gateways
 import ../../domain/providers/profile_azure
 import ./bedrock
 import ../../core/pipeops
@@ -135,6 +136,15 @@ proc alibabaProfileAt(endpoint, model: string): CompatProfileFn =
 
 proc mistralProfileAt(endpoint: string): CompatProfileFn =
   result = proc(): CompatProfile {.gcsafe.} = mistralCompatProfileAt(endpoint)
+
+proc subqProfileAt(endpoint: string): CompatProfileFn =
+  result = proc(): CompatProfile {.gcsafe.} = subqCompatProfileAt(endpoint)
+
+proc martllmProfileAt(endpoint: string): CompatProfileFn =
+  result = proc(): CompatProfile {.gcsafe.} = martllmCompatProfileAt(endpoint)
+
+proc freeaiProfileAt(endpoint: string): CompatProfileFn =
+  result = proc(): CompatProfile {.gcsafe.} = freeaiCompatProfileAt(endpoint)
 
 proc azureProfileAt(endpoint: string): CompatProfileFn =
   result = proc(): CompatProfile {.gcsafe.} = azureCompatProfileAt(endpoint)
@@ -354,6 +364,49 @@ proc buildProviderBundle*(spec: ProviderSpec; http: HttpRuntimePort
               else: providerDefaultModelFor("mistral"),
       providerName = "Mistral",
       profileFn = mistralProfileAt(providerEndpointFor("mistral", spec.baseUrl)),
+      http = http,
+    )
+    ProviderBundle(
+      completeFn: makeFn(adapter),
+      streamFn:   adapter.makeStreamFn(),
+    )
+  of "martllm", "mart":
+    ## MartLLM is an OpenAI-compatible marketplace; the endpoint is the
+    ## descriptor's.
+    let adapter = newCompatAdapter(
+      spec.apiKey,
+      model = if spec.modelName.len > 0: spec.modelName
+              else: providerDefaultModelFor("martllm"),
+      providerName = "MartLLM",
+      profileFn = martllmProfileAt(providerEndpointFor("martllm", spec.baseUrl)),
+      http = http,
+    )
+    ProviderBundle(
+      completeFn: makeFn(adapter),
+      streamFn:   adapter.makeStreamFn(),
+    )
+  of "freeai", "free-ai":
+    let adapter = newCompatAdapter(
+      spec.apiKey,
+      model = if spec.modelName.len > 0: spec.modelName
+              else: providerDefaultModelFor("freeai"),
+      providerName = "FreeAI",
+      profileFn = freeaiProfileAt(providerEndpointFor("freeai", spec.baseUrl)),
+      http = http,
+    )
+    ProviderBundle(
+      completeFn: makeFn(adapter),
+      streamFn:   adapter.makeStreamFn(),
+    )
+  of "subq":
+    ## SubQ speaks the OpenAI dialect; the profile is data, so there is no
+    ## SubQ adapter file.
+    let adapter = newCompatAdapter(
+      spec.apiKey,
+      model = if spec.modelName.len > 0: spec.modelName
+              else: providerDefaultModelFor("subq"),
+      providerName = "SubQ",
+      profileFn = subqProfileAt(providerEndpointFor("subq", spec.baseUrl)),
       http = http,
     )
     ProviderBundle(

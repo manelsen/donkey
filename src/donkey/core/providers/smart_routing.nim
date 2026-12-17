@@ -52,6 +52,9 @@ type
     alibaba*: bool
     fireworks*: bool
     azure*: bool
+    subq*: bool
+    martllm*: bool
+    freeai*: bool
 
   ProviderSelection* = object
     providerName*: string
@@ -216,6 +219,9 @@ func defaultModelForProvider*(providerName: string;
     of "alibaba", "dashscope", "alibaba-cloud", "aliyun": DefaultModelAlibaba
     of "fireworks", "fireworks-ai", "fw": DefaultModelFireworks
     of "azure", "azure-openai", "azure_openai", "aoai": DefaultModelAzure
+    of "subq": DefaultModelSubQ
+    of "martllm", "mart": DefaultModelMartLLM
+    of "freeai", "free-ai": DefaultModelFreeAi
     else: "glm-4.7"
 
 func selection(providerName: string; modelName = ""): ProviderSelection =
@@ -272,6 +278,9 @@ func isAvailable(availability: ProviderAvailability; providerName: string): bool
   of "alibaba", "dashscope", "alibaba-cloud", "aliyun": availability.alibaba
   of "fireworks", "fireworks-ai", "fw": availability.fireworks
   of "azure", "azure-openai", "azure_openai", "aoai": availability.azure
+  of "subq": availability.subq
+  of "martllm", "mart": availability.martllm
+  of "freeai", "free-ai": availability.freeai
   else: false
 
 # ── Catalog-driven routing helpers ────────────────────────────────────────────
@@ -298,6 +307,9 @@ func availableProviders(rc: RoutingCatalog): seq[string] {.used.} =
   if avail.alibaba: result.add("alibaba")
   if avail.fireworks: result.add("fireworks")
   if avail.azure: result.add("azure")
+  if avail.subq: result.add("subq")
+  if avail.martllm: result.add("martllm")
+  if avail.freeai: result.add("freeai")
 
 func queryModels*(rc: RoutingCatalog; providerName: string;
                  hasTools = false; hasImage = false;

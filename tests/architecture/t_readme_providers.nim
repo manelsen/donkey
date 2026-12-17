@@ -15,7 +15,8 @@ const
                  "gemini": "Gemini", "minimax": "MiniMax", "zai": "ZAI",
                  "zai-coding": "ZAI", "nvidia": "NVIDIA", "alibaba": "Alibaba",
                  "fireworks": "Fireworks", "mistral": "Mistral", "azure": "Azure OpenAI",
-                 "bedrock": "Bedrock"}
+                 "bedrock": "Bedrock", "subq": "SubQ", "martllm": "MartLLM",
+                 "freeai": "FreeAI"}
 
 proc runTests*() =
   suite "README providers":

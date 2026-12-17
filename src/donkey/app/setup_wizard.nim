@@ -211,6 +211,9 @@ const ProviderMenu: seq[ProviderMenuItem] = @[
   (id: "bedrock",       label: "AWS Bedrock   (Bedrock API key)"),
   (id: "alibaba",       label: "Alibaba DashScope (Qwen)"),
   (id: "fireworks",     label: "Fireworks AI"),
+  (id: "subq",          label: "SubQ          (api.subq.ai)"),
+  (id: "martllm",       label: "MartLLM       (marketplace)"),
+  (id: "freeai",        label: "FreeAI        (freeai.com)"),
   (id: "azure",         label: "Azure OpenAI"),
 ]
 

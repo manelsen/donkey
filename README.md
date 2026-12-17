@@ -132,8 +132,8 @@ The full matrix, generated from the capability registry, is in
 ### Providers: which model thinks
 
 **OpenRouter, Anthropic, OpenAI, DeepSeek, Gemini, MiniMax, ZAI, Groq,
-Ollama, OpenCode Go and Zen, NVIDIA, Alibaba, Fireworks, Mistral, Bedrock and
-Azure OpenAI**, each with its own adapter that absorbs that API's quirks.
+Ollama, OpenCode Go and Zen, NVIDIA, Alibaba, Fireworks, Mistral, Bedrock,
+SubQ, MartLLM, FreeAI and Azure OpenAI**, each with its own adapter that absorbs that API's quirks.
 Each person (and each named agent) can choose provider and model; smart
 routing can fail over to another eligible provider, and provider health is
 tracked. Streaming follows the chosen route. See
