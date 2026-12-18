@@ -7,6 +7,7 @@
 ## The daemon loop and dispatch logic stay in the entry point.
 
 import std/[options, os, strutils]
+import ../core/backend_flags
 import chronos/asyncsync
 import donkey/config/types
 import donkey/config/environment
@@ -45,7 +46,7 @@ import donkey/app/screen_service
 import donkey/adapters/filesystem/fs_adapter
 import donkey/adapters/provider/runtime_builder
 import donkey/adapters/memory/md_file
-when defined(withPostgres) or defined(withSqlite):
+when HasGraphBackend:
   import donkey/adapters/memory/multigraph_runtime
 import donkey/adapters/provider/openrouter
 import donkey/adapters/http/std_http
@@ -470,7 +471,7 @@ proc initDaemonServices*(cfg: DonkeyConfig;
                                      telegramSettings(cfg.env), log)
   result.globalSearchFn = buildGlobalSearchFn(env.memory)
   result.modelCatalogLoader = buildModelCatalogLoader(cfg.env)
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     if result.globalSearchFn != nil:
       log.info("MAGMA semantic search enabled")
   if daemonBacktrail(cfg).backtrailAvailable:
@@ -779,7 +780,7 @@ proc buildGlobalSearchFn*(memory: MdFileAdapter): SearchFn {.gcsafe.} =
   ## (app/blocking_executor); the SQLite search then runs here with the
   ## vector. Without an embedding key, or when the call fails, recall ranks
   ## by literal terms, as it already did when embedding was unavailable.
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     let vectorSearch = buildGlobalMagmaVectorSearchFn(memory)
     if vectorSearch == nil:
       return nil

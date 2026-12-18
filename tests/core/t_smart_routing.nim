@@ -63,7 +63,7 @@ thinking = "low"
       let req = CompletionRequest(providerOverride: "anthropic", modelOverride: "claude-x",
         messages: @[ChatMessage(role: "user", text: "oi")])
       let selections = smartRouteSelections(prefs, req,
-        ProviderAvailability(openai: true, anthropic: true))
+        providerAvailability(@["openai", "anthropic"]))
       check selections.len == 2
       check selections[0].providerName == "anthropic" and selections[0].modelName == "claude-x"
       check selections[1].providerName == "openai" and selections[1].modelName == "gpt-5"
@@ -72,7 +72,7 @@ thinking = "low"
       let req = CompletionRequest(providerOverride: "mistral",
         messages: @[ChatMessage(role: "user", text: "oi")])
       let selections = smartRouteSelections(parseSmartRoutingPrefs(""), req,
-        ProviderAvailability(mistral: true))
+        providerAvailability(@["mistral"]))
       check selections[0].providerName == "mistral"
       check selections[0].modelName == defaultModelForProvider("mistral")
 
@@ -80,21 +80,21 @@ thinking = "low"
       let prefs = parseSmartRoutingPrefs("provider = \"openai\"\nmodel = \"gpt-5\"")
       let req = CompletionRequest(providerOverride: "anthropic",
         messages: @[ChatMessage(role: "user", text: "oi")])
-      check smartRouteSelections(prefs, req, ProviderAvailability(openai: true)) ==
+      check smartRouteSelections(prefs, req, providerAvailability(@["openai"])) ==
         @[ProviderSelection(providerName: "openai", modelName: "gpt-5")]
 
     test "a strict agent provider is the only route; unavailable, there is none":
       let prefs = parseSmartRoutingPrefs("provider = \"openai\"\nmodel = \"gpt-5\"")
       let req = CompletionRequest(providerOverride: "ollama", modelOverride: "llama4",
         providerStrict: true, messages: @[ChatMessage(role: "user", text: "oi")])
-      check smartRouteSelections(prefs, req, ProviderAvailability(openai: true, ollama: true)) ==
+      check smartRouteSelections(prefs, req, providerAvailability(@["openai", "ollama"])) ==
         @[ProviderSelection(providerName: "ollama", modelName: "llama4")]
-      check smartRouteSelections(prefs, req, ProviderAvailability(openai: true)).len == 0
+      check smartRouteSelections(prefs, req, providerAvailability(@["openai"])).len == 0
 
     test "no override, no change":
       let prefs = parseSmartRoutingPrefs("provider = \"openai\"\nmodel = \"gpt-5\"")
       let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "oi")])
-      check smartRouteSelections(prefs, req, ProviderAvailability(openai: true)) ==
+      check smartRouteSelections(prefs, req, providerAvailability(@["openai"])) ==
         @[ProviderSelection(providerName: "openai", modelName: "gpt-5")]
 
     test "smartRouteSelections prefers multimodal providers for image requests":
@@ -102,9 +102,7 @@ thinking = "low"
       let req = CompletionRequest(
         messages: @[ChatMessage(role: "user", text: "describe", imageUrl: "https://x/y.png")]
       )
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(
-        openrouter: true, gemini: true, anthropic: true, zai: true, zaiCoding: true
-      ))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["openrouter", "gemini", "anthropic", "zai", "zai-coding"]))
       check selections.len >= 2
       check selections[0].providerName == "openrouter"
       check selections[1].providerName == "gemini"
@@ -115,9 +113,7 @@ thinking = "low"
         messages: @[ChatMessage(role: "user", text: "refactor this carefully")],
         tools: @[ToolDescription(name: "bash")]
       )
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(
-        openrouter: true, anthropic: true, gemini: true, zaiCoding: true
-      ))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["openrouter", "anthropic", "gemini", "zai-coding"]))
       check selections.len > 0
       check selections[0].providerName == "anthropic"
       check selections[0].modelName == "claude-opus-5-5"
@@ -128,9 +124,7 @@ thinking = "low"
         messages: @[ChatMessage(role: "user", text: "refactor this carefully")],
         tools: @[ToolDescription(name: "bash")]
       )
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(
-        openrouter: true, zaiAnthropic: true, gemini: true, zaiCoding: true
-      ))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["openrouter", "zai-anthropic", "gemini", "zai-coding"]))
       check selections.len > 0
       check selections[0].providerName == "zai-anthropic"
       check selections[0].modelName == "glm-4.7"
@@ -139,7 +133,7 @@ thinking = "low"
       let cat = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: cat,
-        availability: ProviderAvailability(openai: true, deepseek: true, groq: true, ollama: true),
+        availability: providerAvailability(@["openai", "deepseek", "groq", "ollama"]),
       )
       let openaiSel = rc.selectBestModel("openai")
       check openaiSel.providerName == "openai"
@@ -151,7 +145,7 @@ thinking = "low"
 
       let unavailRc = RoutingCatalog(
         catalog: cat,
-        availability: ProviderAvailability(),
+        availability: providerAvailability(@[]),
       )
       check unavailRc.selectBestModel("openai").providerName.len == 0
       check unavailRc.selectBestModel("deepseek").providerName.len == 0
@@ -159,35 +153,35 @@ thinking = "low"
     test "smartRouteSelections returns candidates when only openai is available":
       let prefs = parseSmartRoutingPrefs("")
       let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "hello")])
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(openai: true))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["openai"]))
       check selections.len > 0
       check selections[0].providerName == "openai"
 
     test "smartRouteSelections returns candidates when only deepseek is available":
       let prefs = parseSmartRoutingPrefs("")
       let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "hello")])
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(deepseek: true))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["deepseek"]))
       check selections.len > 0
       check selections[0].providerName == "deepseek"
 
     test "smartRouteSelections returns candidates when only groq is available":
       let prefs = parseSmartRoutingPrefs("")
       let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "hello")])
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(groq: true))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["groq"]))
       check selections.len > 0
       check selections[0].providerName == "groq"
 
     test "smartRouteSelections returns candidates when only ollama is available":
       let prefs = parseSmartRoutingPrefs("")
       let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "hello")])
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(ollama: true))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["ollama"]))
       check selections.len > 0
       check selections[0].providerName == "ollama"
 
     test "smartRouteSelections returns candidates when only opencodeGo is available":
       let prefs = parseSmartRoutingPrefs("")
       let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "hello")])
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(opencodeGo: true))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["opencode-go"]))
       check selections.len > 0
       check selections[0].providerName == "opencode-go"
       check selections[0].modelName == "opencode/deepseek-4.1-flash"
@@ -195,7 +189,7 @@ thinking = "low"
     test "smartRouteSelections returns candidates when only zen is available":
       let prefs = parseSmartRoutingPrefs("")
       let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "hello")])
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(zen: true))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["zen"]))
       check selections.len > 0
       check selections[0].providerName == "zen"
       check selections[0].modelName == "zen/deepseek-4.1-flash"
@@ -203,11 +197,7 @@ thinking = "low"
     test "smartRouteSelections orders openai, deepseek, and zai-coding deterministically":
       let prefs = parseSmartRoutingPrefs("")
       let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "hello")])
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(
-        openai: true,
-        deepseek: true,
-        zaiCoding: true
-      ))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["openai", "deepseek", "zai-coding"]))
       check selections.len >= 3
       check selections[0].providerName == "openai"
       check selections[1].providerName == "deepseek"
@@ -220,9 +210,7 @@ model = "openai/gpt-4o"
 thinking = "high"
 """)
       let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "hi")])
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(
-        openrouter: true, anthropic: true, gemini: true
-      ))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["openrouter", "anthropic", "gemini"]))
       check selections == @[ProviderSelection(providerName: "openrouter", modelName: "openai/gpt-4o")]
 
     test "reorderSelectionsWithFeedback demotes slow or failing routes":

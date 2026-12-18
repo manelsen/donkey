@@ -6,6 +6,7 @@ import donkey/app/credential_runtime
 import donkey/app/provider_executor
 import donkey/app/session_bootstrap
 import donkey/core/pipeops
+import donkey/core/providers/smart_routing
 import donkey/domain/message
 import donkey/ports/provider
 
@@ -58,7 +59,7 @@ proc runTests*() =
       defer: clearCreds()
       setCredentialForTest("OPENAI_API_KEYS", "a,b")
       check hasCredentialKey(["OPENAI_API_KEY"])
-      check detectProviderAvailability().openai
+      check isProviderAvailable(detectProviderAvailability(), "openai")
 
     test "resolve rotates through the pool":
       clearCreds()

@@ -7,6 +7,7 @@
 ## Compile with -d:withPostgres to activate.
 
 import ../../core/types
+import ../../core/backend_flags
 import ../../core/pipeops
 import ../../ports/memory
 import ../../ports/embedding
@@ -21,7 +22,7 @@ import ../../domain/memory/context_budget_pure
 
 export query_policy_pure  ## the policy lives in the domain; kept visible here
 
-when defined(withPostgres) or defined(withSqlite):
+when HasGraphBackend:
   import std/[json, sets, strutils, times, algorithm, options, tables]
   when defined(withPostgres):
     import ./magma_graph

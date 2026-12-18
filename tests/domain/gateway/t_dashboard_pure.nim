@@ -21,12 +21,7 @@ func row(id, user: string; epochMs: int64 = 0; restored = false): SessionDetail 
 # ── sessions ──────────────────────────────────────────────────────────────────
 
 func allAvailable(): ProviderAvailability =
-  ProviderAvailability(
-    openrouter: true, anthropic: true, openai: true, deepseek: true,
-    zaiAnthropic: true, gemini: true, minimax: true, zai: true,
-    zaiCoding: true, groq: true, ollama: true, opencodeGo: true,
-    zen: true, nvidia: true, alibaba: true, fireworks: true,
-  )
+  providerAvailability(@["openrouter", "anthropic", "openai", "deepseek", "zai-anthropic", "gemini", "minimax", "zai", "zai-coding", "groq", "ollama", "opencode-go", "zen", "nvidia", "alibaba", "fireworks"])
 
 func findProvider(j: JsonNode; id: string): JsonNode =
   for item in j:
@@ -118,8 +113,7 @@ proc runTests*() =
       check nvidia{"health"}.getStr() == "ok"
 
     test "derives health from availability, cooldowns and errors":
-      var av = allAvailable()
-      av.openrouter = false
+      let av = allAvailable().withoutProvider("openrouter")
       let cooldowns = @[ProviderCooldown(providerName: "anthropic",
                                          untilUnix: 1_900_000_000)]
       let metrics = @[ProviderFeedback(providerName: "openai", calls: 5,
@@ -136,8 +130,7 @@ proc runTests*() =
       check findProvider(j, "deepseek"){"cooldownUntil"}.getStr() == ""
 
     test "an unavailable provider stays missing even with a cooldown":
-      var av = allAvailable()
-      av.fireworks = false
+      let av = allAvailable().withoutProvider("fireworks")
       let cooldowns = @[ProviderCooldown(providerName: "fireworks",
                                          untilUnix: 1_900_000_000)]
       let j = parseJson(buildProvidersJson(av, cooldowns, @[]))

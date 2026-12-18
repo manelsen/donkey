@@ -254,7 +254,7 @@ thinking = "high"
         proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
           ok(ModelCatalogResult(source: mcsLive))
       let buttons = modelProviderButtons("gemini", live,
-                                         ProviderAvailability(gemini: true))
+                                         providerAvailability(@["gemini"]))
       check buttons.len == 1
       check buttons[0].len == 1
       check buttons[0][0][1] == "models:provider:gemini"
@@ -265,11 +265,11 @@ thinking = "high"
         proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
           ok(ModelCatalogResult(source: mcsFallback))
       check modelProviderButtons("gemini", fallback,
-                                 ProviderAvailability(gemini: true)).len == 0
+                                 providerAvailability(@["gemini"])).len == 0
       let live: ModelCatalogLoader =
         proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
           ok(ModelCatalogResult(source: mcsLive))
-      check modelProviderButtons("gemini", live, ProviderAvailability()).len == 0
+      check modelProviderButtons("gemini", live, providerAvailability(@[])).len == 0
 
     test "models:back rebuilds the provider keyboard with the same filter":
       resetLiveCatalogCacheForTest()
@@ -323,7 +323,7 @@ thinking = "high"
       let live: ModelCatalogLoader =
         proc(providerName: string): Result[ModelCatalogResult, string] {.gcsafe.} =
           ok(ModelCatalogResult(source: mcsLive))
-      let view = modelProviderView("", live, ProviderAvailability())
+      let view = modelProviderView("", live, providerAvailability(@[]))
       check view.buttons.len == 0
       check view.text == NoProviderText
 

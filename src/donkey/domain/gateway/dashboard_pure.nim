@@ -132,27 +132,8 @@ func buildSessionsJson*(rows: seq[SessionDetail];
 func descriptorAvailable(availability: ProviderAvailability;
                          id: string): bool =
   ## Descriptor ids are canonical; aliases are resolved before this call.
-  case id
-  of "openrouter": availability.openrouter
-  of "openai": availability.openai
-  of "deepseek": availability.deepseek
-  of "ollama": availability.ollama
-  of "groq": availability.groq
-  of "opencode-go": availability.opencodeGo
-  of "zen": availability.zen
-  of "anthropic": availability.anthropic
-  of "zai-anthropic": availability.zaiAnthropic
-  of "gemini": availability.gemini
-  of "minimax": availability.minimax
-  of "zai": availability.zai
-  of "zai-coding": availability.zaiCoding
-  of "nvidia": availability.nvidia
-  of "mistral": availability.mistral
-  of "bedrock": availability.bedrock
-  of "alibaba": availability.alibaba
-  of "fireworks": availability.fireworks
-  of "azure": availability.azure
-  else: false
+  ## The credential table has a single source of truth (smart_routing).
+  isProviderAvailable(availability, id)
 
 func canonicalProviderId(name: string): string =
   let descriptor = providerDescriptor(name)

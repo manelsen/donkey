@@ -12,7 +12,7 @@
 ## it: gcsafe with no lock and no cast. Another thread would see no keys;
 ## `ThreadOwner` logs such a use instead of letting it pass as "no credential".
 
-import std/[options, strutils, tables]
+import std/[options, sets, strutils, tables]
 import ../core/pipeops
 import ../core/providers/credential_pool
 import ../core/providers/smart_routing
@@ -211,31 +211,14 @@ proc noteCredentialResult*(providerName, key: string; ok: bool;
   gPools[providerName] = pool
 
 proc detectProviderAvailability*(): ProviderAvailability {.gcsafe, raises: [].} =
-  ## One field per provider, all derived from the descriptor env names. The
-  ## plural credential env alone also marks a provider available.
-  ProviderAvailability(
-    openrouter: providerConfigured("openrouter"),
-    anthropic: providerConfigured("anthropic"),
-    openai: providerConfigured("openai"),
-    deepseek: providerConfigured("deepseek"),
-    zaiAnthropic: providerConfigured("zai-anthropic"),
-    gemini: providerConfigured("gemini"),
-    minimax: providerConfigured("minimax"),
-    zai: providerConfigured("zai"),
-    zaiCoding: providerConfigured("zai-coding"),
-    groq: providerConfigured("groq"),
-    ollama: providerConfigured("ollama"),
-    opencodeGo: providerConfigured("opencode-go"),
-    zen: providerConfigured("zen"),
-    nvidia: providerConfigured("nvidia"),
-    mistral: providerConfigured("mistral"),
-    bedrock: providerConfigured("bedrock"),
-    alibaba: providerConfigured("alibaba"),
-    fireworks: providerConfigured("fireworks"),
-    subq: providerConfigured("subq"),
-    martllm: providerConfigured("martllm"),
-    freeai: providerConfigured("freeai"),
-    # Azure needs its resource URL as well as the key.
-    azure: providerConfigured("azure") and
-           descriptorBaseUrl(descriptorOr("azure")).len > 0,
-  )
+  ## One entry per descriptor whose credential is set. The descriptor table is
+  ## the only list: adding a provider does not touch this proc.
+  result.configured = initHashSet[string]()
+  for descriptor in ProviderDescriptors:
+    if not providerConfigured(descriptor.id):
+      continue
+    ## Azure needs its resource URL as well as the key.
+    if descriptor.id == "azure" and
+       descriptorBaseUrl(descriptorOr("azure")).len == 0:
+      continue
+    result.configured.incl descriptor.id

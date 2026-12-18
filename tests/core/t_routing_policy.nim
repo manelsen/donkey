@@ -11,10 +11,7 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          openrouter: false, anthropic: false, zaiAnthropic: false,
-          gemini: false, minimax: false, zai: false, zaiCoding: false,
-        ),
+        availability: providerAvailability(@[]),
       )
       let sel = rc.selectBestModel("openrouter")
       check sel.providerName.len == 0
@@ -23,10 +20,7 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          openrouter: true, anthropic: false, zaiAnthropic: false,
-          gemini: false, minimax: false, zai: false, zaiCoding: false,
-        ),
+        availability: providerAvailability(@["openrouter"]),
       )
       let sel = rc.selectBestModel("openrouter", hasTools = true, hasThinking = true)
       check sel.providerName == "openrouter"
@@ -36,10 +30,7 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          gemini: true, openrouter: false, anthropic: false, zaiAnthropic: false,
-          minimax: false, zai: false, zaiCoding: false,
-        ),
+        availability: providerAvailability(@["gemini"]),
       )
       let sel = rc.selectBestModel("gemini", hasImage = true)
       check sel.providerName == "gemini"
@@ -50,10 +41,7 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          minimax: true, openrouter: false, anthropic: false, zaiAnthropic: false,
-          gemini: false, zai: false, zaiCoding: false,
-        ),
+        availability: providerAvailability(@["minimax"]),
       )
       addSelectionIfAvailable(selections, rc, "minimax")
       check selections.len == 1
@@ -64,10 +52,7 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          minimax: false, openrouter: false, anthropic: false, zaiAnthropic: false,
-          gemini: false, zai: false, zaiCoding: false,
-        ),
+        availability: providerAvailability(@[]),
       )
       addSelectionIfAvailable(selections, rc, "minimax")
       check selections.len == 0
@@ -77,10 +62,7 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          anthropic: true, zaiAnthropic: false,
-          openrouter: false, gemini: false, minimax: false, zai: false, zaiCoding: false,
-        ),
+        availability: providerAvailability(@["anthropic"]),
       )
       addAnthropicWithFallback(selections, rc)
       check selections.len == 1
@@ -91,10 +73,7 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          anthropic: false, zaiAnthropic: true,
-          openrouter: false, gemini: false, minimax: false, zai: false, zaiCoding: false,
-        ),
+        availability: providerAvailability(@["zai-anthropic"]),
       )
       addAnthropicWithFallback(selections, rc)
       check selections.len == 1
@@ -105,10 +84,7 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          anthropic: false, zaiAnthropic: false,
-          openrouter: false, gemini: false, minimax: false, zai: false, zaiCoding: false,
-        ),
+        availability: providerAvailability(@[]),
       )
       addAnthropicWithFallback(selections, rc)
       check selections.len == 0
@@ -118,10 +94,7 @@ proc runTests*() =
       let req = CompletionRequest(
         messages: @[ChatMessage(role: "user", text: "hello")]
       )
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(
-        openrouter: false, anthropic: false, zaiAnthropic: false,
-        gemini: false, minimax: false, zai: false, zaiCoding: false,
-      ))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@[]))
       # With no availability, should still return deduped (possibly empty)
       let deduped = dedupeSelections(selections)
       check deduped.len == selections.len
@@ -131,10 +104,7 @@ proc runTests*() =
       let req = CompletionRequest(
         messages: @[ChatMessage(role: "user", text: "hello")]
       )
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(
-        openrouter: true, anthropic: true, zaiAnthropic: true,
-        gemini: true, minimax: true, zai: true, zaiCoding: true,
-      ))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["openrouter", "anthropic", "zai-anthropic", "gemini", "minimax", "zai", "zai-coding"]))
       check selections.len > 1
 
     test "smartRouteSelections for high thinking + tools prefers capable models":
@@ -143,10 +113,7 @@ proc runTests*() =
         messages: @[ChatMessage(role: "user", text: "refactor")],
         tools: @[ToolDescription(name: "bash")]
       )
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(
-        openrouter: true, anthropic: true, zaiAnthropic: true,
-        gemini: true, minimax: false, zai: true, zaiCoding: true,
-      ))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["openrouter", "anthropic", "zai-anthropic", "gemini", "zai", "zai-coding"]))
       check selections.len > 0
       # First should be a model with tools + thinking
       check selections[0].providerName in ["anthropic", "zai-anthropic", "zai-coding", "openrouter"]
@@ -156,10 +123,7 @@ proc runTests*() =
       let req = CompletionRequest(
         messages: @[ChatMessage(role: "user", text: "describe", imageUrl: "https://x/y.png")]
       )
-      let selections = smartRouteSelections(prefs, req, ProviderAvailability(
-        openrouter: true, anthropic: false, zaiAnthropic: false,
-        gemini: true, minimax: false, zai: false, zaiCoding: false,
-      ))
+      let selections = smartRouteSelections(prefs, req, providerAvailability(@["openrouter", "gemini"]))
       check selections.len >= 1
       # First candidates should be image-capable
       if selections.len >= 2:
@@ -181,10 +145,7 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          openrouter: true, anthropic: true, zaiAnthropic: true,
-          gemini: true, minimax: true, zai: true, zaiCoding: true,
-        ),
+        availability: providerAvailability(@["openrouter", "anthropic", "zai-anthropic", "gemini", "minimax", "zai", "zai-coding"]),
       )
       let models = rc.queryModels("openrouter", hasTools = true)
       check models.len > 0
@@ -197,14 +158,11 @@ proc runTests*() =
       let catalog = buildDefaultCatalog()
       let rc = RoutingCatalog(
         catalog: catalog,
-        availability: ProviderAvailability(
-          openrouter: true, anthropic: false, zaiAnthropic: false,
-          gemini: false, minimax: false, zai: false, zaiCoding: false,
-        ),
+        availability: providerAvailability(@["openrouter"]),
       )
       check rc.catalog.len > 0
-      check rc.availability.openrouter
-      check not rc.availability.anthropic
+      check isProviderAvailable(rc.availability, "openrouter")
+      check not isProviderAvailable(rc.availability, "anthropic")
 
 when isMainModule:
   runTests()

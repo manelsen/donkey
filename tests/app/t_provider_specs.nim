@@ -6,6 +6,7 @@ import std/[os, strutils, unittest]
 import donkey/app/credential_runtime
 import donkey/app/session_bootstrap
 import donkey/core/pipeops
+import donkey/core/providers/smart_routing
 import donkey/domain/providers/descriptors
 import donkey/ports/provider
 
@@ -113,39 +114,39 @@ proc runTests*() =
 
     test "the plural env alone marks a provider available":
       setCredentialForTest("OPENAI_API_KEYS", "a,b")
-      check detectProviderAvailability().openai
+      check isProviderAvailable(detectProviderAvailability(), "openai")
 
     test "each provider lights its own field":
       setCredentialForTest("OPENROUTER_API_KEY", "k")
-      check detectProviderAvailability().openrouter
+      check isProviderAvailable(detectProviderAvailability(), "openrouter")
       clearEnv()
 
       setCredentialForTest("OPENCODE_API_KEY", "k")
       let av = detectProviderAvailability()
-      check av.opencodeGo
-      check av.zen
+      check isProviderAvailable(av, "opencode-go")
+      check isProviderAvailable(av, "zen")
       clearEnv()
 
       setCredentialForTest("ZHIPU_API_KEY", "k")
       let zai = detectProviderAvailability()
-      check zai.zaiCoding
-      check zai.zaiAnthropic
+      check isProviderAvailable(zai, "zai-coding")
+      check isProviderAvailable(zai, "zai-anthropic")
 
     test "an empty environment leaves every provider unavailable":
       let av = detectProviderAvailability()
-      check not av.openrouter
-      check not av.anthropic
-      check not av.openai
-      check not av.deepseek
-      check not av.zaiAnthropic
-      check not av.gemini
-      check not av.minimax
-      check not av.zai
-      check not av.zaiCoding
-      check not av.groq
-      check not av.ollama
-      check not av.opencodeGo
-      check not av.zen
+      check not isProviderAvailable(av, "openrouter")
+      check not isProviderAvailable(av, "anthropic")
+      check not isProviderAvailable(av, "openai")
+      check not isProviderAvailable(av, "deepseek")
+      check not isProviderAvailable(av, "zai-anthropic")
+      check not isProviderAvailable(av, "gemini")
+      check not isProviderAvailable(av, "minimax")
+      check not isProviderAvailable(av, "zai")
+      check not isProviderAvailable(av, "zai-coding")
+      check not isProviderAvailable(av, "groq")
+      check not isProviderAvailable(av, "ollama")
+      check not isProviderAvailable(av, "opencode-go")
+      check not isProviderAvailable(av, "zen")
 
 when isMainModule:
   runTests()

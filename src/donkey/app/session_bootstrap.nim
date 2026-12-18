@@ -153,24 +153,12 @@ proc buildProviderBundle*(preferencesMd: string;
 
 func availableProviderNames*(av: ProviderAvailability): seq[string] =
   ## Names of providers that currently have credentials/endpoints configured.
-  ## Kept pure so the daemon can report status without leaking secrets.
-  if av.openrouter: result.add("openrouter")
-  if av.anthropic: result.add("anthropic")
-  if av.openai: result.add("openai")
-  if av.deepseek: result.add("deepseek")
-  if av.zaiAnthropic: result.add("zai-anthropic")
-  if av.gemini: result.add("gemini")
-  if av.minimax: result.add("minimax")
-  if av.zai: result.add("zai")
-  if av.zaiCoding: result.add("zai-coding")
-  if av.groq: result.add("groq")
-  if av.ollama: result.add("ollama")
-  if av.nvidia: result.add("nvidia")
-  if av.mistral: result.add("mistral")
-  if av.bedrock: result.add("bedrock")
-  if av.alibaba: result.add("alibaba")
-  if av.fireworks: result.add("fireworks")
-  if av.azure: result.add("azure")
+  ## Kept pure so the daemon can report status without leaking secrets. The
+  ## descriptor table decides the order and the identity; no per-provider
+  ## lines here.
+  for descriptor in ProviderDescriptors:
+    if isProviderAvailable(av, descriptor.id):
+      result.add descriptor.id
 
 proc toProviderSpec*(selection: ProviderSelection): ProviderSpec =
   buildProviderSpec(ProviderPrefs(

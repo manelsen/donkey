@@ -1,6 +1,7 @@
 ## donkey — AI agent system entry point.
 
 import std/[json, options, os, parseopt, strutils, sysrand, tables, terminal, times]
+import donkey/core/backend_flags
 when defined(posix):
   import std/posix
 import chronos
@@ -32,7 +33,7 @@ import donkey/adapters/memory/md_file
 import donkey/adapters/memory/reminder_store
 import donkey/adapters/memory/dm_allowlist
 import donkey/adapters/process/process_adapter
-when defined(withPostgres) or defined(withSqlite):
+when HasGraphBackend:
   import donkey/adapters/memory/multigraph_runtime
 import donkey/adapters/provider/openrouter
 import donkey/adapters/provider/runtime_builder
@@ -429,7 +430,7 @@ proc setupIpcServer(cfg: DonkeyConfig;
     ## taken at startup, and showed the startup sessions forever.
     var memoryStats: MemoryStats
     var memoryBackend = "md"
-    when defined(withPostgres) or defined(withSqlite):
+    when HasGraphBackend:
       if gatewayInboundMemory.hasMagmaBackend:
         memoryBackend = "md+" & gatewayInboundMemory.magmaBackendName
         try:
