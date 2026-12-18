@@ -96,9 +96,13 @@ proc runTests*() =
               check not isProviderAvailable(detectProviderAvailability(), "alibaba")
 
     test "availableProviderNames reports both configured providers":
-      let names = availableProviderNames(providerAvailability(@["nvidia", "alibaba"]))
-      check names.has("nvidia")
-      check names.has("alibaba")
+      ## Through the environment, not a hand-built snapshot: the env-to-
+      ## descriptor path must be exercised, not assumed.
+      withEnv(NvidiaEnv, "nvapi-test"):
+        withEnv(AlibabaEnv, "dashscope-test"):
+          let names = availableProviderNames(detectProviderAvailability())
+          check names.has("nvidia")
+          check names.has("alibaba")
 
   suite "nvidia and alibaba breadth — model resolution (F2)":
 
@@ -164,7 +168,6 @@ proc runTests*() =
     test "unset env leaves Fireworks unavailable":
       withoutEnv(FireworksEnv):
         withoutEnv("FIREWORKS_API_KEYS"):
-          check not isProviderAvailable(detectProviderAvailability(), "fireworks")
           check not isProviderAvailable(detectProviderAvailability(), "fireworks")
 
   suite "mistral breadth — descriptor to availability":
