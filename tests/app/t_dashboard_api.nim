@@ -23,7 +23,7 @@ proc fakeSessions(): seq[SessionDetail] {.gcsafe.} =
 
 proc fakeProviders(): string {.gcsafe.} =
   buildProvidersJson(
-    ProviderAvailability(openai: true, fireworks: true),
+    providerAvailability(@["openai", "fireworks"]),
     @[ProviderCooldown(providerName: "openai", untilUnix: 1_900_000_000)],
     @[ProviderFeedback(providerName: "fireworks", calls: 2, okCalls: 1,
                        errCalls: 1, avgLatencyMs: 800)])

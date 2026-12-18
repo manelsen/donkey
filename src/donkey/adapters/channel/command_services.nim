@@ -8,6 +8,7 @@
 ## runs it over the store and the catalog this module hands it.
 
 import std/[os, strutils, times]
+import ../../core/backend_flags
 import ../../core/pipeops
 import ../../core/utf8
 import ../../core/commands/command_text
@@ -28,7 +29,7 @@ import ../../app/proactive_runtime
 import ./model_catalog_ui
 import ../../app/task_board
 
-when defined(withPostgres) or defined(withSqlite):
+when HasGraphBackend:
   import ../../adapters/memory/magma_memory_adapter
 
 proc preferenceCommandDeps*(memory: MdFileAdapter;
@@ -162,7 +163,7 @@ proc buildDoctorReport*(memory: MdFileAdapter;
       report.add("❌ Provider: " & clipped & "\n")
     report.add("📦 Modelo: " & current.get.provider & " / " & current.get.model & "\n")
 
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     if memory.hasMagmaBackend:
       try:
         let magma = memory.newMagmaAdapter()
@@ -274,7 +275,7 @@ proc buildMemoryViewText*(memory: MdFileAdapter; userId: UserId): Result[string,
     let markdownText = ? readMemoryFile(memory.memoryMdPath(userId))
     let markdownUserText = ? readMemoryFile(memory.userMdPath(userId))
     let markdownPrefsText = ? readMemoryFile(memory.preferencesMdPath(userId))
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     if memory.hasMagmaBackend:
       try:
         let magma = memory.newMagmaAdapter()

@@ -53,7 +53,7 @@ proc deps(loader: ModelCatalogLoader = nil;
     catalogLoader: loader,
     menu: @[(provider: "openrouter", models: @["a/one"]),
             (provider: "anthropic", models: @["claude-x"])],
-    availability: ProviderAvailability(),
+    availability: providerAvailability(@[]),
   )
 
 proc reset() =

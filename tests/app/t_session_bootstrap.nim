@@ -44,16 +44,12 @@ model = "gemini-2.5-pro"
       check prefs.modelName == "gemini-2.5-pro"
 
     test "availableProviderNames reports only configured providers":
-      let names = availableProviderNames(ProviderAvailability(
-        openrouter: true,
-        gemini: true,
-        zaiCoding: true,
-        ollama: true,
-      ))
-      check names == @["openrouter", "gemini", "zai-coding", "ollama"]
+      let names = availableProviderNames(providerAvailability(@["openrouter", "gemini", "zai-coding", "ollama"]))
+      ## Descriptor order, the canonical one.
+      check names == @["openrouter", "ollama", "gemini", "zai-coding"]
 
     test "availableProviderNames is empty without credentials":
-      check availableProviderNames(ProviderAvailability()).len == 0
+      check availableProviderNames(providerAvailability(@[])).len == 0
 
     test "buildProviderSpec applies openrouter defaults":
       let spec = buildProviderSpec(ProviderPrefs(providerName: "openrouter", modelName: ""))

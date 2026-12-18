@@ -7,6 +7,7 @@
 ## UserContext value; this adapter is the side-effectful shell.
 
 import std/[algorithm, json, os, strutils, tables, times]
+import ../../core/backend_flags
 import ../../core/types
 import ../../core/pipeops
 import ../../config/environment
@@ -22,7 +23,7 @@ import ../../domain/memory/recall_access_pure
 import ../../domain/memory/transcript_pure
 import ../../domain/message
 import ../../domain/personality
-when defined(withPostgres) or defined(withSqlite):
+when HasGraphBackend:
   import ../../ports/embedding
   import ../embedding/openrouter_embed
   import ./magma_memory_adapter
@@ -101,7 +102,7 @@ proc sessionSearchRecords(a: MdFileAdapter; userId: UserId;
                           Result[seq[SessionSearchRecord], string]
                           {.gcsafe, raises: [].}
 
-when defined(withPostgres) or defined(withSqlite):
+when HasGraphBackend:
   proc buildMagmaEmbedBatchFn(env: Environment): EmbedBatchFn =
     ## O mesmo adaptador do `buildMagmaEmbedFn`, em lote.
     let embedKey = env.get("OPENROUTER_API_KEY")
@@ -221,7 +222,7 @@ type
     gaUnavailable  ## a graph is configured but cannot be opened or read
     gaReady        ## the graph is the store; the files are an export of it
 
-when defined(withPostgres) or defined(withSqlite):
+when HasGraphBackend:
   proc openGraph(a: MdFileAdapter; userId: UserId):
                  tuple[access: GraphAccess, magma: GraphHandle]
                  {.gcsafe, raises: [].} =
@@ -265,7 +266,7 @@ const GraphUnavailableError =
 proc readOrEmpty(path: string): string =
   if fileExists(path): readFile(path) else: ""
 
-when defined(withPostgres) or defined(withSqlite):
+when HasGraphBackend:
   proc searchSessionsWithMagma(a: MdFileAdapter; userId: UserId;
                                query: string; limit: int;
                                includeMemory = true):
@@ -327,7 +328,7 @@ proc saveEpisode(a: MdFileAdapter; userId: UserId;
   of gaUnavailable:
     err(GraphUnavailableError)
   of gaReady:
-    when defined(withPostgres) or defined(withSqlite):
+    when HasGraphBackend:
       try:
         magma.saveEpisode(userId, episode)
       except Exception as e:  ## effect boundary: callee raises are unannotated
@@ -393,7 +394,7 @@ proc toRuntimePort*(a: MdFileAdapter): MemoryRuntimePort =
                         a.searchSessions(userId, query, limit, includeMemory),
     paddockDir:       proc(userId: UserId): string {.gcsafe, raises: [].} = a.paddockDir(userId),
   )
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     if a.hasMagmaBackend:
       result.appendMemoryFrom =
         proc(userId: UserId; text: string; origin: MemoryOrigin): Result[void, string]
@@ -474,7 +475,7 @@ proc storedUserMd(a: MdFileAdapter; userId: UserId): Result[string, string] =
   of gaUnavailable:
     err(GraphUnavailableError)
   of gaReady:
-    when defined(withPostgres) or defined(withSqlite):
+    when HasGraphBackend:
       magma.readUserMd(userId)
     else:
       err(GraphUnavailableError)
@@ -490,7 +491,7 @@ proc storedPreferences*(a: MdFileAdapter; userId: UserId): Result[string, string
     of gaUnavailable:
       err(GraphUnavailableError)
     of gaReady:
-      when defined(withPostgres) or defined(withSqlite):
+      when HasGraphBackend:
         magma.readPreferences(userId)
       else:
         err(GraphUnavailableError)
@@ -510,7 +511,7 @@ proc currentPreferences(a: MdFileAdapter; userId: UserId): string =
 
 proc hasProfile*(a: MdFileAdapter; userId: UserId): bool =
   let (access, magma) = a.openGraph(userId)
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     if access == gaReady:
       return magma.hasProfile(userId)
   fileExists(a.userMdPath(userId))
@@ -523,7 +524,7 @@ proc loadContext*(a: MdFileAdapter; userId: UserId): UserContext =
   ## as it is and nothing is written to the graph.
   a.ensurePaddock(userId)
   let (access, magma) = a.openGraph(userId)
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     if access == gaReady:
       let graphCtx = magma.readContext(userId)
       if graphCtx.isOk:
@@ -535,7 +536,7 @@ proc loadProfile*(a: MdFileAdapter; userId: UserId): UserContext =
   ## recall não precisa pagar a leitura do dump.
   a.ensurePaddock(userId)
   let (access, magma) = a.openGraph(userId)
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     if access == gaReady:
       return magma.loadProfile(userId)
   let markdown = a.loadMarkdownContext(userId)
@@ -565,7 +566,7 @@ proc saveUserMd*(a: MdFileAdapter; userId: UserId;
     of gaUnavailable:
       return err(GraphUnavailableError)
     of gaReady:
-      when defined(withPostgres) or defined(withSqlite):
+      when HasGraphBackend:
         ? magma.saveUserMd(userId, content)
       tryExport(a.userMdPath(userId), content)
     of gaNone:
@@ -676,7 +677,7 @@ proc noteRecall*(a: MdFileAdapter; userId: UserId; ids: seq[string]) =
 proc memoryIds*(a: MdFileAdapter; userId: UserId): seq[string] =
   ## Os ids de memória do índice, p'ra cruzar com os contadores de acesso.
   let (access, magma) = a.openGraph(userId)
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     if access == gaReady:
       let nodes = magma.graph.listNodesLimited($userId, "memory", 100_000, 1).valueOr(@[])
       for n in nodes:
@@ -696,7 +697,7 @@ proc exportMemoriesToLedger*(a: MdFileAdapter; userId: UserId;
   of gaNone:
     return err("no memory graph in this build; the paddock is already text")
   of gaReady:
-    when defined(withPostgres) or defined(withSqlite):
+    when HasGraphBackend:
       exportMemoriesToLedger(magma.graph, $userId, ledgerPath(a.paddockDir(userId)), fs)
     else:
       err("no memory graph backend in this build")
@@ -711,7 +712,7 @@ proc reindexFromLedger*(a: MdFileAdapter; userId: UserId; fs: FsRuntimePort;
   of gaNone:
     return err("no memory graph in this build; the paddock is already text")
   of gaReady:
-    when defined(withPostgres) or defined(withSqlite):
+    when HasGraphBackend:
       ## O lote vive no ambiente do adaptador: `reindexFromLedger` do
       ## MdFileAdapter usa o mesmo embed derivado dele, em blocos.
       reindexFromLedger(magma.graph, magma.embedFn, $userId,
@@ -729,7 +730,7 @@ proc pruneEntities*(a: MdFileAdapter; userId: UserId; dryRun = false): Result[in
   of gaNone:
     return ok(0)
   of gaReady:
-    when defined(withPostgres) or defined(withSqlite):
+    when HasGraphBackend:
       pruneEntities(magma.graph, $userId, dryRun)
     else:
       ok(0)
@@ -756,7 +757,7 @@ proc appendMemory*(a: MdFileAdapter; userId: UserId; text: string;
     of gaUnavailable:
       return ok()
     of gaReady:
-      when defined(withPostgres) or defined(withSqlite):
+      when HasGraphBackend:
         discard magma.appendMemory(userId, text, origin)
       a.tryAppendExport(userId, text)
     of gaNone:
@@ -774,7 +775,7 @@ proc savePreferences*(a: MdFileAdapter; userId: UserId;
     of gaUnavailable:
       return err(GraphUnavailableError)
     of gaReady:
-      when defined(withPostgres) or defined(withSqlite):
+      when HasGraphBackend:
         ? magma.savePreferences(userId, content)
       tryExport(a.preferencesMdPath(userId), content)
     of gaNone:
@@ -802,7 +803,7 @@ proc clearMemory*(a: MdFileAdapter; userId: UserId): Result[void, string] =
     if fileExists(a.memoryMdPath(userId)):
       exportFile(a.memoryMdPath(userId), "")
     if access == gaReady:
-      when defined(withPostgres) or defined(withSqlite):
+      when HasGraphBackend:
         ? magma.clearMemory(userId)
     ok()
   except Exception as e:  ## effect boundary: callee raises are unannotated
@@ -819,7 +820,7 @@ proc resetBootstrap*(a: MdFileAdapter; userId: UserId): Result[void, string] =
       if fileExists(path):
         removeFile(path)
     if access == gaReady:
-      when defined(withPostgres) or defined(withSqlite):
+      when HasGraphBackend:
         ? magma.resetBootstrap(userId)
     ok()
   except Exception as e:  ## effect boundary: callee raises are unannotated
@@ -1024,7 +1025,7 @@ proc searchSessions*(a: MdFileAdapter; userId: UserId;
                      {.gcsafe, raises: [].} =
   ## With MAGMA the memory part of the search is the graph's nodes, never the
   ## exported MEMORY.md.
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     if a.hasMagmaBackend:
       return a.searchSessionsWithMagma(userId, query, limit, includeMemory)
   try:

@@ -1,6 +1,8 @@
 ## multigraph_runtime — MAGMA wiring for the app entrypoint.
 
-when defined(withPostgres) or defined(withSqlite):
+import ../../core/backend_flags
+
+when HasGraphBackend:
   import std/[options, os, strutils]
   import ../../core/types
   import ../../config/environment

@@ -7,8 +7,9 @@
 ## Model selection is driven by ProviderCatalog — no hardcoded model strings
 ## for routing decisions.
 
-import std/[algorithm, strutils]
+import std/[algorithm, options, sets, strutils]
 import ../../domain/message
+import ../../domain/providers/descriptors
 import ./provider_catalog
 import ./provider_defaults
 
@@ -33,28 +34,10 @@ type
     modelExplicit*: bool
 
   ProviderAvailability* = object
-    openrouter*: bool
-    anthropic*: bool
-    openai*: bool
-    deepseek*: bool
-    zaiAnthropic*: bool
-    gemini*: bool
-    minimax*: bool
-    zai*: bool
-    zaiCoding*: bool
-    groq*: bool
-    ollama*: bool
-    opencodeGo*: bool
-    zen*: bool
-    nvidia*: bool
-    mistral*: bool
-    bedrock*: bool
-    alibaba*: bool
-    fireworks*: bool
-    azure*: bool
-    subq*: bool
-    martllm*: bool
-    freeai*: bool
+    ## Canonical descriptor ids with a usable credential. One set instead of a
+    ## field per provider: a new provider is a descriptor line, not another
+    ## table to keep in sync here.
+    configured*: HashSet[string]
 
   ProviderSelection* = object
     providerName*: string
@@ -259,32 +242,35 @@ func buildRoutingSignals*(prefs: SmartRoutingPrefs;
 
 func isProviderAvailable*(availability: ProviderAvailability;
                           providerName: string): bool =
-  ## Whether the provider has a usable credential in this availability
-  ## snapshot. The one table the routing and the /models window both read.
-  case providerName
-  of "openrouter": availability.openrouter
-  of "anthropic": availability.anthropic
-  of "openai": availability.openai
-  of "deepseek": availability.deepseek
-  of "zai-anthropic": availability.zaiAnthropic
-  of "gemini": availability.gemini
-  of "minimax": availability.minimax
-  of "zai": availability.zai
-  of "zai-coding": availability.zaiCoding
-  of "groq": availability.groq
-  of "ollama": availability.ollama
-  of "opencode-go", "opencode": availability.opencodeGo
-  of "zen", "opencode-zen": availability.zen
-  of "nvidia", "nvidia-nim", "nim", "build-nvidia": availability.nvidia
-  of "mistral", "mistralai", "mistral-ai": availability.mistral
-  of "bedrock", "aws-bedrock", "amazon-bedrock", "aws": availability.bedrock
-  of "alibaba", "dashscope", "alibaba-cloud", "aliyun": availability.alibaba
-  of "fireworks", "fireworks-ai", "fw": availability.fireworks
-  of "azure", "azure-openai", "azure_openai", "aoai": availability.azure
-  of "subq": availability.subq
-  of "martllm", "mart": availability.martllm
-  of "freeai", "free-ai": availability.freeai
-  else: false
+  ## Whether the provider (canonical id or alias) has a usable credential in
+  ## this availability snapshot. The one table the routing and the /models
+  ## window both read.
+  let descriptor = providerDescriptor(providerName)
+  descriptor.isSome and descriptor.get.id in availability.configured
+
+func withProvider*(availability: ProviderAvailability;
+                   providerName: string): ProviderAvailability =
+  ## `availability` plus one configured provider, resolved to its canonical id
+  ## (a test helper and a convenient way to build a snapshot).
+  result = availability
+  let descriptor = providerDescriptor(providerName)
+  if descriptor.isSome:
+    result.configured.incl descriptor.get.id
+
+func withoutProvider*(availability: ProviderAvailability;
+                      providerName: string): ProviderAvailability =
+  ## `availability` minus one provider (canonical id or alias).
+  result = availability
+  let descriptor = providerDescriptor(providerName)
+  if descriptor.isSome:
+    result.configured.excl descriptor.get.id
+
+func providerAvailability*(providerNames: openArray[string]): ProviderAvailability =
+  ## A snapshot with exactly these providers configured (tests and callers
+  ## that build one by hand).
+  result.configured = initHashSet[string]()
+  for providerName in providerNames:
+    result = result.withProvider(providerName)
 
 func isAvailable(availability: ProviderAvailability; providerName: string): bool =
   ## One table only: `isProviderAvailable` is the source of truth.
@@ -294,29 +280,10 @@ func isAvailable(availability: ProviderAvailability; providerName: string): bool
 
 func availableProviders(rc: RoutingCatalog): seq[string] {.used.} =
   ## Return list of provider names that are currently available.
-  let avail = rc.availability
-  if avail.openrouter: result.add("openrouter")
-  if avail.anthropic: result.add("anthropic")
-  if avail.openai: result.add("openai")
-  if avail.deepseek: result.add("deepseek")
-  if avail.zaiAnthropic: result.add("zai-anthropic")
-  if avail.gemini: result.add("gemini")
-  if avail.minimax: result.add("minimax")
-  if avail.zai: result.add("zai")
-  if avail.zaiCoding: result.add("zai-coding")
-  if avail.groq: result.add("groq")
-  if avail.ollama: result.add("ollama")
-  if avail.opencodeGo: result.add("opencode-go")
-  if avail.zen: result.add("zen")
-  if avail.nvidia: result.add("nvidia")
-  if avail.mistral: result.add("mistral")
-  if avail.bedrock: result.add("bedrock")
-  if avail.alibaba: result.add("alibaba")
-  if avail.fireworks: result.add("fireworks")
-  if avail.azure: result.add("azure")
-  if avail.subq: result.add("subq")
-  if avail.martllm: result.add("martllm")
-  if avail.freeai: result.add("freeai")
+  ## Descriptor order, filtered by the credential set: no per-provider lines.
+  for descriptor in ProviderDescriptors:
+    if rc.availability.isProviderAvailable(descriptor.id):
+      result.add(descriptor.id)
 
 func queryModels*(rc: RoutingCatalog; providerName: string;
                  hasTools = false; hasImage = false;
@@ -369,7 +336,7 @@ func addAnthropicWithFallback*(selections: var seq[ProviderSelection];
   let direct = rc.selectBestModel("anthropic", hasTools, false, hasThinking)
   if direct.providerName.len > 0:
     selections.add(direct)
-  elif rc.availability.zaiAnthropic:
+  elif isProviderAvailable(rc.availability, "zai-anthropic"):
     let fallback = rc.selectBestModel("zai-anthropic", hasTools, false, hasThinking)
     if fallback.providerName.len > 0:
       selections.add(fallback)
@@ -378,9 +345,9 @@ func addAnthropicCompatible(selections: var seq[ProviderSelection];
                             availability: ProviderAvailability;
                             anthropicModel: string;
                             zaiModel = "") {.used.} =
-  if availability.anthropic:
+  if isProviderAvailable(availability, "anthropic"):
     selections.add(selection("anthropic", anthropicModel))
-  elif availability.zaiAnthropic:
+  elif isProviderAvailable(availability, "zai-anthropic"):
     let modelName = if zaiModel.len > 0: zaiModel else: anthropicModel
     selections.add(selection("zai-anthropic", modelName))
 
@@ -388,7 +355,7 @@ func addIfAvailable(selections: var seq[ProviderSelection];
                     availability: ProviderAvailability;
                     providerName: string;
                     modelName = "") {.used.} =
-  if availability.isAvailable(providerName):
+  if isProviderAvailable(availability, providerName):
     selections.add(selection(providerName, modelName))
 
 func dedupeSelections*(selections: seq[ProviderSelection]): seq[ProviderSelection] =

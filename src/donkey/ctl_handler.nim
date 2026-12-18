@@ -5,6 +5,7 @@
 ## has its own handler proc; `dispatchCtl` routes to the right one.
 
 import std/[algorithm, options, os, sets, strutils, tables, terminal, times]
+import ./core/backend_flags
 import core/types
 import core/pipeops
 import core/app_meta
@@ -610,7 +611,7 @@ proc dispatchCtl*(cfg: DonkeyConfig;
     return dispatchSchedule(cfg.home / "state", args)
 
   # ── memory ──
-  when defined(withPostgres) or defined(withSqlite):
+  when HasGraphBackend:
     proc makeMagmaMemory(): MdFileAdapter =
       MdFileAdapter(
         paddocksDir: cfg.paddocks,

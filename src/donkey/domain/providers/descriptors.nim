@@ -72,12 +72,14 @@ const ProviderDescriptors*: seq[ProviderDescriptor] = @[
     id: "martllm", streamsToolCalls: true, transport: ptOpenAiChat, authType: atApiKey,
     envNames: @["MARTLLM_API_KEY"],
     baseUrl: "https://api.martllm.com/v1/chat/completions",
-    defaultModel: DefaultModelMartLLM, aggregator: true),
+    defaultModel: DefaultModelMartLLM, aggregator: true,
+    aliases: @["mart"]),
   ProviderDescriptor(
     id: "freeai", streamsToolCalls: true, transport: ptOpenAiChat, authType: atApiKey,
     envNames: @["FREEAI_API_KEY"],
     baseUrl: "https://www.freeai.com/api/v1/chat/completions",
-    defaultModel: DefaultModelFreeAi),
+    defaultModel: DefaultModelFreeAi,
+    aliases: @["free-ai"]),
   ProviderDescriptor(
     id: "opencode-go", streamsToolCalls: true, transport: ptOpenAiChat, authType: atApiKey,
     envNames: @["OPENCODE_API_KEY", "OPENCODE_GO_API_KEY"],

@@ -68,21 +68,21 @@ proc runTests*() =
     test "the daemon status surface lists NVIDIA when its env key exists":
       withEnv(NvidiaEnv, "nvapi-test"):
         let availability = detectProviderAvailability()
-        check availability.nvidia
+        check isProviderAvailable(availability, "nvidia")
         check availableProviderNames(availability).has("nvidia")
 
     test "the daemon status surface lists Alibaba when its env key exists":
       withEnv(AlibabaEnv, "dashscope-test"):
         let availability = detectProviderAvailability()
-        check availability.alibaba
+        check isProviderAvailable(availability, "alibaba")
         check availableProviderNames(availability).has("alibaba")
 
     test "the channel surface derives both from the same env":
       withEnv(NvidiaEnv, "nvapi-test"):
         withEnv(AlibabaEnv, "dashscope-test"):
           let availability = detectProviderAvailability()
-          check availability.nvidia
-          check availability.alibaba
+          check isProviderAvailable(availability, "nvidia")
+          check isProviderAvailable(availability, "alibaba")
 
     test "unset env leaves both unavailable":
       withoutEnv(NvidiaEnv):
@@ -90,16 +90,19 @@ proc runTests*() =
           withoutEnv(AlibabaEnv):
             withoutEnv("DASHSCOPE_API_KEYS"):
               let availability = detectProviderAvailability()
-              check not availability.nvidia
-              check not availability.alibaba
-              check not detectProviderAvailability().nvidia
-              check not detectProviderAvailability().alibaba
+              check not isProviderAvailable(availability, "nvidia")
+              check not isProviderAvailable(availability, "alibaba")
+              check not isProviderAvailable(detectProviderAvailability(), "nvidia")
+              check not isProviderAvailable(detectProviderAvailability(), "alibaba")
 
     test "availableProviderNames reports both configured providers":
-      let names = availableProviderNames(ProviderAvailability(
-        nvidia: true, alibaba: true))
-      check names.has("nvidia")
-      check names.has("alibaba")
+      ## Through the environment, not a hand-built snapshot: the env-to-
+      ## descriptor path must be exercised, not assumed.
+      withEnv(NvidiaEnv, "nvapi-test"):
+        withEnv(AlibabaEnv, "dashscope-test"):
+          let names = availableProviderNames(detectProviderAvailability())
+          check names.has("nvidia")
+          check names.has("alibaba")
 
   suite "nvidia and alibaba breadth — model resolution (F2)":
 
@@ -158,15 +161,14 @@ proc runTests*() =
     test "the daemon status surface lists Fireworks when its env key exists":
       withEnv(FireworksEnv, "fw-test"):
         let availability = detectProviderAvailability()
-        check availability.fireworks
+        check isProviderAvailable(availability, "fireworks")
         check availableProviderNames(availability).has("fireworks")
-        check detectProviderAvailability().fireworks
+        check isProviderAvailable(detectProviderAvailability(), "fireworks")
 
     test "unset env leaves Fireworks unavailable":
       withoutEnv(FireworksEnv):
         withoutEnv("FIREWORKS_API_KEYS"):
-          check not detectProviderAvailability().fireworks
-          check not detectProviderAvailability().fireworks
+          check not isProviderAvailable(detectProviderAvailability(), "fireworks")
 
   suite "mistral breadth — descriptor to availability":
 
@@ -189,26 +191,26 @@ proc runTests*() =
     test "the daemon status surface lists Mistral when its env key exists":
       withEnv(MistralEnv, "ms-test"):
         let availability = detectProviderAvailability()
-        check availability.mistral
+        check isProviderAvailable(availability, "mistral")
         check availableProviderNames(availability).has("mistral")
 
     test "unset env leaves Mistral unavailable":
       withoutEnv(MistralEnv):
         withoutEnv("MISTRAL_API_KEYS"):
-          check not detectProviderAvailability().mistral
+          check not isProviderAvailable(detectProviderAvailability(), "mistral")
 
   suite "bedrock breadth — two credentials, one region":
 
     test "a Bedrock API key makes it available":
       withEnv("AWS_BEARER_TOKEN_BEDROCK", "bdk"):
-        check detectProviderAvailability().bedrock
+        check isProviderAvailable(detectProviderAvailability(), "bedrock")
         check availableProviderNames(detectProviderAvailability()).has("bedrock")
 
     test "IAM credentials make it available, and reach the spec":
       withEnv("AWS_ACCESS_KEY_ID", "AKID"):
         withEnv("AWS_SECRET_ACCESS_KEY", "secret"):
           withEnv("AWS_SESSION_TOKEN", "tok"):
-            check detectProviderAvailability().bedrock
+            check isProviderAvailable(detectProviderAvailability(), "bedrock")
             let spec = buildProviderSpec(ProviderPrefs(providerName: "bedrock"))
             check spec.awsAccessKeyId == "AKID"
             check spec.awsSecretAccessKey == "secret"
@@ -217,7 +219,7 @@ proc runTests*() =
 
     test "an access key without its secret is not a credential":
       withEnv("AWS_ACCESS_KEY_ID", "AKID"):
-        check not detectProviderAvailability().bedrock
+        check not isProviderAvailable(detectProviderAvailability(), "bedrock")
 
     test "the endpoint follows AWS_REGION, then AWS_DEFAULT_REGION, then us-east-1":
       check buildProviderSpec(ProviderPrefs(providerName: "bedrock")).baseUrl ==
