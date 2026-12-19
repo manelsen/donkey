@@ -11,6 +11,8 @@
 #   JOBS=1 bash scripts/run_tests.sh        # Serial execution (for debugging)
 #   SHARD_INDEX=2 SHARD_TOTAL=4 bash scripts/run_tests.sh
 #                                           # Run only shard 2 of 4 (sorted paths)
+#   TEST_GROUP_CACHE_MAX_AGE_DAYS=7 bash scripts/run_tests.sh
+#                                           # Prune grouped caches unused for 7 days (0: never)
 #
 # Exit code: 0 if all tests pass, non-zero otherwise.
 
@@ -240,7 +242,12 @@ export -f group_cache_dir
 # over instead of waited on (scripts/lib/group_lock.sh).
 source "$REPO_ROOT/scripts/lib/group_lock.sh"
 export GROUP_LOCK_LEGACY_AGE_SEC
-export -f group_lock_start_time group_lock_is_stale reclaim_group_lock acquire_group_lock release_group_lock
+export -f group_lock_start_time group_lock_is_stale reclaim_group_lock acquire_group_lock try_acquire_group_lock release_group_lock
+
+# Old generations of a group's cache are pruned after each use; the age guard
+# protects generations a concurrent run in another worktree may still need.
+source "$REPO_ROOT/scripts/lib/group_cache.sh"
+export -f group_cache_mtime group_cache_max_age_seconds group_cache_mark_used prune_group_cache
 
 # Compile one manifest group. Files are executed later, in parallel, so a slow
 # test cannot serialize the rest of its group.
@@ -257,6 +264,8 @@ build_group() {
   mkdir -p "$GROUP_CACHE_ROOT"
   acquire_group_lock "$lock" 600 || return 1
   mkdir -p "$cache_dir"
+  # Both paths below (build and reuse) count as use for the age guard.
+  group_cache_mark_used "$cache_dir"
 
   local imports="$cache_dir/imports.tmp"
   : > "$imports"
@@ -295,6 +304,7 @@ build_group() {
   if [ -x "$binary" ] && [ -n "$GROUP_CACHE_INPUTS" ] && [ -r "$stamp" ] &&
      [ "$(cat "$stamp")" = "$GROUP_CACHE_INPUTS" ]; then
     printf 'REUSE group %s\n' "$group"
+    group_cache_mark_used "$cache_dir"
   else
     printf 'BUILD group %s\n' "$group"
     if ! rm -f "$stamp"; then
@@ -317,9 +327,14 @@ build_group() {
     if [ "$run_status" -eq 0 ] && [ -x "$binary" ] && [ -n "$GROUP_CACHE_INPUTS" ]; then
       printf '%s\n' "$GROUP_CACHE_INPUTS" > "$stamp.tmp" &&
         mv "$stamp.tmp" "$stamp" || run_status=$?
+      group_cache_mark_used "$cache_dir"
     fi
   fi
   release_group_lock "$lock"
+
+  if [ "$run_status" -eq 0 ]; then
+    prune_group_cache "$group" "$cache_dir" || true
+  fi
 
   if [ "$run_status" -ne 0 ] || [ ! -x "$binary" ]; then
     echo "FAIL  group $group (compile)"
