@@ -1,7 +1,6 @@
-## The memory graph statistics as SQL, shared by the PostgreSQL store
-## (`magma_graph`) and the SQLite one (`sqlite_magma_store`): the same counts
-## over the same columns, the stores differ only in table names and in how
-## an embedding is told present.
+## The memory graph statistics as SQL, used by the SQLite store
+## (`sqlite_magma_store`): the counts over the graph columns, with the table
+## names and how an embedding is told present passed in.
 
 import std/strutils
 import ../../ports/multigraph_store

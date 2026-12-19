@@ -1,7 +1,7 @@
 ## embedder.nim - Embedding Pipeline.
 ##
 ## Coordinates text chunking with embedding providers to produce
-## vector-indexed chunks ready for pgvector storage.
+## vector-indexed chunks ready for the memory store.
 
 import std/sequtils
 import ../../core/pipeops

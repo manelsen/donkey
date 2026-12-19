@@ -109,9 +109,7 @@ proc buildAboutText*(memory: MdFileAdapter;
                      sessionCount: int): Result[string, string] =
   let (prov, mdl) = ? memory.getCurrentProviderModel(userId).mapErr(preferencesUnreadableText)
   let storage =
-    if credentialSet("DONKEY_PG_DSN") or memory.magmaDsn.len > 0:
-      "PostgreSQL-backed MAGMA"
-    elif memory.magmaSqlitePath.len > 0:
+    if memory.magmaSqlitePath.len > 0:
       "SQLite-first MAGMA (" & memory.magmaSqlitePath & ")"
     else:
       "Markdown paddocks"

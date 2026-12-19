@@ -6,10 +6,10 @@ import std/[os, osproc, strutils, unittest]
 proc runTests*() =
   suite "build without a graph backend":
 
-    test "the daemon type-checks with SQLite and PostgreSQL disabled":
+    test "the daemon type-checks with SQLite disabled":
       let root = currentSourcePath().parentDir.parentDir.parentDir
       let (output, code) = execCmdEx(
-        "nim check --hints:off -u:withSqlite -u:withPostgres " &
+        "nim check --hints:off -u:withSqlite " &
         quoteShell(root / "src" / "donkey.nim"),
         workingDir = root)
       if code != 0:

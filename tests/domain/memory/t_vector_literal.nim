@@ -1,9 +1,9 @@
 import std/unittest
 import donkey/domain/memory/vector_literal
 
-suite "vector_literal - pgvector-style literal helpers":
+suite "vector_literal - textual vector helpers":
 
-  test "buildVectorLiteral: creates valid pgvector string":
+  test "buildVectorLiteral: creates a valid vector string":
     let vec = @[0.1'f32, 0.2'f32, 0.3'f32]
     let literal = buildVectorLiteral(vec)
     check literal == "[0.1,0.2,0.3]"

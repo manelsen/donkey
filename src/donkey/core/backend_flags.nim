@@ -1,7 +1,7 @@
-## backend_flags.nim — which storage backends this build has.
+## backend_flags.nim — whether this build has the graph store.
 ##
-## One const instead of the same `when defined(...) or defined(...)` guard in
-## every module that touches the graph, so adding a backend is one line.
+## One const instead of the same `when defined(...)` guard in every module
+## that touches the graph.
 
-const HasGraphBackend* = defined(withPostgres) or defined(withSqlite)
-  ## True when the build can open a MAGMA graph (PostgreSQL or SQLite).
+const HasGraphBackend* = defined(withSqlite)
+  ## True when the build can open the MAGMA graph (SQLite).

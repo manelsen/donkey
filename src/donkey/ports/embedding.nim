@@ -1,6 +1,6 @@
 ## EmbeddingPort — concept for text embedding adapters.
 ##
-## Returns a dense float32 vector suitable for pgvector storage.
+## Returns a dense float32 vector suitable for the vector index.
 ## Dimension depends on the model (qwen3-embedding: 4096).
 
 import ../core/pipeops

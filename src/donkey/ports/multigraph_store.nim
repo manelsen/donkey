@@ -1,7 +1,7 @@
 ## MultigraphStorePort — storage boundary for MAGMA-style graph memory.
 ##
-## This isolates graph-memory semantics from a concrete persistence backend
-## such as PostgreSQL or SQLite.
+## This isolates graph-memory semantics from the concrete persistence
+## backend, the embedded SQLite store.
 
 import std/[json, options]
 import ../core/pipeops
