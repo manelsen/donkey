@@ -18,45 +18,15 @@
 ## The >>= operator chains fallible operations:
 ##   openDb >>= ensureSchema >>= storeChunk
 
-import std/[strutils]
+import ../../domain/memory/vector_literal
 
-# ── Pure helpers (always available) ────────────────────────────────────────────
+# ── Conditional PostgreSQL implementation ─────────────────────────────────────
 
 const
   DefaultTableName* = "donkey_memories"
 
-func buildVectorLiteral*(vec: seq[float32]): string =
-  ## Builds a pgvector literal string like "[0.1,0.2,0.3]" from a float32 seq.
-  if vec.len == 0:
-    return ""
-  var allZero = true
-  for v in vec:
-    if v != 0.0:
-      allZero = false
-      break
-  if allZero:
-    return ""
-  var buf = "["
-  for i, v in vec:
-    if i > 0:
-      buf.add(',')
-    buf.add($v)
-  buf.add(']')
-  buf
-
-func parseVectorLiteral*(literal: string): seq[float32] =
-  ## Parses a pgvector literal string like "[0.1,0.2,0.3]" into a float32 seq.
-  let content = literal.strip(chars = {'[', ']'})
-  if content.len == 0:
-    return @[]
-  for part in content.split(','):
-    let trimmed = part.strip
-    if trimmed.len > 0:
-      result.add(trimmed.parseFloat.float32)
-
-# ── Conditional PostgreSQL implementation ─────────────────────────────────────
-
 when defined(withPostgres):
+  import std/[strutils]
   import db_connector/db_postgres
   import ../../core/pipeops
   import ../../core/types
