@@ -68,6 +68,19 @@ acquire_group_lock() {
   printf '%s %s %s\n' "$BASHPID" "$(hostname)" "$(group_lock_start_time "$BASHPID")" > "$lock/owner"
 }
 
+# Take a lock only if it is free (reclaiming a stale one), never waiting.
+# Returns 1 when a live owner holds it, so callers such as cache pruning can
+# skip that lock instead of blocking a test run.
+try_acquire_group_lock() {
+  local lock="$1"
+  if ! mkdir "$lock" 2>/dev/null; then
+    group_lock_is_stale "$lock" || return 1
+    reclaim_group_lock "$lock"
+    mkdir "$lock" 2>/dev/null || return 1
+  fi
+  printf '%s %s %s\n' "$BASHPID" "$(hostname)" "$(group_lock_start_time "$BASHPID")" > "$lock/owner"
+}
+
 release_group_lock() {
   rm -rf "$1"
 }

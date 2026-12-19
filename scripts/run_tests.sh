@@ -242,7 +242,7 @@ export -f group_cache_dir
 # over instead of waited on (scripts/lib/group_lock.sh).
 source "$REPO_ROOT/scripts/lib/group_lock.sh"
 export GROUP_LOCK_LEGACY_AGE_SEC
-export -f group_lock_start_time group_lock_is_stale reclaim_group_lock acquire_group_lock release_group_lock
+export -f group_lock_start_time group_lock_is_stale reclaim_group_lock acquire_group_lock try_acquire_group_lock release_group_lock
 
 # Old generations of a group's cache are pruned after each use; the age guard
 # protects generations a concurrent run in another worktree may still need.

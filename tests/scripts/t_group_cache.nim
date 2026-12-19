@@ -7,9 +7,12 @@ import std/[os, osproc, strutils, times, unittest]
 
 const Root = currentSourcePath().parentDir.parentDir.parentDir
 const Lib = Root / "scripts" / "lib" / "group_cache.sh"
+const LockLib = Root / "scripts" / "lib" / "group_lock.sh"
 
 proc sh(script: string): tuple[output: string, exitCode: int] =
-  execCmdEx("bash -c " & quoteShell("source " & quoteShell(Lib) & "\n" & script))
+  execCmdEx("bash -c " & quoteShell(
+    "source " & quoteShell(LockLib) & "\n" &
+    "source " & quoteShell(Lib) & "\n" & script))
 
 proc freshRoot(tag: string): string =
   result = getTempDir() / ("donkey_group_cache_" & tag)
@@ -98,6 +101,47 @@ proc runTests*() =
       age(old, "30 days ago")
       discard prune(root, "g1", current, "0")
       check dirExists(old)
+
+    test "an old sibling locked by a live run survives pruning":
+      let root = freshRoot("locked")
+      let current = generation(root, "g1_" & profile('a'))
+      let old = generation(root, "g1_" & profile('b'))
+      age(old, "3 days ago")
+      let lock = old & ".lock"
+      createDir(lock)
+      let p = startProcess("sleep", args = ["30"], options = {poUsePath})
+      writeFile(lock / "owner", $p.processID & " " & execCmdEx("hostname").output.strip & "\n")
+      let r = prune(root, "g1", current)
+      p.terminate(); discard p.waitForExit(); p.close()
+      check r.exitCode == 0
+      check dirExists(old)
+      check dirExists(lock)
+      removeDir(lock)
+      removeDir(root)
+
+    test "an old sibling with no lock is pruned and leaves no lock behind":
+      let root = freshRoot("no_lock")
+      let current = generation(root, "g1_" & profile('a'))
+      let old = generation(root, "g1_" & profile('b'))
+      age(old, "3 days ago")
+      let r = prune(root, "g1", current)
+      check r.exitCode == 0
+      check not dirExists(old)
+      check not dirExists(old & ".lock")
+
+    test "an old sibling with a stale lock is pruned":
+      let root = freshRoot("stale_lock")
+      let current = generation(root, "g1_" & profile('a'))
+      let old = generation(root, "g1_" & profile('b'))
+      age(old, "3 days ago")
+      let lock = old & ".lock"
+      createDir(lock)
+      let dead = execCmdEx("bash -c 'echo $$'").output.strip
+      writeFile(lock / "owner", dead & " " & execCmdEx("hostname").output.strip & "\n")
+      let r = prune(root, "g1", current)
+      check r.exitCode == 0
+      check not dirExists(old)
+      check not dirExists(lock)
 
     test "marking a generation used refreshes its age":
       let root = freshRoot("mark")

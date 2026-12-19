@@ -10,6 +10,14 @@
 # or running that binary right now. A generation is marked as used when it is
 # built or reused, and only siblings untouched for TEST_GROUP_CACHE_MAX_AGE_DAYS
 # (default 2, 0 disables) are removed.
+#
+# Age alone is still racy: another worktree can acquire a sibling's build lock
+# (<generation>.lock, see group_lock.sh) and start using it after we read the
+# mtime. So before removing a stale sibling we take that sibling's own lock
+# without waiting (skipping it silently if a live run holds it), re-read the
+# mtime while holding the lock, and remove only if it is still old. This file
+# expects group_lock.sh to be sourced first (run_tests.sh does), and pruning
+# stays best effort: no failure here may fail the test run.
 
 # Modification time in seconds since the epoch; GNU stat, then BSD stat.
 group_cache_mtime() {
@@ -40,7 +48,7 @@ group_cache_mark_used() {
 prune_group_cache() {
   local group="$1" current="$2" root="${GROUP_CACHE_ROOT:-}"
   [ -n "$root" ] && [ -d "$root" ] || return 0
-  local max_age now dir name suffix mtime
+  local max_age now dir name suffix mtime lock recheck
   max_age="$(group_cache_max_age_seconds)"
   [ "$max_age" -gt 0 ] || return 0
   now="$(date +%s)"
@@ -59,7 +67,17 @@ prune_group_cache() {
     mtime="$(group_cache_mtime "$dir")"
     [ "$mtime" -gt 0 ] || continue
     if [ $((now - mtime)) -gt "$max_age" ]; then
-      rm -rf "$dir" 2>/dev/null || true
+      lock="${dir}.lock"
+      # Another worktree may be using this generation right now: take its own
+      # build lock first, without waiting, and skip it if a live run holds it.
+      try_acquire_group_lock "$lock" || continue
+      # Re-read under the lock: it may have been used since the first read.
+      mtime="$(group_cache_mtime "$dir")"
+      recheck="$(date +%s)"
+      if [ "$mtime" -gt 0 ] && [ $((recheck - mtime)) -gt "$max_age" ]; then
+        rm -rf "$dir" 2>/dev/null || true
+      fi
+      release_group_lock "$lock"
     fi
   done
   return 0
