@@ -57,10 +57,10 @@ proc runTests*() =
       )
       check "TELEGRAM_BOT_TOKEN=tg_token_abc" in env
 
-    test "includes docker postgres recommendation":
+    test "does not offer PostgreSQL":
       let env = buildEnvContent(@[], @[])
-      check "docker compose up -d postgres" in env
-      check "DONKEY_PG_DSN=host=127.0.0.1" in env
+      check "postgres" notin env.toLowerAscii
+      check "DONKEY_PG_DSN" notin env
       check "DONKEY_SQLITE_VEC_PATH=/absolute/path/to/vec0" in env
       check "TAVILY_API_KEY=" in env
 

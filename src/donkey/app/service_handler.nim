@@ -44,11 +44,6 @@ TAVILY_API_KEY=
 # SQLite-first runtime (default):
 # DONKEY_MAGMA_SQLITE_PATH=/path/to/donkey-magma.sqlite
 # DONKEY_SQLITE_VEC_PATH=/absolute/path/to/vec0
-#
-# Optional PostgreSQL for larger Multigraph Memory installs:
-#   docker compose up -d postgres
-#   if 5432 is busy: DONKEY_PG_PORT=5433 docker compose up -d postgres
-# DONKEY_PG_DSN=host=127.0.0.1 user=postgres password=donkey_pass dbname=donkey port=5432
 """
 
 # Channel and tooling credentials stay curated text; provider keys come from
@@ -64,7 +59,7 @@ const ServiceAuxEnvKeys = [
   "QQ_ONEBOT_WEBHOOK_HOST",
   "QQ_OFFICIAL_APP_ID", "QQ_OFFICIAL_CLIENT_SECRET",
   "QQ_OFFICIAL_API_BASE", "QQ_OFFICIAL_TOKEN_BASE",
-  "TAVILY_API_KEY", "DONKEY_PG_DSN", "DONKEY_SQLITE_VEC_PATH",
+  "TAVILY_API_KEY", "DONKEY_SQLITE_VEC_PATH",
   "DONKEY_SQLITE_VECTOR_PATH",
 ]
 

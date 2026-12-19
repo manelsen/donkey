@@ -59,19 +59,30 @@ proc runTests*() =
       let r = checkApiKey(noEnv, "Optional", "_DONKEY_TEST_KEY_WARN") |> markWarn
       check r.status == dsWarn
 
-  # ── checkPgvector ──────────────────────────────────────────────────────────────
+  # ── PostgreSQL removed ────────────────────────────────────────────────────────
 
-  suite "doctor — checkPgvector":
+  suite "doctor — PostgreSQL removed":
 
-    test "returns dsWarn when DONKEY_PG_DSN is not set":
-      let r = checkPgvector(noEnv)
-      check r.name   == "pgvector"
-      check r.status == dsWarn    # always advisory
-      check "docker compose up -d postgres" in r.detail
+    test "says nothing about PostgreSQL when DONKEY_PG_DSN is not set":
+      let results = runDoctorChecks(testProcess, testFs,
+        DonkeyConfig(sandboxMode: smNone))
+      for r in results:
+        check "postgres" notin (r.name & " " & r.detail).toLowerAscii
+        check "DONKEY_PG_DSN" notin r.detail
 
-    test "returns dsOk when DONKEY_PG_DSN is set (DSN is configured)":
-      let r = checkPgvector(environmentOf({"DONKEY_PG_DSN": "postgres://localhost/test"}))
-      check r.status == dsOk      # DSN is set — configuration looks ok
+    test "warns that DONKEY_PG_DSN is ignored when it is set":
+      let results = runDoctorChecks(testProcess, testFs, DonkeyConfig(
+        sandboxMode: smNone,
+        env: environmentOf({"DONKEY_PG_DSN": "postgres://localhost/test"})))
+      var found = false
+      for r in results:
+        if r.name == "PostgreSQL":
+          found = true
+          check r.status == dsWarn
+          check "removed" in r.detail
+          check "ignored" in r.detail
+          check "SQLite" in r.detail
+      check found
 
   # ── checkContainerRuntime ─────────────────────────────────────────────────────
 
@@ -160,9 +171,9 @@ proc runTests*() =
 
   suite "doctor — runDoctorChecks":
 
-    test "returns at least runtime + pgvector + API key checks":
+    test "returns at least runtime + API key checks":
       let results = runDoctorChecks(testProcess, testFs, DonkeyConfig(sandboxMode: smOci, sandboxRuntimeCmd: "docker"))
-      check results.len >= 4    # sandbox policy + sandbox runtime + runtime + pgvector
+      check results.len >= 3    # sandbox policy + sandbox runtime + container runtime
 
     test "result contains runtime check":
       let results = runDoctorChecks(testProcess, testFs, DonkeyConfig(sandboxMode: smOci, sandboxRuntimeCmd: "docker"))
@@ -178,12 +189,10 @@ proc runTests*() =
         if r.name == "sandbox runtime": found = true
       check found
 
-    test "result contains pgvector check":
+    test "result contains no pgvector check":
       let results = runDoctorChecks(testProcess, testFs, DonkeyConfig(sandboxMode: smOci, sandboxRuntimeCmd: "docker"))
-      var found = false
       for r in results:
-        if r.name == "pgvector": found = true
-      check found
+        check r.name != "pgvector"
 
     test "result contains sandbox policy check":
       let results = runDoctorChecks(testProcess, testFs, DonkeyConfig(sandboxMode: smOci, sandboxRuntimeCmd: "docker"))
@@ -247,7 +256,7 @@ proc runTests*() =
       check "disabled (set TAVILY_API_KEY" in summary
       check "mode=oci" in summary
 
-    test "doctor summary reflects configured defaults and pg runtime":
+    test "a leftover DONKEY_PG_DSN does not change the storage summary":
       let cfg = DonkeyConfig(
         env: environmentOf({"DONKEY_PG_DSN": "postgres://localhost/test",
                             "TAVILY_API_KEY": "tavily-key"}),
@@ -261,7 +270,8 @@ proc runTests*() =
         sandboxAllowHostFallback: false,
       )
       let summary = buildDoctorSummary(cfg)
-      check "PostgreSQL-backed MAGMA" in summary
+      check "SQLite-first MAGMA" in summary
+      check "PostgreSQL" notin summary
       check "zai-coding / glm-4.7" in summary
       check "enabled via Tavily Search" in summary
 
