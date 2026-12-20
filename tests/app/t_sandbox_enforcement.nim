@@ -4,7 +4,35 @@ import std/[os, strtabs, strutils, unittest]
 import donkey/core/pipeops
 import donkey/config/types
 import donkey/app/sandbox
+import donkey/ports/fs
+import donkey/ports/process
 import donkey/adapters/filesystem/fs_adapter
+
+type
+  ProbeCalls = ref object
+    writes: seq[(string, string)]
+    removes: seq[string]
+    runs: seq[ProcessSpec]
+    failWrite: bool
+    failRun: bool
+
+proc fakeProbeFs(calls: ProbeCalls): FsRuntimePort =
+  result = unavailableFs()
+  result.writeFile = proc(path, content: string): Result[void, string]
+                          {.gcsafe, raises: [].} =
+    calls.writes.add (path, content)
+    if calls.failWrite: err("write failed") else: ok()
+  result.remove = proc(path: string; recursive: bool): Result[void, string]
+                       {.gcsafe, raises: [].} =
+    calls.removes.add path
+    ok()
+
+proc fakeProbeProcess(calls: ProbeCalls; output: string; exitCode: int): ProcessRuntimePort =
+  ProcessRuntimePort(run: proc(spec: ProcessSpec):
+      Result[ProcessOutput, string] {.gcsafe, raises: [].} =
+    calls.runs.add spec
+    if calls.failRun: err("failed to start")
+    else: ok(ProcessOutput(output: output, exitCode: exitCode)))
 
 proc runTests*() =
   suite "Sandbox Enforcement":
@@ -128,6 +156,108 @@ proc runTests*() =
       check res.isErr
       check "permission denied" in res.error
       check "[exit 1]" in res.error
+
+  suite "Paddock mount probe":
+
+    test "the nonce echoed back is spOk and the probe file is removed":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls, "nonce-123\n", 0), fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spOk
+      check calls.writes == @[("/tmp/paddock/.donkey-mount-probe", "nonce-123\n")]
+      check calls.runs.len == 1
+      check calls.runs[0].command.contains("cat .donkey-mount-probe")
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+    test "a missing probe file is spMountMismatch and the file is removed":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls, "cat: .donkey-mount-probe: No such file or directory\n", 1),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spMountMismatch
+      check "/tmp/paddock" in res.detail
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+    test "different content with exit 0 is spMountMismatch":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls, "some other file\n", 0), fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spMountMismatch
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+    test "a runtime daemon connection error is spFailed":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls,
+          "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n", 125),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spFailed
+      check "Cannot connect to the Docker daemon" in res.detail
+      check "[exit 125]" in res.detail
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+    test "a runtime image pull error is spFailed":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls,
+          "Unable to find image 'missing:latest' locally\n", 125),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "missing:latest", "docker", false, true, "nonce-123")
+      check res.kind == spFailed
+      check "Unable to find image" in res.detail
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+    test "the nonce read with a failed write check is spFailed":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls,
+          "nonce-123\ntouch: .donkey-write-probe: Read-only file system\n", 1),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spFailed
+      check "Read-only file system" in res.detail
+      check "[exit 1]" in res.detail
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+    test "a runtime permission error is spFailed with the hint":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls,
+          "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock",
+          1),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spFailed
+      check "usermod -aG docker" in res.detail
+
+    test "a failed probe write is spFailed":
+      let calls = ProbeCalls(failWrite: true)
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls, "", 0), fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spFailed
+      check calls.runs.len == 0
+
+    test "a process error is spFailed and the probe file is still removed":
+      let calls = ProbeCalls(failRun: true)
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls, "", 0), fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spFailed
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+    test "mode none writes no probe file":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls, "", 0), fakeProbeFs(calls),
+        smNone, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spOk
+      check calls.writes.len == 0
+      check calls.removes.len == 0
 
 when isMainModule:
   runTests()

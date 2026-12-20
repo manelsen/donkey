@@ -42,6 +42,15 @@ type
     workingDir*:     string
     ensureWorkDir*:  bool
 
+  SandboxProbeKind* = enum
+    spOk
+    spFailed
+    spMountMismatch
+
+  SandboxProbeResult* = object
+    kind*:   SandboxProbeKind
+    detail*: string
+
   PathOwnerFn* = proc(path: string): Result[int, string] {.gcsafe, raises: [].}
 
 const
@@ -52,6 +61,10 @@ const
   SandboxBashMemorySwap* = "512m"
   SandboxBashCpus* = "1"
   SandboxBashStopTimeout* = 1
+  SandboxMountProbeFile* = ".donkey-mount-probe"
+  SandboxMountProbeCmd* = "cat " & SandboxMountProbeFile & " && touch " &
+    SandboxWriteProbeFile & " && rm -f " & SandboxWriteProbeFile
+  SandboxMountMismatchPrefix* = "bash sandbox mount mismatch: "
 
 var sandboxRunCounter: Atomic[int]
 
@@ -325,6 +338,72 @@ proc probeSandboxWorkspaceWritable*(process: ProcessRuntimePort;
     return err(dockerPermissionHint(runtimeCmd))
   err(formatted)
 
+func shouldFallbackOci*(output: string; runtimeCmd = "docker"): bool {.gcsafe, raises: [].} =
+  let normalized = output.toLowerAscii()
+  let runtime = runtimeCmd.toLowerAscii()
+  ("unable to find image" in normalized) or
+  ("pull access denied" in normalized) or
+  ("error response from daemon" in normalized) or
+  ("cannot connect to the " & runtime & " daemon" in normalized) or
+  ("permission denied while trying to connect to the " & runtime & " daemon socket" in normalized) or
+  ("error: could not find command: " & runtime in normalized) or
+  ("error: " in normalized and runtime in normalized and "no such file or directory" in normalized)
+
+func sandboxMountMismatchDetail(paddock: string): string {.gcsafe, raises: [].} =
+  SandboxMountMismatchPrefix & "the OCI runtime mounted another directory for '" &
+    paddock & "'. This happens when Donkey runs in a container and uses the " &
+    "host's runtime socket, because the path is resolved on the host. bash is " &
+    "disabled until the paddock has the same path on both sides."
+
+proc probeSandboxPaddock*(process: ProcessRuntimePort; fs: FsRuntimePort;
+                          mode: SandboxMode; paddock, image, runtimeCmd: string;
+                          allowNetwork, readOnlyRootfs: bool;
+                          nonce: string): SandboxProbeResult
+                          {.gcsafe, raises: [].} =
+  ## Proves the sandbox reads what the daemon wrote: in OCI mode the nonce is
+  ## written to the paddock and must come back from inside the container. A
+  ## mismatch means the runtime resolved the paddock on the host (Donkey in a
+  ## container using the host's socket), so the caller refuses bash.
+  if mode != smOci:
+    let probe = probeSandboxWorkspaceWritable(
+      process, mode, paddock, image, runtimeCmd, allowNetwork, readOnlyRootfs)
+    if probe.isOk:
+      return SandboxProbeResult(kind: spOk)
+    return SandboxProbeResult(kind: spFailed, detail: probe.error)
+
+  let probePath = paddock / SandboxMountProbeFile
+  ## The trailing newline keeps the nonce on a line of its own when a later
+  ## command of the probe prints an error.
+  let written = fs.writeFile(probePath, nonce & "\n")
+  if written.isErr:
+    return SandboxProbeResult(kind: spFailed, detail: "Error: " & written.error)
+  let plan = buildSandboxPlan(SandboxMountProbeCmd, paddock, mode, image,
+                              runtimeCmd, allowNetwork, readOnlyRootfs)
+  let ran = process.run(planSpec(plan, nil))
+  discard fs.remove(probePath, recursive = false)
+  let ranOut = ran.valueOr:
+    return SandboxProbeResult(kind: spFailed, detail: "Error: " & error)
+  if isDockerPermissionError(ranOut.output, runtimeCmd):
+    return SandboxProbeResult(kind: spFailed,
+                              detail: dockerPermissionHint(runtimeCmd))
+  if ranOut.exitCode in [125, 126, 127] or
+      shouldFallbackOci(ranOut.output, runtimeCmd):
+    return SandboxProbeResult(
+      kind: spFailed,
+      detail: formatSandboxResult(ranOut.output, ranOut.exitCode))
+  var firstLine = ""
+  let lines = ranOut.output.splitLines()
+  if lines.len > 0:
+    firstLine = lines[0]
+  if ranOut.exitCode != 0 and firstLine == nonce:
+    return SandboxProbeResult(
+      kind: spFailed,
+      detail: formatSandboxResult(ranOut.output, ranOut.exitCode))
+  if ranOut.exitCode != 0 or ranOut.output.strip != nonce:
+    return SandboxProbeResult(kind: spMountMismatch,
+                              detail: sandboxMountMismatchDetail(paddock))
+  SandboxProbeResult(kind: spOk)
+
 proc runSandboxWorker*(process: ProcessRuntimePort; paddock, cmd: string): int
                       {.gcsafe, raises: [].} =
   ## The `__sandbox_exec` helper: runs the command and passes its output and
@@ -350,17 +429,6 @@ proc runSandboxHelper*(process: ProcessRuntimePort; cmd, paddock: string): strin
     env: childEnvPairs(buildHostSandboxEnv(paddock)), replaceEnv: true)).valueOr:
     return "Error: " & error
   formatSandboxResult(ran.output, ran.exitCode)
-
-func shouldFallbackOci*(output: string; runtimeCmd = "docker"): bool {.gcsafe, raises: [].} =
-  let normalized = output.toLowerAscii()
-  let runtime = runtimeCmd.toLowerAscii()
-  ("unable to find image" in normalized) or
-  ("pull access denied" in normalized) or
-  ("error response from daemon" in normalized) or
-  ("cannot connect to the " & runtime & " daemon" in normalized) or
-  ("permission denied while trying to connect to the " & runtime & " daemon socket" in normalized) or
-  ("error: could not find command: " & runtime in normalized) or
-  ("error: " in normalized and runtime in normalized and "no such file or directory" in normalized)
 
 proc executeOciPlan*(process: ProcessRuntimePort; cmd, paddock, image: string;
                      runtimeCmd = "docker";
