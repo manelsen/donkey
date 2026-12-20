@@ -6,7 +6,7 @@ Complete reference for the memory system
 The memory system provides persistent storage through two cooperating layers:
 
 1. **F1: Workspace Memory (Markdown)** - user-facing paddock files
-2. **F2: Structured Memory (MAGMA)** - SQLite-backed by default, PostgreSQL optional
+2. **F2: Structured Memory (MAGMA)** - SQLite-backed
 
 **Architecture:** Memory adapters implement the MemoryPort or structured-memory
 concepts used by MAGMA-backed runtime storage.
@@ -196,32 +196,17 @@ memory.savePreferences(userId, "# Preferences\n- Theme: dark")
 
 ---
 
-## MAGMA Backends
+## MAGMA Backend
 
-### SQLite-first default
+### Embedded SQLite
 
-The normal runtime now uses SQLite-backed MAGMA.
+MAGMA runs on embedded SQLite with `sqlite-vec`.
 
 - default path: `~/.donkey/state/magma.sqlite`
 - override: `DONKEY_MAGMA_SQLITE_PATH`
 - SQLite base and `sqlite-vec` are embedded in the binary
 
-This is the recommended backend for a normal install.
-
-### PostgreSQL-backed MAGMA
-
-PostgreSQL remains available for larger installs.
-
-**Location:** `src/donkey/adapters/memory/postgres.nim`
-
-Enable it by setting:
-
-```bash
-export DONKEY_PG_DSN='host=127.0.0.1 user=postgres password=donkey_pass dbname=donkey port=5432'
-```
-
-Conceptually, that runtime still uses the same kind of semantic graph state and
-vector-backed retrieval, but it is no longer the default installation path.
+This is the only backend; there is nothing to install or enable separately.
 
 ---
 
@@ -305,15 +290,18 @@ memory.appendMemory(userId, """
 ### Semantic Retrieval
 
 ```nim
-import donkey/adapters/memory/postgres
+import donkey/adapters/memory/magma_memory_adapter
 
-let semantic = newPostgresMemoryAdapter("postgres://...")
+let semantic = newSqliteMagmaMemoryAdapter(
+  dbPath = "~/.donkey/state/magma.sqlite",
+  embedFn = embedFn
+)
 
 # Find relevant memories
 let hits = semantic.search(
   userId = UserId("user_123"),
   query = "programming languages",
-  k = 3
+  limit = 3
 )
 
 # Combine with context

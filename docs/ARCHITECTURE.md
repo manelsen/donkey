@@ -31,7 +31,7 @@ replaceable menus, non-editable fallbacks, and streaming/status state.
 │ OUTBOUND ADAPTERS                                           │
 │   ProviderPort → one adapter per provider (descriptor table)│
 │   ChannelPort  → one adapter per channel (19)               │
-│   MemoryPort   → SQLite MAGMA (default) / Postgres / MdFile │
+│   MemoryPort   → SQLite MAGMA / MdFileAdapter               │
 │   HttpPort     → StdHttpAdapter over deadline_transport     │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -45,7 +45,7 @@ Adapters do not declare conformance; the compiler verifies it.
 |------|----------------|----------|
 | `ProviderPort` | `complete(CompletionRequest) → Result[CompletionResponse, string]`, `caps()` | One per provider, chosen by `domain/providers/descriptors.nim`: OpenRouter, Anthropic, OpenAI, DeepSeek, Gemini, MiniMax, Zhipu/ZAI, Ollama, Bedrock and the OpenAI-compatible family (`compat_adapter`) |
 | `ChannelPort` | `send(OutboundMessage) → Result[void, string]`, `receive() → Result[seq[InboundMessage], string]`, `ack(string)` | One per channel in `adapters/channel/`; the daemon reaches them through `OutboundChannelPort` (`outbound_builder`), and `ports/channel_capability` says what each can do |
-| `MemoryPort` | `hasProfile`, `loadContext`, `saveUserMd`, `appendMemory`, `savePreferences` | MdFileAdapter, SQLite MAGMA runtime, Postgres MAGMA runtime |
+| `MemoryPort` | `hasProfile`, `loadContext`, `saveUserMd`, `appendMemory`, `savePreferences` | MdFileAdapter, SQLite MAGMA runtime |
 | `ToolPort` | `listTools() → Result[seq[ToolSchema], string]`, `invoke(ToolCall) → Result[ToolResult, string]` | McpClientAdapter |
 | `HttpPort` | `get(url, headers) → Result[HttpResponse, string]`, `post(url, body, headers) → Result[HttpResponse, string]` | StdHttpAdapter over `deadline_transport` (Chronos + BearSSL, a deadline per request) |
 
@@ -135,14 +135,10 @@ would need those sockets on BearSSL too.
 
 Files remain human-editable and useful for inspection/debugging.
 
-**F2 (current default):** MAGMA graph state backed by SQLite.
+**F2:** MAGMA graph state backed by SQLite.
 - default database path: `~/.donkey/state/magma.sqlite`
 - SQLite base and `sqlite-vec` are embedded in the binary
 - Markdown and MAGMA are kept in sync by the runtime
-
-**F2 optional:** PostgreSQL-backed MAGMA for larger installs.
-- enabled only when `DONKEY_PG_DSN` is set
-- no longer the default installation path
 
 ## Provider quirks
 

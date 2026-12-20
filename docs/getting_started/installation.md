@@ -17,11 +17,9 @@ How to install and configure Donkey with the current SQLite-first runtime.
 | Dependency | Purpose | Install |
 |------------|---------|---------|
 | OCI runtime | Hardened shell sandbox | `docker` or `podman` |
-| PostgreSQL | Optional graph-backed MAGMA runtime | `libpq-dev` or a running PostgreSQL service |
 
-In the normal SQLite-first build, SQLite base and `sqlite-vec` are embedded in
-the Donkey binary. You do not need `libsqlite3-dev` or a separate vector
-extension for the happy path.
+SQLite base and `sqlite-vec` are embedded in the Donkey binary. You do not need
+`libsqlite3-dev` or a separate vector extension.
 
 ## Installation Methods
 
@@ -31,7 +29,7 @@ extension for the happy path.
 git clone https://github.com/manelsen/donkey.git
 cd donkey
 
-# Standard build (SQLite-first)
+# Standard build
 nimble build
 
 # Production build
@@ -125,8 +123,7 @@ Fill in only the tokens and keys you actually use.
 | `DONKEY_HOME` | Override home directory | `~/.donkey` |
 | `DONKEY_CONFIG` | Override config path | `~/.config/donkey/donkey.toml` |
 | `DONKEY_LOG_LEVEL` | Override log level | from config |
-| `DONKEY_MAGMA_SQLITE_PATH` | Override SQLite MAGMA path | `~/.donkey/state/magma.sqlite` in SQLite builds |
-| `DONKEY_PG_DSN` | Enable PostgreSQL-backed MAGMA runtime | unset |
+| `DONKEY_MAGMA_SQLITE_PATH` | Override SQLite MAGMA path | `~/.donkey/state/magma.sqlite` |
 | `DONKEY_HTTP_PORT` | HTTP gateway port. `0` disables it | `8080` |
 
 ## Verification

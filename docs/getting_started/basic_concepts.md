@@ -168,9 +168,7 @@ Each user has a paddock directory:
 
 ### F2: Structured Memory (MAGMA)
 
-By default this is SQLite-backed MAGMA stored under `~/.donkey/state/`.
-PostgreSQL remains optional for larger installs, but it is no longer the
-default path.
+This is SQLite-backed MAGMA (with sqlite-vec) stored under `~/.donkey/state/`.
 
 ## Commands
 
