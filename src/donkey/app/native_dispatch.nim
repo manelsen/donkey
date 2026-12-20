@@ -332,6 +332,15 @@ proc runWasmApplet*(applet: string; args: seq[string]; path: string): string {.g
 proc performSedWasm*(expression, path: string): string {.gcsafe, raises: [].} =
   runWasmApplet("sed", @[expression, path], if path.parentDir.len > 0: path.parentDir else: "/")
 
+proc sandboxFaultFor(ctx: NativeCtx): string =
+  let wasUnverified = ctx.sandboxGate != nil and ctx.sandboxGate.unverified
+  let fault = sandboxGateFault(
+    ctx.sandboxGate, ctx.process, ctx.fs, ctx.sandboxMode, ctx.paddockDir,
+    ctx.sandboxImage, ctx.sandboxRuntimeCmd, $epochMs())
+  if wasUnverified and fault.len > 0 and ctx.log.sink != nil:
+    ctx.log.error(fault)
+  fault
+
 proc executeShellNativeTool(tc: ToolCallRequest;
                             ctx: NativeCtx;
                             state: SessionState;
@@ -343,9 +352,7 @@ proc executeShellNativeTool(tc: ToolCallRequest;
   of BashToolName:
     let bashCtx = parseBashContext(j).valueOr:
       return handledError(error)
-    let fault = sandboxGateFault(
-      ctx.sandboxGate, ctx.process, ctx.fs, ctx.sandboxMode, ctx.paddockDir,
-      ctx.sandboxImage, ctx.sandboxRuntimeCmd, $epochMs())
+    let fault = sandboxFaultFor(ctx)
     if fault.len > 0:
       return handledError(fault)
     if ctx.computers != nil and ctx.sandboxMode == smOci:
@@ -769,9 +776,7 @@ proc executeCodeNativeTool(tc: ToolCallRequest;
                           ): Future[NativeToolResult] {.async.} =
   if tc.name != ExecuteCodeToolName:
     return NativeToolResult(handled: false)
-  let fault = sandboxGateFault(
-    ctx.sandboxGate, ctx.process, ctx.fs, ctx.sandboxMode, ctx.paddockDir,
-    ctx.sandboxImage, ctx.sandboxRuntimeCmd, $epochMs())
+  let fault = sandboxFaultFor(ctx)
   if fault.len > 0:
     return handledError(fault)
   let cfg = codeConfigFromEnv(ctx.env, ctx.sandboxMode,

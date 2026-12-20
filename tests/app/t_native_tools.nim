@@ -1035,7 +1035,11 @@ permissions = ["--allow-net=clawhub.ai"]
       let probe = GateProbe(
         probeOutput: "cat: .donkey-mount-probe: No such file or directory\n",
         probeExit: 1)
+      var logEntries: seq[LogEntry] = @[]
+      let testSink: LogSink = proc(entry: LogEntry) {.gcsafe.} =
+        {.cast(gcsafe).}: logEntries.add(entry)
       var ctx = ctxWithPaddock(paddock)
+      ctx.log = newLogger("test.gate", lvlError, testSink)
       ctx.sandboxMode = cfgTypes.smOci
       ctx.sandboxImage = "alpine"
       ctx.sandboxRuntimeCmd = "docker"
@@ -1054,6 +1058,15 @@ permissions = ["--allow-net=clawhub.ai"]
       check probe.commandRuns.len == 0
       check probe.writes.len == 1
       check probe.writes[0][0] == paddock / SandboxMountProbeFile
+      check logEntries.len == 1
+      check logEntries[0].level == lvlError
+      check "bash sandbox mount mismatch" in logEntries[0].message
+      let r2 = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r2.handled
+      check r2.resultKind == trkOperationalError
+      check r2.text == gate.fault
+      check probe.probeRuns.len == 1
+      check logEntries.len == 1
 
     test "unverified gate verifies bash when the nonce is echoed and does not probe again":
       let probe = GateProbe()
