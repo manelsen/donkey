@@ -398,11 +398,15 @@ proc probeSandboxPaddock*(process: ProcessRuntimePort; fs: FsRuntimePort;
         kind: spFailed,
         detail: formatSandboxResult(ranOut.output, ranOut.exitCode))
     return SandboxProbeResult(kind: spOk)
-  if SandboxMountProbeFile in ranOut.output:
+  if ranOut.exitCode in [125, 126, 127]:
+    return SandboxProbeResult(
+      kind: spFailed,
+      detail: formatSandboxResult(ranOut.output, ranOut.exitCode))
+  if SandboxMountProbeFile in ranOut.output and
+      "no such file" in ranOut.output.toLowerAscii():
     return SandboxProbeResult(kind: spMountMismatch,
                               detail: sandboxMountMismatchDetail(paddock))
-  if ranOut.exitCode in [125, 126, 127] or
-      shouldFallbackOci(ranOut.output, runtimeCmd):
+  if shouldFallbackOci(ranOut.output, runtimeCmd):
     return SandboxProbeResult(
       kind: spFailed,
       detail: formatSandboxResult(ranOut.output, ranOut.exitCode))

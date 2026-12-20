@@ -296,5 +296,41 @@ proc runTests*() =
       check "[exit 1]" in res.detail
       check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
 
+    test "a runtime error that echoes the probe command is spFailed":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls,
+          "docker: Error response from daemon: failed to create task: " &
+          "exec: \"sh -c cat .donkey-mount-probe && touch " &
+          SandboxWriteProbeFile & "\": executable file not found\n", 127),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spFailed
+      check ".donkey-mount-probe" in res.detail
+      check "[exit 127]" in res.detail
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+      let calls126 = ProbeCalls()
+      let res126 = probeSandboxPaddock(
+        fakeProbeProcess(calls126,
+          "runtime error: sh: 1: .donkey-mount-probe: cannot execute\n", 126),
+        fakeProbeFs(calls126),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res126.kind == spFailed
+      check ".donkey-mount-probe" in res126.detail
+      check "[exit 126]" in res126.detail
+
+    test "a permission error reading the probe file is spFailed":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls,
+          "cat: can't open '.donkey-mount-probe': Permission denied\n", 1),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spFailed
+      check "Permission denied" in res.detail
+      check "[exit 1]" in res.detail
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
 when isMainModule:
   runTests()
