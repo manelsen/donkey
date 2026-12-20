@@ -3,9 +3,12 @@ services:
     build: .
     restart: unless-stopped
     volumes:
-      - ~/.donkey:/root/.donkey
+      # The state directory must have the same absolute path inside and outside
+      # the container: sandboxed tools ask the host's OCI runtime (through the
+      # mounted socket) to bind-mount paths as the daemon sees them.
+      - ${HOME}/.donkey:${HOME}/.donkey
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
-      - DONKEY_HOME=/root/.donkey
+      - DONKEY_HOME=${HOME}/.donkey
     ports:
       - "8080:8080"
