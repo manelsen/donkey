@@ -16,9 +16,7 @@ import donkey/domain/more_tools
 import donkey/domain/media/inbound_pure
 import donkey/domain/message
 import donkey/domain/personality
-when defined(withPostgres):
-  import db_connector/db_postgres
-  import donkey/adapters/memory/magma_graph
+when defined(withSqlite):
   import donkey/adapters/memory/magma_memory_adapter
 
 proc e34RuntimeBuilder(spec: ProviderSpec): ProviderBundle {.gcsafe, nimcall.} =
@@ -574,30 +572,15 @@ model = "gemini-2.5-flash"
       check minimax.streamFn == nil
       check zaiCoding.streamFn == nil
 
-  when defined(withPostgres):
-    const testDsn = "host=localhost port=5432 dbname=donkey_test"
-
-    proc setupGraph() =
-      let g = newMagmaGraph(testDsn)
-      g.migrate()
-
-    proc cleanGraph() =
-      let g = newMagmaGraph(testDsn)
-      let db = g.openDb()
-      defer: db.close()
-      try:
-        db.exec(sql"DELETE FROM magma_edges")
-        db.exec(sql"DELETE FROM magma_nodes")
-      except CatchableError:
-        discard
-
-    proc fakeEmbedFn(text: string): seq[float32] {.gcsafe.} = @[]
+  when defined(withSqlite):
+    proc fakeEmbedFn(text: string): seq[float32] {.gcsafe.} =
+      result = @[0.0'f32, 0.0'f32, 0.0'f32, 0.0'f32]
+      for i in 0 ..< min(text.len, result.len):
+        result[i] = float32(ord(text[i])) / 255.0'f32
 
     suite "session_bootstrap with multigraph memory":
 
       test "loadSessionContext prefers multigraph memory when graph has data":
-        setupGraph()
-        cleanGraph()
         let tmpDir = getTempDir() / "donkey_session_bootstrap_magma_first"
         let userId = UserId("u-session-bootstrap-magma-first")
         if dirExists(tmpDir):
@@ -613,8 +596,9 @@ provider = "anthropic"
 model = "claude-opus-4-6"
 """)
 
-        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaDsn: testDsn)
-        let magma = newMagmaMemoryAdapter(testDsn, fakeEmbedFn)
+        let memory = MdFileAdapter(paddocksDir: tmpDir,
+                                   magmaSqlitePath: tmpDir / "magma.sqlite")
+        let magma = newSqliteMagmaMemoryAdapter(tmpDir / "magma.sqlite", fakeEmbedFn)
         magma.savePreferences(userId, """
 provider = "gemini"
 model = "gemini-2.5-pro"
@@ -627,8 +611,6 @@ model = "gemini-2.5-pro"
         check ctx.providerLabel == "gemini/gemini-2.5-pro"
 
       test "loadSessionContext bootstraps multigraph memory from markdown when graph is empty":
-        setupGraph()
-        cleanGraph()
         let tmpDir = getTempDir() / "donkey_session_bootstrap_magma_bootstrap"
         let userId = UserId("u-session-bootstrap-magma-bootstrap")
         if dirExists(tmpDir):
@@ -645,12 +627,13 @@ model = "gemini-2.5-flash"
 """)
         writeFile(tmpDir / $userId / "MEMORY.md", "bootstrap memory A\n\nbootstrap memory B")
 
-        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaDsn: testDsn)
+        let memory = MdFileAdapter(paddocksDir: tmpDir,
+                                   magmaSqlitePath: tmpDir / "magma.sqlite")
         let ctx = loadSessionContext(memory.toRuntimePort(), userId)
         check ctx.preferencesMd.contains("provider = \"gemini\"")
         check ctx.providerLabel == "gemini/gemini-2.5-flash"
 
-        let magma = newMagmaMemoryAdapter(testDsn, fakeEmbedFn)
+        let magma = newSqliteMagmaMemoryAdapter(tmpDir / "magma.sqlite", fakeEmbedFn)
         let graphCtx = magma.loadContext(userId)
         check graphCtx.userMd.contains("Bootstrap User")
         check graphCtx.preferencesMd.contains("gemini-2.5-flash")
@@ -658,8 +641,6 @@ model = "gemini-2.5-flash"
         check graphCtx.memoryMd.contains("bootstrap memory B")
 
       test "runtime port writes to multigraph and exports the markdown files":
-        setupGraph()
-        cleanGraph()
         let tmpDir = getTempDir() / "donkey_session_bootstrap_runtime_graph_only"
         let userId = UserId("u-session-bootstrap-runtime-graph-only")
         if dirExists(tmpDir):
@@ -668,10 +649,11 @@ model = "gemini-2.5-flash"
           if dirExists(tmpDir):
             removeDir(tmpDir)
 
-        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaDsn: testDsn)
+        let memory = MdFileAdapter(paddocksDir: tmpDir,
+                                   magmaSqlitePath: tmpDir / "magma.sqlite")
         let port = memory.toRuntimePort()
-        port.saveUserMd(userId, "# Graph User")
-        port.savePreferences(userId, """
+        discard port.saveUserMd(userId, "# Graph User")
+        discard port.savePreferences(userId, """
 provider = "gemini"
 model = "gemini-2.5-flash"
 """)
@@ -682,14 +664,13 @@ model = "gemini-2.5-flash"
         check readFile(memory.preferencesMdPath(userId)).contains("gemini-2.5-flash")
         check readFile(memory.memoryMdPath(userId)).contains("graph-only memory")
 
-        let graphCtx = newMagmaMemoryAdapter(testDsn, fakeEmbedFn).loadContext(userId)
+        let graphCtx = newSqliteMagmaMemoryAdapter(
+          tmpDir / "magma.sqlite", fakeEmbedFn).loadContext(userId)
         check graphCtx.userMd == "# Graph User"
         check graphCtx.preferencesMd.contains("gemini-2.5-flash")
         check graphCtx.memoryMd.contains("graph-only memory")
 
       test "runtime identity and clearMemory use multigraph-backed preferences and memories":
-        setupGraph()
-        cleanGraph()
         let tmpDir = getTempDir() / "donkey_session_bootstrap_runtime_identity_graph"
         let userId = UserId("u-session-bootstrap-runtime-identity-graph")
         if dirExists(tmpDir):
@@ -698,9 +679,10 @@ model = "gemini-2.5-flash"
           if dirExists(tmpDir):
             removeDir(tmpDir)
 
-        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaDsn: testDsn)
+        let memory = MdFileAdapter(paddocksDir: tmpDir,
+                                   magmaSqlitePath: tmpDir / "magma.sqlite")
         let port = memory.toRuntimePort()
-        port.savePreferences(userId, "provider = \"openrouter\"")
+        discard port.savePreferences(userId, "provider = \"openrouter\"")
         check port.appendMemory(userId, "memory to clear").isOk
         check port.saveAgentIdentity(userId, PersonalityTraits(
           core: "Sou acolhedora e direta.",
@@ -712,8 +694,9 @@ model = "gemini-2.5-flash"
         check traits.core == "Sou acolhedora e direta."
         check readFile(memory.preferencesMdPath(userId)).contains("agent_name = \"Donkey\"")
 
-        port.clearMemory(userId)
-        let graphCtx = newMagmaMemoryAdapter(testDsn, fakeEmbedFn).loadContext(userId)
+        discard port.clearMemory(userId)
+        let graphCtx = newSqliteMagmaMemoryAdapter(
+          tmpDir / "magma.sqlite", fakeEmbedFn).loadContext(userId)
         check graphCtx.memoryMd == ""
         check graphCtx.preferencesMd.contains("agent_name = \"Donkey\"")
 
