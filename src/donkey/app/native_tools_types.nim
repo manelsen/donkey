@@ -100,6 +100,7 @@ type
     sandboxAllowHostFallback*: bool
     sandboxAllowNetwork*: bool
     sandboxReadOnlyRootfs*: bool
+    sandboxFault*: string  ## a mount mismatch found at startup: bash is refused; empty = none
     ## Subagent policy. `restrictTools=false` is the normal parent session;
     ## a child sets it to true and only the listed names may execute.
     restrictTools*: bool

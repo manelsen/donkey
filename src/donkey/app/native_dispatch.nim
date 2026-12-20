@@ -364,6 +364,8 @@ proc executeShellNativeTool(tc: ToolCallRequest;
       if run.truncated:
         text.add "\n[output truncated]"
       return handledText(text)
+    if ctx.sandboxFault.len > 0:
+      return handledError(ctx.sandboxFault)
     return handledOutcome(sandboxBash(ctx.process, ctx.fs, bashCtx.command, ctx.paddockDir,
                         ctx.sandboxMode, ctx.sandboxImage, ctx.sandboxRuntimeCmd,
                         ctx.sandboxAllowHostFallback, ctx.sandboxAllowNetwork,

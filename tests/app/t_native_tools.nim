@@ -56,6 +56,15 @@ proc makeCtxWithMemory(memory: MemoryRuntimePort; uid = UserId("test-user")): Na
 proc makeTc(name, inputJson: string): ToolCallRequest =
   ToolCallRequest(id: "call-1", name: name, inputJson: inputJson)
 
+type RecordedProcess = ref object
+  specs: seq[ProcessSpec]
+
+proc recordingProcess(recorded: RecordedProcess): ProcessRuntimePort =
+  ProcessRuntimePort(run: proc(spec: ProcessSpec):
+      Result[ProcessOutput, string] {.gcsafe, raises: [].} =
+    recorded.specs.add spec
+    ok(ProcessOutput(output: "ran\n", exitCode: 0)))
+
 proc mockHttp(status: int; body: string; errMsg = ""): HttpRuntimePort =
   HttpRuntimePort(
     get: proc(url: string; headers: seq[HttpHeader] = @[]): Result[HttpResponse, string] {.gcsafe.} =
@@ -882,6 +891,27 @@ permissions = ["--allow-net=clawhub.ai"]
       let r   = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
       check r.handled
       check r.text.contains(paddock)
+
+    test "bash is refused while the sandbox fault is set":
+      let recorded = RecordedProcess()
+      var ctx = ctxWithPaddock(paddock)
+      ctx.process = recordingProcess(recorded)
+      ctx.sandboxFault = "bash sandbox mount mismatch: the OCI runtime mounted another directory"
+      let tc = makeTc("bash", """{"command":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check r.resultKind == trkOperationalError
+      check r.text == ctx.sandboxFault
+      check recorded.specs.len == 0
+
+    test "bash reaches the process port when the sandbox fault is empty":
+      let recorded = RecordedProcess()
+      var ctx = ctxWithPaddock(paddock)
+      ctx.process = recordingProcess(recorded)
+      let tc = makeTc("bash", """{"command":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check recorded.specs.len == 1
 
     test "legacy unix-like tools are no longer dispatched":
       let ctx = ctxWithPaddock(paddock)
