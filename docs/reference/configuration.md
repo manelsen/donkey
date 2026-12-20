@@ -108,20 +108,12 @@ A policy that cannot be read is logged at startup, and every write then asks.
 
 ## Storage Model
 
-### SQLite-first default
+MAGMA runs on embedded SQLite:
 
-The normal build is SQLite-first. In that mode:
-
-- MAGMA uses SQLite by default
 - SQLite base and `sqlite-vec` are embedded in the binary
 - the default database path is `~/.donkey/state/magma.sqlite`
 
 You can override the path with `DONKEY_MAGMA_SQLITE_PATH`.
-
-### PostgreSQL-backed MAGMA
-
-If `DONKEY_PG_DSN` is set, Donkey can use PostgreSQL-backed MAGMA instead.
-Keep this disabled unless you explicitly want the PostgreSQL runtime.
 
 ## Environment Variables
 
@@ -131,7 +123,7 @@ Keep this disabled unless you explicitly want the PostgreSQL runtime.
 | `DONKEY_HOME` | Override `donkey.home` |
 | `DONKEY_LOG_LEVEL` | Override `donkey.log_level` |
 | `DONKEY_MAGMA_SQLITE_PATH` | Override SQLite MAGMA path |
-| `DONKEY_PG_DSN` | Enable PostgreSQL-backed MAGMA runtime |
+| `DONKEY_PG_DSN` | No longer read; `donkey doctor` warns when it is set |
 | `DONKEY_HTTP_PORT` | HTTP gateway port. Set to `0` to disable it |
 | `DONKEY_DM_POLICY` | DM authorization: `open`, `pairing` or `allowlist` (default `open`) |
 | `DONKEY_TELEGRAM_ALLOWED_GROUPS` | Comma-separated Telegram chat ids allowed to use the bot; empty allows every group |

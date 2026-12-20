@@ -21,7 +21,7 @@ app_port: 8080
 [![Channels](https://img.shields.io/badge/channels-22-0088cc)](docs/topics/channels.md)
 [![Providers](https://img.shields.io/badge/providers-17-orange)](docs/topics/providers.md)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%C2%B7%20HTTP%20%C2%B7%20OAuth-black)](#tools-and-what-keeps-them-safe)
-[![Memory](https://img.shields.io/badge/memory-MAGMA%20graph%20(SQLite%20%7C%20pgvector)-8A2BE2)](docs/topics/memory.md)
+[![Memory](https://img.shields.io/badge/memory-MAGMA%20graph%20(SQLite)-8A2BE2)](docs/topics/memory.md)
 [![Reviews: CodeRabbit](https://img.shields.io/badge/reviews-CodeRabbit-ff69b4?logo=coderabbit)](https://coderabbit.ai)
 
 > **A self-hosted AI agent for small teams, written in Nim.**
@@ -142,8 +142,8 @@ tracked. Streaming follows the chosen route. See
 ### Memory: what it remembers
 
 - **MAGMA**, a multi-relational graph per person (memories in time order,
-  entities, episodes, commitments, preferences), in embedded **SQLite** by
-  default or **PostgreSQL + pgvector** (`-d:withPostgres`).
+  entities, episodes, commitments, preferences), in embedded **SQLite** with
+  **sqlite-vec**.
 - **Recall** fuses semantic and lexical search (accents and word prefixes)
   and reads time questions ("what did we decide last week?") as a window.
 - **Backtrail** searches older conversations before answering when the

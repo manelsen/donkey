@@ -38,11 +38,11 @@ proc runTests*() =
   suite "diagnostics — markWarn":
 
     test "markWarn downgrades dsErr to dsWarn":
-      let r = toDiagResult("pg", Result[string, string].err("not set")) |> markWarn
+      let r = toDiagResult("optional", Result[string, string].err("not set")) |> markWarn
       check r.status == dsWarn
 
     test "markWarn preserves dsOk":
-      let r = toDiagResult("pg", Result[string, string].ok("set")) |> markWarn
+      let r = toDiagResult("optional", Result[string, string].ok("set")) |> markWarn
       check r.status == dsOk
 
     test "markWarn preserves dsWarn":
@@ -50,8 +50,8 @@ proc runTests*() =
       check r.status == dsWarn
 
     test "markWarn preserves name and detail":
-      let r = toDiagResult("pg", Result[string, string].err("reason")) |> markWarn
-      check r.name   == "pg"
+      let r = toDiagResult("optional", Result[string, string].err("reason")) |> markWarn
+      check r.name   == "optional"
       check "reason" in r.detail
 
   # ── countFailed (|> friendly) ─────────────────────────────────────────────────
@@ -124,7 +124,7 @@ proc runTests*() =
       check "[FAIL]" in line
 
     test "warn result contains [WARN]":
-      let line = (toDiagResult("pg", Result[string, string].err("opt")) |> markWarn) |> formatResult
+      let line = (toDiagResult("optional", Result[string, string].err("opt")) |> markWarn) |> formatResult
       check "[WARN]" in line
 
   # ── formatReport (|>-> friendly) ──────────────────────────────────────────────
@@ -139,11 +139,11 @@ proc runTests*() =
     test "report contains all check names":
       let results = @[
         toDiagResult("docker",   Result[string, string].ok("v24")),
-        toDiagResult("pgvector", Result[string, string].err("opt")) |> markWarn,
+        toDiagResult("optional", Result[string, string].err("opt")) |> markWarn,
       ]
       let report = results |>-> formatReport("Diagnostics")
       check "docker"   in report
-      check "pgvector" in report
+      check "optional" in report
 
     test "report includes status markers":
       let results = @[

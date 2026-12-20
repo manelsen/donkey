@@ -615,7 +615,6 @@ proc dispatchCtl*(cfg: DonkeyConfig;
     proc makeMagmaMemory(): MdFileAdapter =
       MdFileAdapter(
         paddocksDir: cfg.paddocks,
-        magmaDsn: cfg.env.get("DONKEY_PG_DSN"),
         magmaEnv: magmaEnvironment(cfg.env),
         magmaSqlitePath:
           block:
@@ -697,7 +696,7 @@ proc dispatchCtl*(cfg: DonkeyConfig;
       return 0
   else:
     if args[1] == "memory" and args[2] in ["search", "import", "ingest", "export", "export-ledger", "verify", "reindex", "prune-entities", "access"]:
-      echo "This build disabled MAGMA support; rebuild with -d:withPostgres or -d:withSqlite"
+      echo "This build disabled MAGMA support; rebuild with -d:withSqlite"
       return 1
 
   # ── status ──

@@ -33,7 +33,7 @@ python3 scripts/compare_test_reports.py /tmp/tests-before /tmp/tests-after
 ```
 
 > [!NOTE]
-> PostgreSQL tests are excluded by default in `scripts/run_tests.sh`. WASM applet and shell composer suites run automatically when `~/.donkey/busybox` and `wasmtime` are present on the host.
+> WASM applet and shell composer suites run automatically when `~/.donkey/busybox` and `wasmtime` are present on the host.
 
 ## Test runner performance
 

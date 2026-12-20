@@ -67,15 +67,13 @@ These documents are useful because they are:
 
 The runtime also writes structured state into MAGMA.
 
-In the current default build:
+MAGMA runs on embedded SQLite, the only memory backend:
 
-- MAGMA uses SQLite
 - SQLite base and `sqlite-vec` are embedded in the binary
-- PostgreSQL is optional, not the default
 
-This means the normal install no longer requires:
+This means the normal install does not require:
 
-- external PostgreSQL
+- an external database server
 - separate `libsqlite3`
 - separate `sqlite-vec`
 
@@ -101,18 +99,6 @@ writes the graph view as Markdown.
 
 If the graph does not take a memory, nothing is exported and the error is
 returned to the caller: auto-capture logs it and `memory_ingest` reports it.
-
-## PostgreSQL-backed MAGMA
-
-PostgreSQL still exists as an optional runtime for larger installs.
-
-Enable it only when you explicitly want the Postgres-backed MAGMA path:
-
-```bash
-export DONKEY_PG_DSN='host=127.0.0.1 user=postgres password=donkey_pass dbname=donkey port=5432'
-```
-
-If `DONKEY_PG_DSN` is unset, Donkey remains on the SQLite-first path.
 
 ## Memory Port Shape
 
@@ -359,14 +345,14 @@ the profile, use the normal identity/onboarding flow.
 
 ## Best Practices
 
-### 1. Treat SQLite as the default
+### 1. Rely on embedded SQLite
 
-For a normal install, prefer the embedded SQLite path. Reach for PostgreSQL only
-when you have a concrete scale or operational reason.
+MAGMA runs on embedded SQLite with `sqlite-vec`; there is no external database
+to install or operate.
 
 ### 2. Debug against the graph
 
-If something looks wrong, check the active MAGMA backend reported by
+If something looks wrong, check the MAGMA state reported by
 `donkey doctor` or `donkey about`, and export the graph view with
 `donkey ctl memory export <uuid>`. The paddock files in
 `~/.donkey/paddocks/<user_id>/` show the last export, not the live state.

@@ -3,7 +3,7 @@
 ## Sem autenticação e sem daemon: é um arnês de gravação loopback, não um
 ## modo de operação. Compilar a partir da raiz do repo:
 ##
-##   nim c --mm:orc -u:withPostgres --out:/tmp/donkey-a2a-test-server \
+##   nim c --mm:orc --out:/tmp/donkey-a2a-test-server \
 ##     dev/a2a/donkey_test_server.nim
 ##   /tmp/donkey-a2a-test-server 41261 &
 ##

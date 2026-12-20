@@ -496,10 +496,8 @@ proc loadDaemonEnv*(cfg: DonkeyConfig; log: Logger): DaemonEnv =
   result.qqApiBase = cfg.env.get("QQ_ONEBOT_URL")
   result.qqOfficialAppId = cfg.env.get("QQ_OFFICIAL_APP_ID")
   result.qqOfficialApiBase = cfg.env.get("QQ_OFFICIAL_API_BASE")
-  let pgDsn = cfg.env.get("DONKEY_PG_DSN")
   result.memory = MdFileAdapter(
     paddocksDir:     cfg.paddocks,
-    magmaDsn:       pgDsn,
     magmaSqlitePath: configuredMagmaSqlitePath(cfg.home, cfg.env),
     magmaEnv:       magmaEnvironment(cfg.env),
     magmaSqliteVectorPath:

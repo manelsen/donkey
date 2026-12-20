@@ -127,7 +127,7 @@ if [ -z "$DONKEY_BIN" ]; then
 fi
 
 echo "[irc-ergo] compilando o teste..."
-nim c --hints:off --mm:orc -u:withPostgres --out:"$WORK/t_irc_ergo" \
+nim c --hints:off --mm:orc --out:"$WORK/t_irc_ergo" \
   tests/adapters/channel/t_irc_ergo.nim >/dev/null
 
 echo "[irc-ergo] rodando o teste contra o Ergo real..."

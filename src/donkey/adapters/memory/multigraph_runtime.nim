@@ -225,14 +225,6 @@ when HasGraphBackend:
             buildMagmaSearchConfig(memory.magmaEnv),
             vectorExtensionPath = memory.magmaSqliteVectorPath,
           )
-      when defined(withPostgres):
-        if memory.magmaDsn.len > 0:
-          return newMagmaMemoryAdapter(
-            memory.magmaDsn,
-            buildMagmaEmbedFn(memory.magmaEnv),
-            nil,
-            buildMagmaSearchConfig(memory.magmaEnv),
-          )
       nil
     except Exception:  ## effect boundary: callee raises are unannotated
       nil

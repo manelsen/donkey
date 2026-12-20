@@ -330,7 +330,7 @@ proc startDaemon(cfg, log)
     SessionManager
     tabelas streamMsgIds/statusMsgIds/kbdMsgIds
     IPC server
-    searchFn opcional (Postgres)
+    searchFn opcional (busca semântica em SQLite)
 
   loop infinito:
     1. drenar globalOutbox e routeOutbound()

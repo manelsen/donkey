@@ -10,7 +10,7 @@ import ./magma_stats_sql
 when defined(withSqlite):
   import db_connector/db_sqlite
   import std/[algorithm, json, math, options, os, strutils, times]
-  import ./pgvector_store
+  import ../../domain/memory/vector_literal
   import ./sqlite_embedded
 
   type

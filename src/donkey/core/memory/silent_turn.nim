@@ -7,8 +7,8 @@
 ##   https://github.com/openclaw/moltis/blob/main/crates/agents/src/silent_turn.rs
 ##
 ## Unlike moltis (which writes to files via write_file tool), Donkey's silent turn
-## extracts triples and stores them via the graph adapter (AGE) and the pgvector
-## adapter, following the F2+ memory architecture.
+## extracts triples and stores them via the graph adapter, following the F2+
+## memory architecture.
 ##
 ## The LLM's text response is discarded — only structured extractions matter.
 ## This runs without user prompt in a background context.
@@ -182,7 +182,7 @@ proc runSilentMemoryTurn*(
   completeFn: CompleteFn;
   userId: UserId;
 ): Result[SilentMemoryResult, string] =
-  ## Runs a silent memory extraction turn without postgres (F1 fallback).
+  ## Runs a silent memory extraction turn without a graph store (F1 fallback).
   ## Returns empty result since no storage is available in F1.
 
   if history.len == 0:

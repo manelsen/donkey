@@ -25,7 +25,7 @@ requires "chronos == 4.4.1"
 requires "nimcrypto == 0.7.3"
 requires "results == 0.5.1"
 requires "ws#c9c0c7b51e2e83cc9305a895a0b144a297b4bea8" ## 0.6.0; untagged upstream, so pinned by commit
-requires "db_connector#29450a2063970712422e1ab857695c12d80112a6" ## 0.1.0, untagged upstream: pinned by commit. PostgreSQL + pgvector + AGE (-d:withPostgres)
+requires "db_connector#29450a2063970712422e1ab857695c12d80112a6" ## 0.1.0, untagged upstream: pinned by commit. SQLite driver (db_sqlite)
 requires "illwill == 0.4.1" ## TUI dashboard (donkey tui)
 requires "checksums == 0.2.2" ## SHA1 for WeChat webhook signature (replaces deprecated std/sha1)
 requires "zippy == 0.10.20" ## inflate puro para extração local de texto de PDF (E18.3)

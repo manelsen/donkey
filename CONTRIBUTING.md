@@ -255,7 +255,7 @@ The tool will be available to all sessions automatically.
 nimble test
 
 # Run a single test file
-nim c --mm:orc -u:withPostgres -r tests/core/t_smart_routing.nim
+nim c --mm:orc -r tests/core/t_smart_routing.nim
 
 # Run tests with the full suite (recommended for PRs)
 bash scripts/run_tests.sh

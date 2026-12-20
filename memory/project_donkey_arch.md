@@ -10,7 +10,7 @@ Donkey é um sistema de agentes IA ("Claw") em Nim, self-hosted VPS, equipe corp
 **Async:** Chronos (não asyncdispatch)
 **Skills/MCP:** ToolPort unificado — Deno subprocess + MCP client (mesmo protocolo JSON-RPC/stdio)
 **Memória F1:** arquivos .md no workspace do usuário
-**Memória F2+:** PostgreSQL + pgvector + Apache AGE ("Postgreyskull")
+**Memória F2+:** MAGMA em SQLite embedded com sqlite-vec
 **Embeddings:** qwen3-embedding-8b via OpenRouter (4096 dims)
 **Providers v1:** Zhipu Coding (URL própria), OpenRouter, Google Gemini (= "OpenCode Zen")
 **Channels v1:** Telegram → Discord → chineses

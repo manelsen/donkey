@@ -72,7 +72,7 @@ propósito (só card + RPC sobre o `handleRpc` real, turno ecoando, sem
 autenticação, loopback); não é um modo de operação do daemon.
 
 ```sh
-nim c --mm:orc -u:withPostgres --out:/tmp/donkey-a2a-test-server dev/a2a/donkey_test_server.nim
+nim c --mm:orc --out:/tmp/donkey-a2a-test-server dev/a2a/donkey_test_server.nim
 /tmp/donkey-a2a-test-server 41261 &
 dev/a2a/.venv/bin/python dev/a2a/verify_server.py --url http://127.0.0.1:41261
 ```

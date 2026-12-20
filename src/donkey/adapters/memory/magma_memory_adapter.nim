@@ -1,10 +1,10 @@
 ## magma_memory_adapter — SemanticMemoryPort backed by MAGMA multi-graph.
 ##
-## Bridges the MemoryPort concept to the MagmaGraph relational store.
+## Bridges the MemoryPort concept to the MAGMA store.
 ## Four orthogonal graphs (semantic, temporal, entity, causal) provide
 ## structured retrieval per MAGMA (arXiv:2601.03236).
 ##
-## Compile with -d:withPostgres to activate.
+## Compile with -d:withSqlite to activate.
 
 import ../../core/types
 import ../../core/backend_flags
@@ -24,8 +24,6 @@ export query_policy_pure  ## the policy lives in the domain; kept visible here
 
 when HasGraphBackend:
   import std/[json, sets, strutils, times, algorithm, options, tables]
-  when defined(withPostgres):
-    import ./magma_graph
   when defined(withSqlite):
     import ./sqlite_magma_store
   import ../../domain/memory/session_search_pure
@@ -107,13 +105,6 @@ when HasGraphBackend:
       rerankFn: rerankFn,
       searchConfig: searchConfig,
     )
-
-  when defined(withPostgres):
-    proc newMagmaMemoryAdapter*(dsn: string;
-                                embedFn: EmbedFn;
-                                rerankFn: RerankFn = nil;
-                                searchConfig = defaultSearchConfig()): MagmaMemoryAdapter =
-      newMagmaMemoryAdapter(newMagmaGraph(dsn).toStorePort(), embedFn, rerankFn, searchConfig)
 
   when defined(withSqlite):
     proc newSqliteMagmaMemoryAdapter*(dbPath: string;
@@ -782,11 +773,6 @@ else:
       rerankPoolSize: 24,
       rerankWeight: 0.85'f32,
     )
-  proc newMagmaMemoryAdapter*(dsn: string;
-                              embedFn: EmbedFn;
-                              rerankFn: RerankFn = nil;
-                              searchConfig = defaultSearchConfig()): MagmaMemoryAdapter =
-    MagmaMemoryAdapter()
   proc newMagmaMemoryAdapter*(graph: MultigraphStorePort;
                               embedFn: EmbedFn;
                               rerankFn: RerankFn = nil;

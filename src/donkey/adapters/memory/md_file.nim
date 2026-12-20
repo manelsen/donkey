@@ -33,7 +33,6 @@ export memory
 type
   MdFileAdapter* = object
     paddocksDir*:    string  ## base directory, e.g. ~/.donkey/paddocks
-    magmaDsn*:      string   ## optional MAGMA shadow backend DSN
     magmaSqlitePath*: string ## optional MAGMA SQLite backend path
     magmaSqliteVectorPath*: string ## optional sqlite-vec extension path
     magmaEnv*:      Environment ## what MAGMA reads from the environment snapshot
@@ -121,13 +120,11 @@ when HasGraphBackend:
       embedAdapter.embed(text)
 
   func hasMagmaBackend*(a: MdFileAdapter): bool =
-    a.magmaDsn.len > 0 or a.magmaSqlitePath.len > 0
+    a.magmaSqlitePath.len > 0
 
   func magmaBackendName*(a: MdFileAdapter): string =
     if a.magmaSqlitePath.len > 0:
       "magma-sqlite"
-    elif a.magmaDsn.len > 0:
-      "magma"
     else:
       ""
 
@@ -143,9 +140,6 @@ when HasGraphBackend:
             buildMagmaEmbedFn(a.magmaEnv),
             vectorExtensionPath = a.magmaSqliteVectorPath,
           )
-      when defined(withPostgres):
-        if a.magmaDsn.len > 0:
-          return newMagmaMemoryAdapter(a.magmaDsn, buildMagmaEmbedFn(a.magmaEnv))
       nil
     except Exception:  ## effect boundary: callee raises are unannotated
       nil

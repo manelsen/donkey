@@ -13,15 +13,9 @@ switch("define", "ssl")
 # Required for Discord gateway thread (Channel[T] cross-thread communication).
 switch("threads", "on")
 
-# SQLite backend enabled by default on the sqlite branch.
+# The memory graph runs on SQLite, enabled by default.
 # Opt out with: nim c -u:withSqlite ...
 switch("define", "withSqlite")
-
-# PostgreSQL backend disabled by default on the sqlite branch.
-# Re-enable explicitly with: nim c -d:withPostgres ...
-
-when defined(withPostgres):
-  switch("passL", "-lpq")
 
 # SQLite backend and embedded runtime.
 # Build with: nimble build

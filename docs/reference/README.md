@@ -64,8 +64,7 @@ This reference documents all public APIs in Donkey. Types and functions marked w
 | Adapter | File | Description |
 |---------|------|-------------|
 | MdFile | `adapters/memory/md_file.nim` | Markdown files |
-| SQLite MAGMA | `adapters/memory/sqlite_magma_store.nim` | Default SQLite-first graph storage |
-| Postgres | `adapters/memory/postgres.nim` | Optional PostgreSQL-backed MAGMA |
+| SQLite MAGMA | `adapters/memory/sqlite_magma_store.nim` | Embedded SQLite graph storage |
 
 ## Configuration
 

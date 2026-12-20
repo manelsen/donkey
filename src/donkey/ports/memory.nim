@@ -1,6 +1,7 @@
 ## MemoryPort — concept for user workspace read/write.
 ##
-## Implementations: MdFileAdapter (F1), PostgresMemoryAdapter (F6).
+## Implementations: MdFileAdapter, backed by Markdown files or by MAGMA on
+## SQLite (MagmaMemoryAdapter).
 ## Paddock layout:
 ##   {paddocksDir}/{uuid}/
 ##     USER.md        — identity, preferences summary

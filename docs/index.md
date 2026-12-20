@@ -9,7 +9,7 @@ Donkey connects multiple messaging channels to various LLM providers. It uses a 
 
 - **Multi-Channel (19)**: Telegram, Discord, Slack, WhatsApp, Microsoft Teams, Google Chat, Mattermost, WeCom, WeChat, QQ, Feishu, DingTalk, LINE, Matrix, Signal, IRC, SMS, Email and CLI; attachments in on most, files out where the adapter uploads (`send_file`)
 - **Multi-Provider**: OpenRouter, Anthropic, OpenAI, DeepSeek, Gemini, MiniMax, ZAI, Groq, Ollama, OpenCode Go and Zen, NVIDIA, Alibaba, Fireworks, Mistral, Bedrock and Azure OpenAI, each with its own adapter
-- **SQLite-first Memory**: MAGMA, a temporal graph in embedded SQLite (+ `sqlite-vec`); PostgreSQL + pgvector optional
+- **SQLite-first Memory**: MAGMA, a temporal graph in embedded SQLite (+ `sqlite-vec`)
 - **Long conversations**: an append-only history, prompt caching and step compaction
 - **Self-improvement**: learned skills per person, background review, curator, `/insights`
 - **Pure Core**: Hexagonal architecture with pure functional cores, enforced by architecture tests

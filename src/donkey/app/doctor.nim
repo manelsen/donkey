@@ -57,16 +57,6 @@ func endpointResult(v: string; envVar: string): Result[string, string] =
 func missingKeyResult(envNames: openArray[string]): Result[string, string] =
   err("not set — export " & envNames.join(" or "))
 
-proc pgvectorResult(dsn: string): Result[string, string] =
-  if dsn.len == 0:
-    err(
-      "DONKEY_PG_DSN not set — SQLite MAGMA is now the default; " &
-      "PostgreSQL is optional and recommended for larger installs via `docker compose up -d postgres` " &
-      "and export `DONKEY_PG_DSN='host=127.0.0.1 user=postgres password=donkey_pass dbname=donkey port=5432'`"
-    )
-  else:
-    ok("DONKEY_PG_DSN set — pgvector available in the default build")
-
 # ── public named checks ────────────────────────────────────────────────────────
 
 proc checkContainerRuntime*(process: ProcessRuntimePort; runtimeCmd = "docker"): DiagResult =
@@ -101,10 +91,15 @@ proc checkGowaLoopback*(env: Environment): DiagResult =
   DiagResult(name: name, status: dsOk,
              detail: "endpoint GOWA em " & (if url.len > 0: url else: "(sem URL)") & " (loopback/https)")
 
-proc checkPgvector*(env: Environment): DiagResult =
-  ## Checks for Postgres + pgvector extension (optional in F1 mode).
-  ## Downgrades to dsWarn — pgvector is an F2+ dependency.
-  (pgvectorResult(env.get("DONKEY_PG_DSN")) |>-> toDiagResult("pgvector")) |> markWarn
+proc checkPgRemoved*(env: Environment): seq[DiagResult] =
+  ## PostgreSQL support was removed. A leftover DONKEY_PG_DSN is ignored:
+  ## warn about it, and say nothing about PostgreSQL when it is unset.
+  if env.has("DONKEY_PG_DSN"):
+    result.add DiagResult(
+      name: "PostgreSQL",
+      status: dsWarn,
+      detail: "DONKEY_PG_DSN is set but PostgreSQL support was removed; " &
+              "the variable is ignored and memory runs in SQLite")
 
 proc sandboxPolicyResult*(cfg: DonkeyConfig;
                           devMode: bool): Result[string, string] =
@@ -123,9 +118,6 @@ proc sandboxPolicyResult*(cfg: DonkeyConfig;
   )
 
 proc storageSummary*(cfg: DonkeyConfig): string =
-  let pgDsn = cfg.env.stripped("DONKEY_PG_DSN")
-  if pgDsn.len > 0:
-    return "PostgreSQL-backed MAGMA (DONKEY_PG_DSN set)"
   when defined(withSqlite):
     let sqlitePath = cfg.env.stripped("DONKEY_MAGMA_SQLITE_PATH")
     if sqlitePath.len > 0:
@@ -260,12 +252,12 @@ proc runDoctorChecks*(process: ProcessRuntimePort; fs: FsRuntimePort;
                       cfg: DonkeyConfig; devMode = false): seq[DiagResult] =
   ## Runs all dependency checks and returns the result list.
   ## Required checks (dsErr on failure): sandbox policy, selected sandbox runtime
-  ## Advisory checks (dsWarn on failure): pgvector, API keys, relaxed sandbox knobs in dev mode
+  ## Advisory checks (dsWarn on failure): API keys, relaxed sandbox knobs in dev mode
   result.add checkSandboxPolicy(cfg, devMode)
   result.add checkSandboxRuntime(process, fs, cfg)
   if cfg.sandboxMode == smOci:
     result.add checkContainerRuntime(process, cfg.sandboxRuntimeCmd)
-  result.add checkPgvector(cfg.env)
+  result.add checkPgRemoved(cfg.env)
   result.add checkGowaLoopback(cfg.env)
   for (name, envVar) in AuxKeyChecks:
     result.add checkApiKey(cfg.env, name, envVar) |> markWarn

@@ -8,9 +8,7 @@ import donkey/config/skills_registry
 import donkey/domain/message
 import donkey/domain/personality
 import donkey/ports/provider
-when defined(withPostgres):
-  import db_connector/db_postgres
-  import donkey/adapters/memory/magma_graph
+when defined(withSqlite):
   import donkey/adapters/memory/magma_memory_adapter
 
 proc canRead(path: string): bool =
@@ -399,26 +397,10 @@ permissions = ["--allow-net=clawhub.ai"]
         check enabled.len == 1
         check enabled[0].script == remoteSkillDir(home, "remote-browser") / "main.ts"
 
-  when defined(withPostgres):
-    const testDsn = "host=localhost port=5432 dbname=donkey_test"
-
+  when defined(withSqlite):
     proc fakeEmbedFn(text: string): seq[float32] {.gcsafe.} =
       for i in 0 ..< 4096:
         result.add(if i == 0: 1.0'f32 else: 0.0'f32)
-
-    proc setupGraph() =
-      let g = newMagmaGraph(testDsn)
-      g.migrate()
-
-    proc cleanGraph() =
-      let g = newMagmaGraph(testDsn)
-      let db = g.openDb()
-      defer: db.close()
-      try:
-        db.exec(sql"DELETE FROM magma_edges")
-        db.exec(sql"DELETE FROM magma_nodes")
-      except CatchableError:
-        discard
 
     proc stubDoctorCompleteBuilder(preferencesMd: string): CompleteFn {.gcsafe.} =
       proc(req: CompletionRequest): Result[CompletionResponse, string] {.gcsafe.} =
@@ -427,8 +409,6 @@ permissions = ["--allow-net=clawhub.ai"]
     suite "common_runtime doctor":
 
       test "buildDoctorReport prefers multigraph memory stats over paddock file counts":
-        setupGraph()
-        cleanGraph()
         let tmpDir = getTempDir() / "donkey_common_runtime_doctor"
         if dirExists(tmpDir):
           removeDir(tmpDir)
@@ -438,9 +418,10 @@ permissions = ["--allow-net=clawhub.ai"]
           if dirExists(tmpDir):
             removeDir(tmpDir)
 
-        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaDsn: testDsn)
+        let dbPath = tmpDir / "magma.sqlite"
+        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaSqlitePath: dbPath)
         let userId = UserId("u-common-doctor")
-        let magma = newMagmaMemoryAdapter(testDsn, fakeEmbedFn)
+        let magma = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
         magma.saveUserMd(userId, "# Ada")
         magma.savePreferences(userId, "language = \"nim\"")
         magma.appendMemory(userId, "m1")
@@ -460,8 +441,6 @@ permissions = ["--allow-net=clawhub.ai"]
         check report.contains("📁 Memory dir (debug):")
 
       test "buildMemoryViewText prefers multigraph memory when available":
-        setupGraph()
-        cleanGraph()
         let tmpDir = getTempDir() / "donkey_common_runtime_memory_view"
         if dirExists(tmpDir):
           removeDir(tmpDir)
@@ -470,9 +449,10 @@ permissions = ["--allow-net=clawhub.ai"]
           if dirExists(tmpDir):
             removeDir(tmpDir)
 
-        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaDsn: testDsn)
+        let dbPath = tmpDir / "magma.sqlite"
+        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaSqlitePath: dbPath)
         let userId = UserId("u-common-memory-view")
-        let magma = newMagmaMemoryAdapter(testDsn, fakeEmbedFn)
+        let magma = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
         magma.appendMemory(userId, "graph-backed memory")
         createDir(tmpDir / $userId)
         writeFile(tmpDir / $userId / "MEMORY.md", "markdown memory only")
@@ -483,8 +463,6 @@ permissions = ["--allow-net=clawhub.ai"]
         check "markdown memory only" notin view
 
       test "buildMemoryViewText falls back to markdown when graph is empty":
-        setupGraph()
-        cleanGraph()
         let tmpDir = getTempDir() / "donkey_common_runtime_memory_fallback"
         if dirExists(tmpDir):
           removeDir(tmpDir)
@@ -493,7 +471,8 @@ permissions = ["--allow-net=clawhub.ai"]
           if dirExists(tmpDir):
             removeDir(tmpDir)
 
-        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaDsn: testDsn)
+        let memory = MdFileAdapter(paddocksDir: tmpDir,
+                                   magmaSqlitePath: tmpDir / "magma.sqlite")
         let userId = UserId("u-common-memory-fallback")
         writeFile(tmpDir / $userId / "MEMORY.md", "markdown fallback memory")
 
@@ -502,8 +481,6 @@ permissions = ["--allow-net=clawhub.ai"]
         check view.contains("markdown fallback memory")
 
       test "buildMemoryViewText shows profile and preferences when episodic memory is empty":
-        setupGraph()
-        cleanGraph()
         let tmpDir = getTempDir() / "donkey_common_runtime_memory_profile_only"
         if dirExists(tmpDir):
           removeDir(tmpDir)
@@ -512,9 +489,10 @@ permissions = ["--allow-net=clawhub.ai"]
           if dirExists(tmpDir):
             removeDir(tmpDir)
 
-        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaDsn: testDsn)
+        let dbPath = tmpDir / "magma.sqlite"
+        let memory = MdFileAdapter(paddocksDir: tmpDir, magmaSqlitePath: dbPath)
         let userId = UserId("u-common-memory-profile-only")
-        let magma = newMagmaMemoryAdapter(testDsn, fakeEmbedFn)
+        let magma = newSqliteMagmaMemoryAdapter(dbPath, fakeEmbedFn)
         magma.saveUserMd(userId, "# Void\n**Timezone:** America/Sao_Paulo")
         magma.savePreferences(userId, "language = \"pt-BR\"")
 

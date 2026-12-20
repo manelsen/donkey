@@ -116,14 +116,9 @@ run_one() {
       ;;
   esac
 
-  # Skip files that require special build flags (opt-in backends)
+  # Skip files that require special build flags or external tools
   if [ -z "$skip_reason" ]; then
     case "$f" in
-      *t_postgres*|*t_pgvector*)
-        skip_reason="requires live PostgreSQL backend" ;;
-      *t_magma_memory_adapter_sqlite*) ;;
-      *t_magma_graph*|*t_magma_integration*|*t_magma_memory_adapter*)
-        skip_reason="requires -d:withPostgres and a live database" ;;
       *t_wasm*|*t_shell_composer*)
         if [ ! -f "$HOME/.donkey/busybox" ] || ! command -v wasmtime >/dev/null 2>&1; then
           skip_reason="requires ~/.donkey/busybox and wasmtime"
@@ -185,11 +180,11 @@ run_one() {
   if [ -n "${REPORT_DIR:-}" ]; then
     # unittest2 only prints individual case names in verbose mode; its
     # compact output is enough for CI but not for report comparison.
-    UNITTEST2_OUTPUT_LVL=VERBOSE nim c --hints:off --mm:orc -u:withPostgres $EXTRA_NIM_FLAGS \
+    UNITTEST2_OUTPUT_LVL=VERBOSE nim c --hints:off --mm:orc $EXTRA_NIM_FLAGS \
       --nimcache:"$cache_dir" \
       -r "$f" > "$log" 2>&1 || run_status=$?
   else
-    nim c --hints:off --mm:orc -u:withPostgres $EXTRA_NIM_FLAGS \
+    nim c --hints:off --mm:orc $EXTRA_NIM_FLAGS \
       --nimcache:"$cache_dir" \
       -r "$f" > "$log" 2>&1 || run_status=$?
   fi
@@ -310,14 +305,14 @@ build_group() {
     if ! rm -f "$stamp"; then
       run_status=1
     elif [ -n "${REPORT_DIR:-}" ]; then
-      UNITTEST2_OUTPUT_LVL=VERBOSE nim c --hints:off --mm:orc -u:withPostgres $EXTRA_NIM_FLAGS \
+      UNITTEST2_OUTPUT_LVL=VERBOSE nim c --hints:off --mm:orc $EXTRA_NIM_FLAGS \
         --panics:on -d:ssl --threads:on \
         -d:withSqlite -d:staticSqlite \
         --path:"$REPO_ROOT" --path:"$REPO_ROOT/src" \
         --nimcache:"$cache_dir/nimcache" -o:"$binary" "$entry" \
         > "$build_log" 2>&1 || run_status=$?
     else
-      nim c --hints:off --mm:orc -u:withPostgres $EXTRA_NIM_FLAGS \
+      nim c --hints:off --mm:orc $EXTRA_NIM_FLAGS \
         --panics:on -d:ssl --threads:on \
         -d:withSqlite -d:staticSqlite \
         --path:"$REPO_ROOT" --path:"$REPO_ROOT/src" \

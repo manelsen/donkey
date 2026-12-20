@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Estado atual (27/11/2026; o planejamento e todas as pendências estão em [`ROADMAP.md`](ROADMAP.md)):**
 - **Canais (22):** Telegram, Discord, Slack, WhatsApp (Cloud API), Microsoft Teams, Google Chat, Mattermost, WeCom, WeChat, QQ (OneBot e oficial), Feishu, DingTalk, LINE, Matrix, Signal, IRC, SMS (Twilio), Email, ntfy, SimpleX, iMessage (BlueBubbles), CLI; vários bots por canal (Telegram, Discord, WhatsApp, Teams), só a fachada: usuários e memória são os da instância
 - **Providers:** OpenRouter, Anthropic, OpenAI, DeepSeek, Gemini, MiniMax, ZAI, Groq, Ollama, OpenCode Go e Zen, NVIDIA, Alibaba, Fireworks, Mistral, Bedrock, Azure OpenAI; streaming pela rota escolhida
-- **Memória:** MAGMA (grafo em SQLite por padrão; PostgreSQL + pgvector opcional), busca em conversas antigas, Backtrail
+- **Memória:** MAGMA (grafo em SQLite embarcado, com sqlite-vec), busca em conversas antigas, Backtrail
 - **Contexto e custo:** o histórico da sessão só cresce (nada sai do começo; o contexto recuperado fica com a mensagem do turno) e é compactado em degrau passado 40% do contexto de um modelo de 1M tokens ou 60% de um menor; cache de prompt (marcadores para Claude, tokens do cache no uso, nos traços e no `/insights`); raciocínio adaptativo na Anthropic com os blocos de raciocínio devolvidos intactos
 - **Mídia:** anexos entram por Telegram, Discord, WhatsApp, Teams, Google Chat, Mattermost, WeChat, Feishu, DingTalk, Matrix e SMS (MMS); a ferramenta `send_file` manda um arquivo do paddock onde o adapter sobe arquivo local (`cfSendFile`: Telegram, Mattermost, Teams, Discord, Slack, WhatsApp); o transporte HTTP lê no máximo 64 MiB de uma resposta (25 MB nos canais que baixam anexos)
 - **Auto-aprimoramento:** skills aprendidas por pessoa (`SKILL.md` com guarda que bloqueia), revisão em segundo plano, curador, `/learn`, `/refine`, `/insights`
@@ -124,8 +124,8 @@ MCP é prioritário desde o primeiro dia.
 
 O grafo multi-relacional **MAGMA** guarda a memória de cada usuário: um nó por
 memória capturada (cada turno relevante), ligado no tempo (`TEMPORAL`) e a
-entidades e episódios. **SQLite embarcado é o padrão** (`withSqlite` em
-`config.nims`); PostgreSQL com pgvector é opcional (`-d:withPostgres`).
+entidades e episódios. **SQLite embarcado** (`withSqlite` em `config.nims`),
+com sqlite-vec para a busca semântica.
 Embeddings via `qwen3-embedding-8b` (OpenRouter), feitos fora do laço.
 
 O recall funde por RRF a busca semântica e a lexical (acentos e prefixos de
@@ -186,7 +186,7 @@ O ambiente é lido uma vez: `config/environment.readEnvironment` tira um snapsho
 |------|---------|----------|
 | `ProviderPort` | `complete(CompletionRequest) → Result[CompletionResponse, string]` + `caps()` | um adapter por provider, escolhido pela tabela de descritores (`domain/providers/descriptors.nim`): OpenRouter, Anthropic, OpenAI, DeepSeek, Gemini, MiniMax, Zhipu/ZAI, Ollama, Bedrock e a família compatível com OpenAI (`compat_adapter`) |
 | `ToolPort` | `listTools() → Result[seq[ToolSchema], string]` + `invoke(ToolCall) → Result[ToolResult, string]` | `McpClientAdapter` (MCP servers + Deno skills) |
-| `MemoryPort` | `hasProfile`, `loadContext`, `saveUserMd`, `appendMemory`, `savePreferences` | `MdFileAdapter` (sem grafo), `MagmaMemoryAdapter` (MAGMA em SQLite ou PostgreSQL) |
+| `MemoryPort` | `hasProfile`, `loadContext`, `saveUserMd`, `appendMemory`, `savePreferences` | `MdFileAdapter` (sem grafo), `MagmaMemoryAdapter` (MAGMA em SQLite) |
 | `ChannelPort` | `send(OutboundMessage) → Result[void, string]` + `receive() → Result[seq[InboundMessage], string]` + `ack(string)` | um adapter por canal em `adapters/channel/`; o daemon fala com eles pelo `OutboundChannelPort` (objeto de closures, `outbound_builder`), e o que cada um sabe fazer está em `ports/channel_capability` |
 | `HttpPort` | `get(url, headers) → Result[HttpResponse, string]` + `post(url, body, headers) → Result[HttpResponse, string]` | `StdHttpAdapter` sobre `deadline_transport` (Chronos + bearssl, prazo por requisição) |
 
