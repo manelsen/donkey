@@ -332,5 +332,83 @@ proc runTests*() =
       check "[exit 1]" in res.detail
       check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
 
+  suite "Sandbox gate":
+
+    test "a nil gate allows the call without probing":
+      let calls = ProbeCalls()
+      let fault = sandboxGateFault(
+        nil, fakeProbeProcess(calls, "", 0), fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", "nonce-123")
+      check fault == ""
+      check calls.runs.len == 0
+
+    test "a verified gate allows the call without probing":
+      let calls = ProbeCalls()
+      let gate = SandboxGate()
+      let fault = sandboxGateFault(
+        gate, fakeProbeProcess(calls, "", 0), fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", "nonce-123")
+      check fault == ""
+      check calls.runs.len == 0
+
+    test "a stored fault is returned without probing":
+      let calls = ProbeCalls()
+      let gate = SandboxGate(fault: "stored mismatch")
+      let fault = sandboxGateFault(
+        gate, fakeProbeProcess(calls, "nonce-123\n", 0), fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", "nonce-123")
+      check fault == "stored mismatch"
+      check calls.runs.len == 0
+
+    test "an unverified gate with the nonce echoed is verified and not probed again":
+      let calls = ProbeCalls()
+      let gate = SandboxGate(unverified: true)
+      let process = fakeProbeProcess(calls, "nonce-123\n", 0)
+      let fs = fakeProbeFs(calls)
+      let fault = sandboxGateFault(
+        gate, process, fs, smOci, "/tmp/paddock", "alpine", "docker", "nonce-123")
+      check fault == ""
+      check gate.unverified == false
+      check calls.runs.len == 1
+      let fault2 = sandboxGateFault(
+        gate, process, fs, smOci, "/tmp/paddock", "alpine", "docker", "nonce-123")
+      check fault2 == ""
+      check calls.runs.len == 1
+
+    test "an unverified gate with a missing probe file stores and returns the mismatch":
+      let calls = ProbeCalls()
+      let gate = SandboxGate(unverified: true)
+      let process = fakeProbeProcess(calls,
+        "cat: .donkey-mount-probe: No such file or directory\n", 1)
+      let fs = fakeProbeFs(calls)
+      let fault = sandboxGateFault(
+        gate, process, fs, smOci, "/tmp/paddock", "alpine", "docker", "nonce-123")
+      check fault == gate.fault
+      check SandboxMountMismatchPrefix in fault
+      check "/tmp/paddock" in fault
+      check gate.unverified == false
+      check calls.runs.len == 1
+      let fault2 = sandboxGateFault(
+        gate, process, fs, smOci, "/tmp/paddock", "alpine", "docker", "nonce-123")
+      check fault2 == fault
+      check calls.runs.len == 1
+
+    test "an unverified gate with a runtime error stays unverified and probes again":
+      let calls = ProbeCalls()
+      let gate = SandboxGate(unverified: true)
+      let process = fakeProbeProcess(calls,
+        "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n", 125)
+      let fs = fakeProbeFs(calls)
+      let fault = sandboxGateFault(
+        gate, process, fs, smOci, "/tmp/paddock", "alpine", "docker", "nonce-123")
+      check fault == ""
+      check gate.unverified == true
+      check calls.runs.len == 1
+      let fault2 = sandboxGateFault(
+        gate, process, fs, smOci, "/tmp/paddock", "alpine", "docker", "nonce-123")
+      check fault2 == ""
+      check gate.unverified == true
+      check calls.runs.len == 2
+
 when isMainModule:
   runTests()

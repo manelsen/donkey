@@ -51,6 +51,10 @@ type
     kind*:   SandboxProbeKind
     detail*: string
 
+  SandboxGate* = ref object
+    unverified*: bool
+    fault*:      string
+
   PathOwnerFn* = proc(path: string): Result[int, string] {.gcsafe, raises: [].}
 
 const
@@ -416,6 +420,33 @@ proc probeSandboxPaddock*(process: ProcessRuntimePort; fs: FsRuntimePort;
   SandboxProbeResult(
     kind: spFailed,
     detail: formatSandboxResult(ranOut.output, ranOut.exitCode))
+
+proc sandboxGateFault*(gate: SandboxGate; process: ProcessRuntimePort;
+                       fs: FsRuntimePort; mode: SandboxMode;
+                       paddock, image, runtimeCmd: string;
+                       nonce: string): string {.gcsafe, raises: [].} =
+  ## Returns the fault to refuse a sandboxed tool call with, or "" to go
+  ## ahead. An unverified gate probes again until the probe gives a definite
+  ## answer (spOk or spMountMismatch); spFailed leaves it unverified so the
+  ## next call probes again.
+  if gate == nil:
+    return ""
+  if gate.fault.len > 0:
+    return gate.fault
+  if not gate.unverified:
+    return ""
+  let probe = probeSandboxPaddock(process, fs, mode, paddock, image,
+                                  runtimeCmd, false, true, nonce)
+  case probe.kind
+  of spOk:
+    gate.unverified = false
+    ""
+  of spMountMismatch:
+    gate.fault = probe.detail
+    gate.unverified = false
+    probe.detail
+  of spFailed:
+    ""
 
 proc runSandboxWorker*(process: ProcessRuntimePort; paddock, cmd: string): int
                       {.gcsafe, raises: [].} =
