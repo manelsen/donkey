@@ -175,6 +175,7 @@ type OrchestratorState = object
   subagents*:     SubagentManager
   stopGeneration*: uint64
   sessionId*:     string
+  sandboxFault*:  string ## a sandbox mount mismatch found at startup
   journal*:       TurnJournalPort ## turns in flight, for resuming after a crash
   botPersonas*:   BotPersonas     ## the operator's personas for `[[bots]]` (E3)
   turnId*:        string          ## the journal id of the turn running now
@@ -377,6 +378,7 @@ proc prepareUserTurnSetup(globalOutbox: AsyncQueue[OutboundMessage];
     tools, log,
     paddockDir, sandboxMode, sandboxRuntimeCmd, sandboxImage)
   result.nativeCtx.replyTo = msg.replyTo
+  result.nativeCtx.sandboxFault = stateRuntime.sandboxFault
   result.nativeCtx.reminders = stateRuntime.reminders
   result.nativeCtx.schedules = stateRuntime.schedules
   result.nativeCtx.process = stateRuntime.process
@@ -1348,12 +1350,22 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
                                    recallBudget = recallBudget)
   let toolAgentFut = runToolAgent(toolInbox, toolOut, clients)
   sandboxLogLevel(fs, sandboxMode, sandboxImage, sandboxRuntimeCmd, log)
+  var sandboxFault = ""
   if paddockDir.len > 0:
-    logSandboxWorkspaceProbe(
-      process, sandboxMode, paddockDir, sandboxImage, sandboxRuntimeCmd,
-      false, true, log)
+    let probe = probeSandboxPaddock(
+      process, fs, sandboxMode, paddockDir, sandboxImage, sandboxRuntimeCmd,
+      false, true, $epochMs())
+    case probe.kind
+    of spOk:
+      log.info("bash sandbox workspace: writable")
+    of spFailed:
+      log.warn("bash sandbox workspace: write probe failed: " & probe.detail)
+    of spMountMismatch:
+      sandboxFault = probe.detail
+      log.error(probe.detail)
 
   var stateRuntime = newOrchestratorState()
+  stateRuntime.sandboxFault = sandboxFault
   if initialHistory.len > 0:
     ## A rebuilt or restored runtime resumes from the transcript instead of
     ## starting blank. The numbers are kept, and the session counter starts

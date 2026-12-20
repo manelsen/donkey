@@ -26,6 +26,10 @@ import donkey/adapters/process/process_adapter
 
 let testFs = newFsAdapter()
 import donkey/app/native_tools
+import donkey/app/computer_runtime
+import donkey/config/types as cfgTypes
+import donkey/domain/dispatch_pure
+import donkey/ports/dispatch
 import donkey/ports/http
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -55,6 +59,36 @@ proc makeCtxWithMemory(memory: MemoryRuntimePort; uid = UserId("test-user")): Na
 
 proc makeTc(name, inputJson: string): ToolCallRequest =
   ToolCallRequest(id: "call-1", name: name, inputJson: inputJson)
+
+type RecordedProcess = ref object
+  specs: seq[ProcessSpec]
+
+proc recordingProcess(recorded: RecordedProcess): ProcessRuntimePort =
+  ProcessRuntimePort(run: proc(spec: ProcessSpec):
+      Result[ProcessOutput, string] {.gcsafe, raises: [].} =
+    recorded.specs.add spec
+    ok(ProcessOutput(output: "ran\n", exitCode: 0)))
+
+type RecordedDispatch = ref object
+  runOnceSpecs: seq[RunOnceSpec]
+  computerStarts: seq[RunOnceSpec]
+  execs: seq[ExecSpec]
+
+proc recordingDispatch(recorded: RecordedDispatch): DispatchPort =
+  DispatchPort(
+    runOnce: proc(spec: RunOnceSpec):
+        Result[RunOnceOutcome, string] {.gcsafe, raises: [].} =
+      recorded.runOnceSpecs.add spec
+      ok(RunOnceOutcome(output: "ok\n", exitCode: 0)),
+    computerStart: proc(spec: RunOnceSpec):
+        Result[string, string] {.gcsafe, raises: [].} =
+      recorded.computerStarts.add spec
+      ok("computer-id"),
+    exec: proc(spec: ExecSpec):
+        Result[RunOnceOutcome, string] {.gcsafe, raises: [].} =
+      recorded.execs.add spec
+      ok(RunOnceOutcome(output: "ok\n", exitCode: 0)),
+  )
 
 proc mockHttp(status: int; body: string; errMsg = ""): HttpRuntimePort =
   HttpRuntimePort(
@@ -882,6 +916,82 @@ permissions = ["--allow-net=clawhub.ai"]
       let r   = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
       check r.handled
       check r.text.contains(paddock)
+
+    test "bash is refused while the sandbox fault is set":
+      let recorded = RecordedProcess()
+      var ctx = ctxWithPaddock(paddock)
+      ctx.process = recordingProcess(recorded)
+      ctx.sandboxFault = "bash sandbox mount mismatch: the OCI runtime mounted another directory"
+      let tc = makeTc("bash", """{"command":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check r.resultKind == trkOperationalError
+      check r.text == ctx.sandboxFault
+      check recorded.specs.len == 0
+
+    test "bash reaches the process port when the sandbox fault is empty":
+      let recorded = RecordedProcess()
+      var ctx = ctxWithPaddock(paddock)
+      ctx.process = recordingProcess(recorded)
+      let tc = makeTc("bash", """{"command":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check recorded.specs.len == 1
+
+    test "bash inside the person's computer is refused while the sandbox fault is set":
+      let recorded = RecordedDispatch()
+      var ctx = ctxWithPaddock(paddock)
+      ctx.sandboxMode = cfgTypes.smOci
+      ctx.computers = newComputerRuntime(recordingDispatch(recorded),
+                                         idleTimeoutMs = 900_000,
+                                         maxRunning = 4, image = "alpine")
+      ctx.sandboxFault = "bash sandbox mount mismatch: the OCI runtime mounted another directory"
+      let tc = makeTc("bash", """{"command":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check r.resultKind == trkOperationalError
+      check r.text == ctx.sandboxFault
+      check recorded.computerStarts.len == 0
+      check recorded.execs.len == 0
+
+    test "bash inside the person's computer runs when the sandbox fault is empty":
+      let recorded = RecordedDispatch()
+      var ctx = ctxWithPaddock(paddock)
+      ctx.sandboxMode = cfgTypes.smOci
+      ctx.computers = newComputerRuntime(recordingDispatch(recorded),
+                                         idleTimeoutMs = 900_000,
+                                         maxRunning = 4, image = "alpine")
+      let tc = makeTc("bash", """{"command":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check r.resultKind == trkOutput
+      check recorded.computerStarts.len == 1
+      check recorded.execs.len == 1
+
+    test "execute_code is refused while the sandbox fault is set":
+      let recorded = RecordedDispatch()
+      var ctx = ctxWithPaddock(paddock)
+      ctx.sandboxMode = cfgTypes.smOci
+      ctx.dispatch = recordingDispatch(recorded)
+      ctx.sandboxFault = "bash sandbox mount mismatch: the OCI runtime mounted another directory"
+      let tc = makeTc("execute_code", """{"language":"shell","code":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check r.resultKind == trkOperationalError
+      check r.text == ctx.sandboxFault
+      check recorded.runOnceSpecs.len == 0
+
+    test "execute_code reaches the run-once dispatch when the sandbox fault is empty":
+      let recorded = RecordedDispatch()
+      var ctx = ctxWithPaddock(paddock)
+      ctx.sandboxMode = cfgTypes.smOci
+      ctx.dispatch = recordingDispatch(recorded)
+      let tc = makeTc("execute_code", """{"language":"shell","code":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check r.resultKind == trkOutput
+      check recorded.runOnceSpecs.len == 1
+      check recorded.runOnceSpecs[0].mounts[0].source == paddock
 
     test "legacy unix-like tools are no longer dispatched":
       let ctx = ctxWithPaddock(paddock)

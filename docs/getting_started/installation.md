@@ -160,26 +160,63 @@ DONKEY_HTTP_PORT=0 ./donkey start
 
 ## OCI Container
 
-```bash
-docker build -t donkey .
+The supported container setup is the compose file at the root of the
+repository:
 
+```bash
+docker compose up -d --build
+```
+
+Running on the host (the methods above) is still the recommended setup. Read
+the two notes below before choosing the container.
+
+### The state path is the same inside and outside
+
+The compose file mounts `${HOME}/.donkey` at the same absolute path inside the
+container and sets `DONKEY_HOME` to it. This is required, not cosmetic. The
+sandboxed tools (`bash`, code execution) start sibling containers through the
+host's runtime socket, and the host resolves the paths they bind-mount. A state
+directory mounted at a different path inside the container makes the host mount
+a directory that is not the paddock.
+
+Donkey checks this when a session starts: it writes a value into the paddock
+and reads it back from inside the sandbox. When the two do not match, the log
+shows `bash sandbox mount mismatch` and the sandboxed tools refuse to run until
+the paths agree.
+
+If you write your own `docker run`, keep both sides equal:
+
+```bash
 docker run -d \
   --name donkey \
-  -v ~/.donkey:/home/donkey/.donkey \
-  -v ~/.config/donkey:/home/donkey/.config/donkey \
+  -v "$HOME/.donkey:$HOME/.donkey" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e DONKEY_HOME="$HOME/.donkey" \
+  -p 8080:8080 \
   donkey
 ```
 
-Use a non-root runtime setup so host-mounted state does not become `root`-owned.
+### The runtime socket is root on the host
 
-This is primarily a packaging path. The default operational story on a Linux
-host is still:
+The container needs `/var/run/docker.sock` to start the sandbox containers.
+Whoever controls that socket can start a container that mounts the host's
+filesystem, so a compromised Donkey process in this setup is root on the host.
+The sandbox containers themselves do not receive the socket.
 
-```bash
-nimble build
-./donkey setup
-./donkey start
+The process in the image runs as root, and the entrypoint takes ownership of
+the state directory: files under `~/.donkey` become `root`-owned on the host.
+
+To avoid both, run Donkey on the host as a dedicated user, with rootless Podman
+as the sandbox runtime:
+
+```toml
+[sandbox]
+mode = "oci"
+runtime = "podman"
 ```
+
+Rootless Podman has no privileged daemon: a sandbox container is a process of
+the user that runs Donkey.
 
 ## Troubleshooting
 

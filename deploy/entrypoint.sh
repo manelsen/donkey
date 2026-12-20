@@ -20,7 +20,7 @@ if [ -n "$SPACE_HINT" ] || [ -d /data ]; then
     echo "donkey entrypoint: generated DONKEY_HTTP_TOKEN=$DONKEY_HTTP_TOKEN" >&2
   fi
 else
-  DEFAULT_STATE_DIR="/root/.donkey"
+  DEFAULT_STATE_DIR="${DONKEY_HOME:-/root/.donkey}"
 fi
 
 if [ -n "${DONKEY_CONFIG_PATH:-}" ]; then

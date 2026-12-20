@@ -1,8 +1,5 @@
 [donkey]
-home = "/root/.donkey"
-paddocks = "/root/.donkey/paddocks"
 log_level = "info"
-log_file = "/root/.donkey/donkey.log"
 default_provider = "zai-coding"
 default_model = "glm-4.7"
 
