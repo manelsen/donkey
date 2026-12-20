@@ -352,8 +352,9 @@ func shouldFallbackOci*(output: string; runtimeCmd = "docker"): bool {.gcsafe, r
 func sandboxMountMismatchDetail(paddock: string): string {.gcsafe, raises: [].} =
   SandboxMountMismatchPrefix & "the OCI runtime mounted another directory for '" &
     paddock & "'. This happens when Donkey runs in a container and uses the " &
-    "host's runtime socket, because the path is resolved on the host. bash is " &
-    "disabled until the paddock has the same path on both sides."
+    "host's runtime socket, because the path is resolved on the host. bash and " &
+    "the other sandboxed tools are disabled until the paddock has the same path " &
+    "on both sides."
 
 proc probeSandboxPaddock*(process: ProcessRuntimePort; fs: FsRuntimePort;
                           mode: SandboxMode; paddock, image, runtimeCmd: string;

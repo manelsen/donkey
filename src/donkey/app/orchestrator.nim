@@ -175,7 +175,7 @@ type OrchestratorState = object
   subagents*:     SubagentManager
   stopGeneration*: uint64
   sessionId*:     string
-  sandboxFault*:  string ## a bash sandbox mount mismatch found at startup
+  sandboxFault*:  string ## a sandbox mount mismatch found at startup
   journal*:       TurnJournalPort ## turns in flight, for resuming after a crash
   botPersonas*:   BotPersonas     ## the operator's personas for `[[bots]]` (E3)
   turnId*:        string          ## the journal id of the turn running now

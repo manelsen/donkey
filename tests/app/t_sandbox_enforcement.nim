@@ -178,6 +178,7 @@ proc runTests*() =
         smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
       check res.kind == spMountMismatch
       check "/tmp/paddock" in res.detail
+      check "bash and the other sandboxed tools are disabled" in res.detail
       check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
 
     test "different content with exit 0 is spMountMismatch":

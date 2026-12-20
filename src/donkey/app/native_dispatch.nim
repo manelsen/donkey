@@ -343,6 +343,8 @@ proc executeShellNativeTool(tc: ToolCallRequest;
   of BashToolName:
     let bashCtx = parseBashContext(j).valueOr:
       return handledError(error)
+    if ctx.sandboxFault.len > 0:
+      return handledError(ctx.sandboxFault)
     if ctx.computers != nil and ctx.sandboxMode == smOci:
       ## E27.2/C2: com o computador da pessoa ligado, o shell roda DENTRO
       ## dele — o que um `bash` cria o próximo lê (volume persistente), e
@@ -364,8 +366,6 @@ proc executeShellNativeTool(tc: ToolCallRequest;
       if run.truncated:
         text.add "\n[output truncated]"
       return handledText(text)
-    if ctx.sandboxFault.len > 0:
-      return handledError(ctx.sandboxFault)
     return handledOutcome(sandboxBash(ctx.process, ctx.fs, bashCtx.command, ctx.paddockDir,
                         ctx.sandboxMode, ctx.sandboxImage, ctx.sandboxRuntimeCmd,
                         ctx.sandboxAllowHostFallback, ctx.sandboxAllowNetwork,
@@ -766,6 +766,8 @@ proc executeCodeNativeTool(tc: ToolCallRequest;
                           ): Future[NativeToolResult] {.async.} =
   if tc.name != ExecuteCodeToolName:
     return NativeToolResult(handled: false)
+  if ctx.sandboxFault.len > 0:
+    return handledError(ctx.sandboxFault)
   let cfg = codeConfigFromEnv(ctx.env, ctx.sandboxMode,
                               ctx.sandboxRuntimeCmd).valueOr:
     return handledError(error)
