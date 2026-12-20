@@ -260,5 +260,41 @@ proc runTests*() =
       check calls.writes.len == 0
       check calls.removes.len == 0
 
+    test "image pull lines before the nonce with exit 0 are spOk":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls,
+          "Unable to find image 'alpine:latest' locally\n" &
+          "Pull complete\nnonce-123\n", 0),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spOk
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+    test "image pull lines and a missing probe file with exit 1 are spMountMismatch":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls,
+          "Unable to find image 'alpine:latest' locally\n" &
+          "Pull complete\n" &
+          "cat: can't open '.donkey-mount-probe': No such file or directory\n", 1),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spMountMismatch
+      check "/tmp/paddock" in res.detail
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
+    test "an unrelated failure with no nonce is spFailed":
+      let calls = ProbeCalls()
+      let res = probeSandboxPaddock(
+        fakeProbeProcess(calls,
+          "sh: line 1: something else went wrong\n", 1),
+        fakeProbeFs(calls),
+        smOci, "/tmp/paddock", "alpine", "docker", false, true, "nonce-123")
+      check res.kind == spFailed
+      check "something else went wrong" in res.detail
+      check "[exit 1]" in res.detail
+      check calls.removes == @["/tmp/paddock/.donkey-mount-probe"]
+
 when isMainModule:
   runTests()

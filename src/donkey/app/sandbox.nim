@@ -387,23 +387,31 @@ proc probeSandboxPaddock*(process: ProcessRuntimePort; fs: FsRuntimePort;
   if isDockerPermissionError(ranOut.output, runtimeCmd):
     return SandboxProbeResult(kind: spFailed,
                               detail: dockerPermissionHint(runtimeCmd))
+  var sawNonce = false
+  for line in ranOut.output.splitLines():
+    if line.strip == nonce:
+      sawNonce = true
+      break
+  if sawNonce:
+    if ranOut.exitCode != 0:
+      return SandboxProbeResult(
+        kind: spFailed,
+        detail: formatSandboxResult(ranOut.output, ranOut.exitCode))
+    return SandboxProbeResult(kind: spOk)
+  if SandboxMountProbeFile in ranOut.output:
+    return SandboxProbeResult(kind: spMountMismatch,
+                              detail: sandboxMountMismatchDetail(paddock))
   if ranOut.exitCode in [125, 126, 127] or
       shouldFallbackOci(ranOut.output, runtimeCmd):
     return SandboxProbeResult(
       kind: spFailed,
       detail: formatSandboxResult(ranOut.output, ranOut.exitCode))
-  var firstLine = ""
-  let lines = ranOut.output.splitLines()
-  if lines.len > 0:
-    firstLine = lines[0]
-  if ranOut.exitCode != 0 and firstLine == nonce:
-    return SandboxProbeResult(
-      kind: spFailed,
-      detail: formatSandboxResult(ranOut.output, ranOut.exitCode))
-  if ranOut.exitCode != 0 or ranOut.output.strip != nonce:
+  if ranOut.exitCode == 0:
     return SandboxProbeResult(kind: spMountMismatch,
                               detail: sandboxMountMismatchDetail(paddock))
-  SandboxProbeResult(kind: spOk)
+  SandboxProbeResult(
+    kind: spFailed,
+    detail: formatSandboxResult(ranOut.output, ranOut.exitCode))
 
 proc runSandboxWorker*(process: ProcessRuntimePort; paddock, cmd: string): int
                       {.gcsafe, raises: [].} =
