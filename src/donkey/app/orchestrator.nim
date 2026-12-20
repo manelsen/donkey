@@ -175,7 +175,7 @@ type OrchestratorState = object
   subagents*:     SubagentManager
   stopGeneration*: uint64
   sessionId*:     string
-  sandboxFault*:  string ## a sandbox mount mismatch found at startup
+  sandboxGate*:   SandboxGate ## shared session sandbox mount gate
   journal*:       TurnJournalPort ## turns in flight, for resuming after a crash
   botPersonas*:   BotPersonas     ## the operator's personas for `[[bots]]` (E3)
   turnId*:        string          ## the journal id of the turn running now
@@ -378,7 +378,7 @@ proc prepareUserTurnSetup(globalOutbox: AsyncQueue[OutboundMessage];
     tools, log,
     paddockDir, sandboxMode, sandboxRuntimeCmd, sandboxImage)
   result.nativeCtx.replyTo = msg.replyTo
-  result.nativeCtx.sandboxFault = stateRuntime.sandboxFault
+  result.nativeCtx.sandboxGate = stateRuntime.sandboxGate
   result.nativeCtx.reminders = stateRuntime.reminders
   result.nativeCtx.schedules = stateRuntime.schedules
   result.nativeCtx.process = stateRuntime.process
@@ -1350,7 +1350,7 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
                                    recallBudget = recallBudget)
   let toolAgentFut = runToolAgent(toolInbox, toolOut, clients)
   sandboxLogLevel(fs, sandboxMode, sandboxImage, sandboxRuntimeCmd, log)
-  var sandboxFault = ""
+  let sandboxGate = SandboxGate()
   if paddockDir.len > 0:
     let probe = probeSandboxPaddock(
       process, fs, sandboxMode, paddockDir, sandboxImage, sandboxRuntimeCmd,
@@ -1360,12 +1360,14 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
       log.info("bash sandbox workspace: writable")
     of spFailed:
       log.warn("bash sandbox workspace: write probe failed: " & probe.detail)
+      if sandboxMode == smOci:
+        sandboxGate.unverified = true
     of spMountMismatch:
-      sandboxFault = probe.detail
+      sandboxGate.fault = probe.detail
       log.error(probe.detail)
 
   var stateRuntime = newOrchestratorState()
-  stateRuntime.sandboxFault = sandboxFault
+  stateRuntime.sandboxGate = sandboxGate
   if initialHistory.len > 0:
     ## A rebuilt or restored runtime resumes from the transcript instead of
     ## starting blank. The numbers are kept, and the session counter starts

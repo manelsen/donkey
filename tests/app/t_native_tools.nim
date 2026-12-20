@@ -26,10 +26,12 @@ import donkey/adapters/process/process_adapter
 
 let testFs = newFsAdapter()
 import donkey/app/native_tools
+import donkey/app/sandbox
 import donkey/app/computer_runtime
 import donkey/config/types as cfgTypes
 import donkey/domain/dispatch_pure
 import donkey/ports/dispatch
+import donkey/ports/fs
 import donkey/ports/http
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -68,6 +70,39 @@ proc recordingProcess(recorded: RecordedProcess): ProcessRuntimePort =
       Result[ProcessOutput, string] {.gcsafe, raises: [].} =
     recorded.specs.add spec
     ok(ProcessOutput(output: "ran\n", exitCode: 0)))
+
+type GateProbe = ref object
+  writes: seq[(string, string)]
+  removes: seq[string]
+  probeRuns: seq[ProcessSpec]
+  commandRuns: seq[ProcessSpec]
+  probeOutput: string
+  probeExit: int
+
+proc gateProbeFs(p: GateProbe): FsRuntimePort =
+  result = unavailableFs()
+  result.writeFile = proc(path, content: string): Result[void, string]
+                          {.gcsafe, raises: [].} =
+    p.writes.add (path, content)
+    ok()
+  result.remove = proc(path: string; recursive: bool): Result[void, string]
+                       {.gcsafe, raises: [].} =
+    p.removes.add path
+    ok()
+
+proc gateProbeProcess(p: GateProbe; echoNonce = false): ProcessRuntimePort =
+  ProcessRuntimePort(run: proc(spec: ProcessSpec):
+      Result[ProcessOutput, string] {.gcsafe, raises: [].} =
+    if SandboxMountProbeFile in spec.command:
+      p.probeRuns.add spec
+      if echoNonce:
+        let written = if p.writes.len > 0: p.writes[^1][1] else: ""
+        ok(ProcessOutput(output: written, exitCode: 0))
+      else:
+        ok(ProcessOutput(output: p.probeOutput, exitCode: p.probeExit))
+    else:
+      p.commandRuns.add spec
+      ok(ProcessOutput(output: "ran\n", exitCode: 0)))
 
 type RecordedDispatch = ref object
   runOnceSpecs: seq[RunOnceSpec]
@@ -921,12 +956,13 @@ permissions = ["--allow-net=clawhub.ai"]
       let recorded = RecordedProcess()
       var ctx = ctxWithPaddock(paddock)
       ctx.process = recordingProcess(recorded)
-      ctx.sandboxFault = "bash sandbox mount mismatch: the OCI runtime mounted another directory"
+      ctx.sandboxGate = SandboxGate(
+        fault: "bash sandbox mount mismatch: the OCI runtime mounted another directory")
       let tc = makeTc("bash", """{"command":"echo hi"}""")
       let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
       check r.handled
       check r.resultKind == trkOperationalError
-      check r.text == ctx.sandboxFault
+      check r.text == ctx.sandboxGate.fault
       check recorded.specs.len == 0
 
     test "bash reaches the process port when the sandbox fault is empty":
@@ -945,12 +981,13 @@ permissions = ["--allow-net=clawhub.ai"]
       ctx.computers = newComputerRuntime(recordingDispatch(recorded),
                                          idleTimeoutMs = 900_000,
                                          maxRunning = 4, image = "alpine")
-      ctx.sandboxFault = "bash sandbox mount mismatch: the OCI runtime mounted another directory"
+      ctx.sandboxGate = SandboxGate(
+        fault: "bash sandbox mount mismatch: the OCI runtime mounted another directory")
       let tc = makeTc("bash", """{"command":"echo hi"}""")
       let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
       check r.handled
       check r.resultKind == trkOperationalError
-      check r.text == ctx.sandboxFault
+      check r.text == ctx.sandboxGate.fault
       check recorded.computerStarts.len == 0
       check recorded.execs.len == 0
 
@@ -973,12 +1010,13 @@ permissions = ["--allow-net=clawhub.ai"]
       var ctx = ctxWithPaddock(paddock)
       ctx.sandboxMode = cfgTypes.smOci
       ctx.dispatch = recordingDispatch(recorded)
-      ctx.sandboxFault = "bash sandbox mount mismatch: the OCI runtime mounted another directory"
+      ctx.sandboxGate = SandboxGate(
+        fault: "bash sandbox mount mismatch: the OCI runtime mounted another directory")
       let tc = makeTc("execute_code", """{"language":"shell","code":"echo hi"}""")
       let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
       check r.handled
       check r.resultKind == trkOperationalError
-      check r.text == ctx.sandboxFault
+      check r.text == ctx.sandboxGate.fault
       check recorded.runOnceSpecs.len == 0
 
     test "execute_code reaches the run-once dispatch when the sandbox fault is empty":
@@ -992,6 +1030,87 @@ permissions = ["--allow-net=clawhub.ai"]
       check r.resultKind == trkOutput
       check recorded.runOnceSpecs.len == 1
       check recorded.runOnceSpecs[0].mounts[0].source == paddock
+
+    test "unverified gate probes and refuses bash on a missing probe file":
+      let probe = GateProbe(
+        probeOutput: "cat: .donkey-mount-probe: No such file or directory\n",
+        probeExit: 1)
+      var logEntries: seq[LogEntry] = @[]
+      let testSink: LogSink = proc(entry: LogEntry) {.gcsafe.} =
+        {.cast(gcsafe).}: logEntries.add(entry)
+      var ctx = ctxWithPaddock(paddock)
+      ctx.log = newLogger("test.gate", lvlError, testSink)
+      ctx.sandboxMode = cfgTypes.smOci
+      ctx.sandboxImage = "alpine"
+      ctx.sandboxRuntimeCmd = "docker"
+      ctx.fs = gateProbeFs(probe)
+      ctx.process = gateProbeProcess(probe)
+      let gate = SandboxGate(unverified: true)
+      ctx.sandboxGate = gate
+      let tc = makeTc("bash", """{"command":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check r.resultKind == trkOperationalError
+      check r.text == gate.fault
+      check SandboxMountMismatchPrefix in r.text
+      check paddock in r.text
+      check probe.probeRuns.len == 1
+      check probe.commandRuns.len == 0
+      check probe.writes.len == 1
+      check probe.writes[0][0] == paddock / SandboxMountProbeFile
+      check logEntries.len == 1
+      check logEntries[0].level == lvlError
+      check "bash sandbox mount mismatch" in logEntries[0].message
+      let r2 = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r2.handled
+      check r2.resultKind == trkOperationalError
+      check r2.text == gate.fault
+      check probe.probeRuns.len == 1
+      check logEntries.len == 1
+
+    test "unverified gate verifies bash when the nonce is echoed and does not probe again":
+      let probe = GateProbe()
+      var ctx = ctxWithPaddock(paddock)
+      ctx.sandboxMode = cfgTypes.smOci
+      ctx.sandboxImage = "alpine"
+      ctx.sandboxRuntimeCmd = "docker"
+      ctx.fs = gateProbeFs(probe)
+      ctx.process = gateProbeProcess(probe, echoNonce = true)
+      let gate = SandboxGate(unverified: true)
+      ctx.sandboxGate = gate
+      let tc = makeTc("bash", """{"command":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check r.resultKind == trkOutput
+      check gate.unverified == false
+      check probe.probeRuns.len == 1
+      check probe.commandRuns.len == 1
+      let r2 = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r2.handled
+      check r2.resultKind == trkOutput
+      check probe.probeRuns.len == 1
+      check probe.commandRuns.len == 2
+
+    test "unverified gate attempts bash on probe exit 125 and stays unverified":
+      let probe = GateProbe(
+        probeOutput: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n",
+        probeExit: 125)
+      var ctx = ctxWithPaddock(paddock)
+      ctx.sandboxMode = cfgTypes.smOci
+      ctx.sandboxImage = "alpine"
+      ctx.sandboxRuntimeCmd = "docker"
+      ctx.fs = gateProbeFs(probe)
+      ctx.process = gateProbeProcess(probe)
+      let gate = SandboxGate(unverified: true)
+      ctx.sandboxGate = gate
+      let tc = makeTc("bash", """{"command":"echo hi"}""")
+      let r = waitFor executeNativeTool(tc, ctx, newSessionState(), newHistory())
+      check r.handled
+      check r.resultKind == trkOutput
+      check gate.unverified == true
+      check gate.fault == ""
+      check probe.probeRuns.len == 1
+      check probe.commandRuns.len == 1
 
     test "legacy unix-like tools are no longer dispatched":
       let ctx = ctxWithPaddock(paddock)

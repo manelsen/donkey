@@ -100,7 +100,7 @@ type
     sandboxAllowHostFallback*: bool
     sandboxAllowNetwork*: bool
     sandboxReadOnlyRootfs*: bool
-    sandboxFault*: string  ## a mount mismatch found at startup: sandboxed tools are refused; empty = none
+    sandboxGate*: SandboxGate  ## shared session gate: stored fault or unverified mount probe
     ## Subagent policy. `restrictTools=false` is the normal parent session;
     ## a child sets it to true and only the listed names may execute.
     restrictTools*: bool
