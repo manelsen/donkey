@@ -3,6 +3,7 @@
 ## Every case below is the behaviour the hardcoded `case` had before US-001.
 
 import std/[os, strutils, unittest]
+import donkey/adapters/state/installation_id
 import donkey/app/credential_runtime
 import donkey/app/session_bootstrap
 import donkey/core/pipeops
@@ -58,6 +59,33 @@ proc runTests*() =
       setCredentialForTest("OPENAI_API_KEY", "k")
       let spec = specFor("openai", model = "gpt-custom")
       check spec.modelName == "gpt-custom"
+
+    test "the opencode session id is stable, persisted and carries no key":
+      ## The gateway routes by this id and rejects the request without it.
+      ## It must survive a restart and must not be a function of the
+      ## credential: a digest of the key would be a fingerprint to verify
+      ## guesses against, and rotating the key would move the route.
+      let root = getTempDir() / "donkey-opencode-session-spec"
+      removeDir(root)
+      defer:
+        removeDir(root)
+        clearEnv()
+      clearEnv()
+      useOpenCodeSessionResolver(opencodeSessionIdAt)
+      setCredentialForTest("DONKEY_HOME", root)
+      setCredentialForTest("OPENCODE_API_KEY", "key-a")
+
+      let first = specFor("opencode-go")
+      check first.sessionId.startsWith("donkey-")
+      check not first.sessionId.contains("key-a")
+      ## persisted: the next turn (or a restart) reads the same id back
+      check readFile(root / OpenCodeSessionFile).strip() == first.sessionId
+      ## another credential is the same installation: same id
+      setCredentialForTest("OPENCODE_API_KEY", "key-b")
+      check specFor("opencode-go").sessionId == first.sessionId
+      ## the operator can pin it instead of using the generated one
+      setCredentialForTest("OPENCODE_SESSION_ID", "pinned-42")
+      check specFor("opencode-go").sessionId == "pinned-42"
 
     test "opencode and opencode-go resolve to the same provider":
       setCredentialForTest("OPENCODE_API_KEY", "k")

@@ -146,6 +146,14 @@ proc martllmProfileAt(endpoint: string): CompatProfileFn =
 proc freeaiProfileAt(endpoint: string): CompatProfileFn =
   result = proc(): CompatProfile {.gcsafe.} = freeaiCompatProfileAt(endpoint)
 
+proc opencodeGoProfileAt(endpoint, sessionId: string): CompatProfileFn =
+  result = proc(): CompatProfile {.gcsafe.} =
+    opencodeGoCompatProfileAt(endpoint, sessionId)
+
+proc zenProfileAt(endpoint, sessionId: string): CompatProfileFn =
+  result = proc(): CompatProfile {.gcsafe.} =
+    zenCompatProfileAt(endpoint, sessionId)
+
 proc azureProfileAt(endpoint: string): CompatProfileFn =
   result = proc(): CompatProfile {.gcsafe.} = azureCompatProfileAt(endpoint)
 
@@ -267,11 +275,15 @@ proc buildProviderBundle*(spec: ProviderSpec; http: HttpRuntimePort
   of "opencode-go":
     let rawModel = if spec.modelName.len > 0: spec.modelName
                    else: providerDefaultModelFor("opencode-go")
-    let adapter = newOpenAIAdapter(
+    ## The gateway answers 400 MissingSessionID without `x-opencode-session`,
+    ## so the header travels in the profile like every other deviation.
+    let adapter = newCompatAdapter(
       spec.apiKey,
       model = stripProviderPrefix(rawModel),
-      endpoint = providerEndpointFor("opencode-go"),
       providerName = "OpenCode Go",
+      profileFn = opencodeGoProfileAt(providerEndpointFor("opencode-go", spec.baseUrl),
+                                      spec.sessionId),
+      http = http,
     )
     ProviderBundle(
       completeFn: makeFn(adapter),
@@ -280,11 +292,14 @@ proc buildProviderBundle*(spec: ProviderSpec; http: HttpRuntimePort
   of "zen":
     let rawModel = if spec.modelName.len > 0: spec.modelName
                    else: providerDefaultModelFor("zen")
-    let adapter = newOpenAIAdapter(
+    ## Same gateway family as OpenCode Go: it expects the session header too.
+    let adapter = newCompatAdapter(
       spec.apiKey,
       model = stripProviderPrefix(rawModel),
-      endpoint = providerEndpointFor("zen"),
       providerName = "OpenCode Zen",
+      profileFn = zenProfileAt(providerEndpointFor("zen", spec.baseUrl),
+                               spec.sessionId),
+      http = http,
     )
     ProviderBundle(
       completeFn: makeFn(adapter),

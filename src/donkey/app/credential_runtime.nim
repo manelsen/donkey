@@ -12,7 +12,7 @@
 ## it: gcsafe with no lock and no cast. Another thread would see no keys;
 ## `ThreadOwner` logs such a use instead of letting it pass as "no credential".
 
-import std/[options, sets, strutils, tables]
+import std/[options, os, sets, strutils, tables]
 import ../core/pipeops
 import ../core/providers/credential_pool
 import ../core/providers/smart_routing
@@ -170,6 +170,42 @@ proc descriptorBaseUrl*(d: ProviderDescriptor): string {.gcsafe, raises: [].} =
     if region.len == 0: region = credentialValue("AWS_DEFAULT_REGION")
     return bedrockRuntimeUrl(region)
   if d.baseUrlEnv.len == 0: "" else: credentialValue(d.baseUrlEnv)
+
+type
+  OpenCodeSessionResolver* = proc(root, pinned: string): string {.gcsafe, raises: [].}
+    ## Reads or draws the OpenCode gateway id under `root`; the file lives in an
+    ## adapter, and the composition root injects it. App code reaches the disk
+    ## through ports only (tests/architecture/t_app_raw_io).
+
+var gOpenCodeSessionResolver {.threadvar.}: OpenCodeSessionResolver
+
+proc useOpenCodeSessionResolver*(resolver: OpenCodeSessionResolver)
+                                 {.gcsafe, raises: [].} =
+  ## Installs the resolver the composition root wires
+  ## (`adapters/state/installation_id`). App code never imports the adapter:
+  ## app and ports must not reach `adapters/` directly
+  ## (scripts/check_boundaries.sh).
+  if gCredentialsOwner.isOwner("provider credentials"):
+    gOpenCodeSessionResolver = resolver
+
+proc opencodeGatewaySession*(): string {.gcsafe, raises: [].} =
+  ## The opaque id `x-opencode-session` carries. The opencode.ai gateway
+  ## answers `400 MissingSessionID` without it and routes/caches by it, so the
+  ## value has to be stable between requests. `OPENCODE_SESSION_ID` (from the
+  ## installed snapshot) pins it; otherwise the wired resolver reads or draws
+  ## the id kept under `$DONKEY_HOME/opencode-session`.
+  ##
+  ## Never derived from the API key: a digest of the credential is a stable
+  ## fingerprint an observer could verify guesses against, and rotating the key
+  ## would silently move the route. Empty when nothing is wired, or when
+  ## nothing could be read or drawn: the profile then omits the header instead
+  ## of inventing one per request.
+  let resolver = gOpenCodeSessionResolver
+  if resolver == nil:
+    return ""
+  let home = credentialValue("DONKEY_HOME").strip()
+  let root = if home.len > 0: home else: getHomeDir() / ".donkey"
+  resolver(root, credentialValue("OPENCODE_SESSION_ID").strip())
 
 proc awsCredentialValue*(name: string): string {.gcsafe, raises: [].} =
   ## Bedrock's IAM credentials, read from the installed snapshot.

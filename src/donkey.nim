@@ -18,6 +18,7 @@ import donkey/infra/thread_handle
 import donkey/infra/allocator
 import donkey/app/route_health
 import donkey/app/command_dispatch
+import donkey/adapters/state/installation_id
 import donkey/adapters/state/route_health_file
 import donkey/app/daemon_endpoints
 import donkey/adapters/filesystem/subagent_workspace
@@ -1913,6 +1914,9 @@ proc main =
   ## Provider keys and the presence checks of /about and /doctor read the
   ## snapshot installed here, on the loop thread that uses them.
   useCredentials(cfg.env)
+  ## The OpenCode gateway id lives next to the state; the app layer resolves it
+  ## through this injected adapter (app and ports never import adapters).
+  useOpenCodeSessionResolver(opencodeSessionIdAt)
   useA2aAgents(cfg.a2aAgents)   ## E13.4: whom delegate_to_agent may call
   ## Native tools that await I/O (github, git_inspect) run it on the
   ## blocking executor through these, never on the loop.

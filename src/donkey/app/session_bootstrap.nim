@@ -137,6 +137,9 @@ proc buildProviderSpec*(prefs: ProviderPrefs): ProviderSpec {.gcsafe, raises: []
       if descriptor.id == "bedrock": awsCredentialValue("AWS_SECRET_ACCESS_KEY") else: "",
     awsSessionToken:
       if descriptor.id == "bedrock": awsCredentialValue("AWS_SESSION_TOKEN") else: "",
+    sessionId:
+      if descriptor.id in ["opencode-go", "zen"]: opencodeGatewaySession()
+      else: "",
   )
 
 proc buildProviderBundle*(preferencesMd: string;

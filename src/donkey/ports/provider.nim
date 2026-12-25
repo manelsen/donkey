@@ -23,6 +23,9 @@ type
     awsAccessKeyId*:     string  ## Bedrock IAM credentials (SigV4); empty
     awsSecretAccessKey*: string  ## for every other provider
     awsSessionToken*:    string
+    sessionId*:          string   ## opaque per-installation id for gateways
+                                  ## that require one (OpenCode); resolved by
+                                  ## the app layer, never a credential
 
   ModelCatalogEntry* = object
     providerName*: string
