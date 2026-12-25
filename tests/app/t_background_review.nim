@@ -56,6 +56,24 @@ proc runTests*() =
       check "USER: deploy the API" in s.requests[0].messages[0].text
       check "skill_manage" in s.requests[0].system
 
+    test "explicit personal model selection overrides the auxiliary review route":
+      let p = paddock()
+      let s = Seen()
+      let configured = ReviewSettings(enabled: true, provider: "openrouter", model: "aux")
+      let effective = effectiveReviewSettings(configured,
+        "provider = \"opencode-go\"\nmodel = \"deepseek-v4.1-flash\"")
+      check effective.enabled
+      check effective.provider == "opencode-go"
+      check effective.model == "deepseek-v4.1-flash"
+      check effective.strictRoute
+      check (waitFor runReview(scripted(s, @[CompletionResponse(text: "nothing")]),
+        newFsAdapter(), p, history(), effective, nowMs = 1)).isOk
+      require s.requests.len == 1
+      check s.requests[0].providerOverride == effective.provider
+      check s.requests[0].modelOverride == effective.model
+      check s.requests[0].providerStrict
+      check effectiveReviewSettings(configured, "thinking = \"low\"") == configured
+
     test "only the skill tools run; anything else is refused":
       let p = paddock()
       let model = scripted(Seen(), @[call("bash", %* {"command": "touch " & (p / "pwned")}),

@@ -404,7 +404,7 @@ proc buildAsyncCompleteFn*(preferencesMd: string;
         retriedWithoutImages = true
         attemptReq = withoutInlineImages(attemptReq)
         continue
-      if fallbackCompleteFn != nil:
+      if fallbackCompleteFn != nil and not attemptReq.providerStrict:
         ## If every selection refused the inline image, do not hand that same
         ## image to the fallback: its error (a 503, say) would not look like an
         ## image rejection, and the turn-level retry would never run. Surface
@@ -422,7 +422,7 @@ proc buildFallbackFn*(primary: CompleteFn; fallbacks: seq[CompleteFn]): Complete
   result = proc(req: CompletionRequest): Result[CompletionResponse, string]
                {.gcsafe, raises: [].} =
     let r = primary(req)
-    if r.isOk: return r
+    if r.isOk or req.providerStrict: return r
     for fb in fallbacks:
       let r2 = fb(req)
       if r2.isOk: return r2
@@ -820,46 +820,41 @@ const FluidDeciderSystemPrompt* =
 proc buildFluidDecider*(memory: MemoryRuntimePort;
                         providerRuntimeBuilder: ProviderRuntimeBuilder;
                         auxModel: string;
-                        costPer1mUsd: float = 0.0): FluidDeciderFn {.gcsafe.} =
-  ## E24.2: o decisor de produção — modelo auxiliar barato (auxModel =
-  ## "provider/modelo" de DONKEY_PROACTIVE_MODEL; vazio = a rota da
-  ## pessoa) avaliando UM item vigiado com o contexto dela. Síncrono
-  ## (heartbeat); falha vira decisão vazia (nada sai, item fica).
+                        costPer1mUsd: float = 0.0;
+                        providerDefaults = ProviderDefaults()): FluidDeciderFn {.gcsafe.} =
+  ## Read preferences at every check. The person's /models selection wins
+  ## over the operator's optional auxiliary route. If no selection exists,
+  ## retain the auxiliary default; otherwise use the same instance defaults
+  ## and smart-routing policy as chat. Failure is a quiet decision (item kept).
   if providerRuntimeBuilder == nil or memory.loadContext == nil:
     return nil
   result = proc(userId: UserId; watchText: string): FluidDecision
       {.gcsafe, raises: [].} =
     let ctx = memory.loadContext(userId)
-    var prefsMd = ctx.preferencesMd
-    if auxModel.len > 0:
-      let slash = auxModel.find('/')
-      if slash > 0 and slash < auxModel.len - 1:
-        var lines: seq[string]
-        for line in prefsMd.splitLines:
-          let trimmed = line.strip
-          if trimmed.startsWith("provider") or trimmed.startsWith("model"):
-            continue
-          lines.add line
-        lines.add "provider = \"" & auxModel[0 ..< slash] & "\""
-        lines.add "model = \"" & auxModel[slash + 1 .. ^1] & "\""
-        prefsMd = lines.join("\n")
-    let bundle = try:
-      buildProviderBundle(prefsMd, providerRuntimeBuilder)
-    except Exception:  ## effect boundary: callee raises are unannotated
-      return FluidDecision()
-    if bundle.completeFn == nil:
-      return FluidDecision()
-    var context = ctx.memoryMd.strip
-    if context.len > 2000:
-      context = context[0 ..< 2000]
+    let slash = auxModel.find('/')
+    let reqContext = ctx.memoryMd.strip
+    let context = if reqContext.len > 2000: reqContext[0 ..< 2000] else: reqContext
     let userText = "ITEM: " & watchText &
       (if context.len > 0: "\n\nCONTEXTO DA PESSOA:\n" & context else: "")
+    let req = CompletionRequest(
+      system: FluidDeciderSystemPrompt,
+      messages: @[ChatMessage(role: "user", text: userText)],
+      maxTokens: 200)
     let resp = try:
-      bundle.completeFn(CompletionRequest(
-        system: FluidDeciderSystemPrompt,
-        messages: @[ChatMessage(role: "user", text: userText)],
-        maxTokens: 200))
-    except CatchableError:  ## effect boundary: callee raises are unannotated
+      if not hasExplicitModelSelection(ctx.preferencesMd) and
+         slash > 0 and slash < auxModel.len - 1:
+        let spec = buildProviderSpec(ProviderPrefs(
+          providerName: auxModel[0 ..< slash],
+          modelName: auxModel[slash + 1 .. ^1]))
+        let bundle = providerRuntimeBuilder(spec)
+        if bundle.completeFn == nil: return FluidDecision()
+        bundle.completeFn(req)
+      else:
+        let complete = buildCompleteFn(
+          applyProviderDefaults(ctx.preferencesMd, providerDefaults),
+          providerRuntimeBuilder)
+        complete(req)
+    except Exception:  ## effect boundary: callee raises are unannotated
       return FluidDecision()
     if resp.isErr:
       return FluidDecision()

@@ -1548,7 +1548,8 @@ proc startDaemon(cfg: DonkeyConfig; log: Logger) {.async: (raises: [Exception]).
     let fluidDecider = buildFluidDecider(memory.toRuntimePort(),
                                          buildProviderBundle,
                                          cfg.env.get("DONKEY_PROACTIVE_MODEL").strip,
-                                         envFloatValue(cfg.env, "DONKEY_PROACTIVE_COST_PER_1M_USD", 2.0))
+                                         envFloatValue(cfg.env, "DONKEY_PROACTIVE_COST_PER_1M_USD", 2.0),
+                                         normalizeProviderDefaults(cfg.defaultProvider, cfg.defaultModel))
     let proactiveCostCap = envFloatValue(cfg.env, "DONKEY_PROACTIVE_COST_CAP_USD",
                                        DefaultCostCapUsd)
     let proactiveSend = proc(userId: UserId; text: string):

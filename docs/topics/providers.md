@@ -63,6 +63,23 @@ verification. ZAI Coding, ZAI generic, Gemini and MiniMax currently return only
 which overstates the wiring). OpenRouter and Ollama depend on the upstream
 server or model.
 
+### Model selection for background work
+
+A selection made with `/models <provider> <model>` applies to the person's
+chat, scheduled agent turns, heartbeat turns, proactive watch decisions, and
+background review/curation. It is read from the same preferences; changing
+the selection also changes later scheduled and proactive calls, without
+recreating schedules or restarting the daemon. A concrete selection is strict
+for unattended agent turns: failure is reported instead of silently charging
+another provider. If no personal provider or
+model is selected, the instance defaults apply. The opt-in auxiliary
+`DONKEY_PROACTIVE_MODEL` and `DONKEY_REVIEW_PROVIDER` / `DONKEY_REVIEW_MODEL`
+remain defaults for people without a personal selection.
+
+Specialized media readers, transcription/speech models and explicitly selected
+named agents remain separately configurable. Ordinary reminders that only
+deliver stored text do not need a model.
+
 ### OpenCode Go and Zen session affinity
 
 Donkey identifies itself with its own User-Agent and sends

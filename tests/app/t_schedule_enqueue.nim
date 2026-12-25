@@ -17,9 +17,12 @@
 ## the orchestrator actor is only spawned, never driven.
 
 import std/[os, strutils, tables, unittest]
+import chronos
 import chronos/asyncsync
 import results
 import donkey/app/session_ingress
+import donkey/app/credential_runtime
+import donkey/adapters/filesystem/fs_adapter
 import donkey/ports/access
 import donkey/adapters/memory/md_file
 import donkey/app/session_manager
@@ -87,6 +90,20 @@ proc makeServices(
     http = HttpRuntimePort(),
   )
 
+proc modelRouteBuilder(spec: ProviderSpec): ProviderBundle {.gcsafe, nimcall.} =
+  ## No socket: report the actual spec passed to the provider worker.
+  ProviderBundle(completeFn: proc(req: CompletionRequest):
+      Result[CompletionResponse, string] {.gcsafe, raises: [].} =
+    if spec.modelName == "chat-failed": err("test provider failure")
+    else: ok(CompletionResponse(text: spec.providerName & "/" & spec.modelName)))
+
+proc nextFinal(outbox: AsyncQueue[OutboundMessage]): Future[string] {.async.} =
+  while true:
+    let message = await outbox.get().wait(seconds(5))
+    if message.replyKind == rkFinalAnswer: return message.text
+    if message.replyKind == rkTurnError:
+      raise newException(ValueError, message.text)
+
 proc tempBase(tag: string): string =
   result = getTempDir() / ("donkey_sched_enqueue_" & tag & "_" & $nowMs())
   removeDir(result)
@@ -141,6 +158,53 @@ proc runTests*() =
       check ("[schedule sched-1 fired at " & $FiredAtMs & " ms]") in task.payload
       ## Exactly one ingress context was consumed.
       check msgSeq == 2
+
+    test "existing schedule and heartbeat use the new personal model without a chat turn":
+      let base = tempBase("model-route")
+      defer: removeDir(base)
+      let outbox = newAsyncQueue[OutboundMessage]()
+      var services = makeServices(base, outbox)
+      services.providerRuntimeBuilder = modelRouteBuilder
+      services.fs = newFsAdapter()
+      let userDir = base / "paddocks" / UserIdOk
+      createDir(userDir)
+      writeFile(userDir / "USER.md", "# Existing user")
+      let memory = MdFileAdapter(paddocksDir: base / "paddocks")
+      let uid = UserId(UserIdOk)
+      let firstPrefs = "provider = \"openai\"\nmodel = \"chat-a\"\n"
+      let secondPrefs = "provider = \"deepseek\"\nmodel = \"chat-b\"\n"
+      require memory.savePreferences(uid, firstPrefs).isOk
+      setCredentialForTest("OPENAI_API_KEY", "test-key")
+      setCredentialForTest("DEEPSEEK_API_KEY", "test-key")
+      defer:
+        setCredentialForTest("OPENAI_API_KEY", "")
+        setCredentialForTest("DEEPSEEK_API_KEY", "")
+      var sm: SessionManager
+      sm.init()
+      var msgSeq = 0
+      let schedule = makeSpec()
+      primeSession(sm, services, msgSeq, UserIdOk)
+      defer:
+        if sm.hasSession(uid):
+          sm.get(uid).inbox.addLastNoWait(newCancelMsg())
+          waitFor sleepAsync(milliseconds(20))
+      check (waitFor nextFinal(outbox)) == "openai/chat-a"
+      ## /models saves exactly these two preferences. No intervening chat:
+      ## autonomous dispatch itself must rebuild the old actor on the new route.
+      require memory.savePreferences(uid, secondPrefs).isOk
+      require enqueueScheduledTask(sm, services, msgSeq, schedule, FiredAtMs).isOk
+      check (waitFor nextFinal(outbox)) == "deepseek/chat-b"
+      discard startSessionIngress(sm, InboundMessage(userId: uid,
+        channel: ckTelegram, channelId: "42"), services, msgSeq,
+        tkHeartbeat, "check outstanding tasks")
+      check (waitFor nextFinal(outbox)) == "deepseek/chat-b"
+      ## If the selected provider fails, "ok" from the instance fallback
+      ## must not masquerade as the schedule's answer.
+      require memory.savePreferences(uid,
+        "provider = \"deepseek\"\nmodel = \"chat-failed\"").isOk
+      require enqueueScheduledTask(sm, services, msgSeq, schedule, FiredAtMs + 1000).isOk
+      expect ValueError:
+        discard waitFor nextFinal(outbox)
 
     test "a firing is not recorded as user activity":
       let base = tempBase("activity")

@@ -57,7 +57,7 @@ proc catalog(store: LearnedSkills): string =
       $s.usage.loads & " times)\n" & renderSkillMd(s.doc) & "\n"
 
 proc runCuratorPass*(callModel: AsyncCompleteFn; fs: FsRuntimePort; paddockDir: string;
-                     s: CuratorSettings; nowMs: int64; provider = ""; model = ""):
+                     s: CuratorSettings; nowMs: int64; provider = ""; model = ""; strictRoute = false):
     Future[Result[string, string]] {.async.} =
   let store = newLearnedSkills(fs, paddockDir)
   let skills = store.list()
@@ -74,7 +74,7 @@ proc runCuratorPass*(callModel: AsyncCompleteFn; fs: FsRuntimePort; paddockDir: 
       if store.archive(name, nowMs).isOk: notes.add "archived " & name & " (stale)"
     if store.list().len > 1:
       let merged = await runSkillAgent(callModel, fs, paddockDir, CuratorInstructions,
-        "The skills:\n\n" & catalog(store), provider, model, "curator", nowMs)
+        "The skills:\n\n" & catalog(store), provider, model, "curator", nowMs, strictRoute = strictRoute)
       if merged.isErr: notes.add merged.error
       elif merged.get.strip.toLowerAscii notin ["", "nothing"]: notes.add merged.get.strip
   discard fs.createDir(paddockDir / LearnedSkillsDirName)

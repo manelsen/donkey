@@ -324,7 +324,8 @@ proc reviewAndLog(callModel: AsyncCompleteFn; fs: FsRuntimePort; paddockDir: str
     let curator = curatorSettings(env)
     if curatorDueFor(fs, paddockDir, curator, epochMs()):
       let tended = await runCuratorPass(callModel, fs, paddockDir, curator, epochMs(),
-                                        provider = settings.provider, model = settings.model)
+                                        provider = settings.provider, model = settings.model,
+                                        strictRoute = settings.strictRoute)
       if tended.isErr: log.warn("curator " & uid & ": " & tended.error)
       elif tended.get != "nothing": log.info("curator " & uid & ": " & tended.get)
   except CatchableError as e:
@@ -555,7 +556,8 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
     if onboardingResult.handled:
       return
 
-  let prefs = memory.loadContext(turnSetup.uid).preferencesMd |> parseChannelPrefs
+  let preferencesMd = memory.loadContext(turnSetup.uid).preferencesMd
+  let prefs = parseChannelPrefs(preferencesMd)
   let showReasoning = prefs.reasoning == "on"
 
   var identityLoaded = result.identity.identityLoaded
@@ -616,6 +618,18 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
         turnStreamFactory = StreamFactory()
       log.info($turnSetup.uid & " -> named agent " & agent.name &
                (if agent.provider.len > 0: " (" & agent.provider & ")" else: ""))
+  if msg.taskKind in {tkHeartbeat, tkSchedule} and routeProvider.len == 0 and
+     hasExplicitModelSelection(preferencesMd):
+    let chosen = parseSmartRoutingPrefs(preferencesMd)
+    if chosen.providerName != "auto":
+      # In an unattended task do not silently charge a different provider
+      # when the person chose a concrete model.
+      routeProvider = chosen.providerName
+      routeModel = chosen.modelName
+      routeStrict = true
+      if result.streamRouting.route == nil:
+        turnStreamFactory = StreamFactory()
+
   ## Backtrail classifies the person's message once: its route sets recall's
   ## policy now and decides the pre-search below. A schedule or a heartbeat
   ## is not asking about the conversation.
@@ -929,7 +943,7 @@ proc handleUserTurn(globalOutbox: AsyncQueue[OutboundMessage];
   ## tool calls, a copy of the agent keeps what deserves a skill; spawned, so
   ## the answer never waits for it, and it sees a copy of the history.
   if msg.taskKind == tkUserMsg and asyncCompleteFn != nil:
-    let reviewSettings = reviewSettings(result.env)
+    let reviewSettings = effectiveReviewSettings(reviewSettings(result.env), preferencesMd)
     if reviewSettings.enabled:
       let turnAdded =
         if loopResult.history.len > history.len: loopResult.history[history.len .. ^1]

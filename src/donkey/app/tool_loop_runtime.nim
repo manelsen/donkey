@@ -675,6 +675,12 @@ proc runToolLoop*(globalOutbox: AsyncQueue[OutboundMessage];
         roundFactory =
           if factoryStreamsTools: routeStreamFactory(providerRuntime, route.get)
           else: StreamFactory()
+      elif req.providerStrict:
+        roundFactory = StreamFactory()
+        factoryStreamsTools = false
+    elif req.providerStrict:
+      roundFactory = StreamFactory()
+      factoryStreamsTools = false
     let canStreamToolCalls =
       roundFactory.available and streamSlotAvailable() and factoryStreamsTools
     ## Suppressing tool progress must not disable plain streaming on the
@@ -720,7 +726,7 @@ proc runToolLoop*(globalOutbox: AsyncQueue[OutboundMessage];
         await globalOutbox.put(OutboundMessage(
           userId: uid,
           channel: channel,
-          text: explainProviderError(errorExplainFn, streamedRes.error),
+          text: explainProviderError((if req.providerStrict: nil else: errorExplainFn), streamedRes.error),
           replyTo: replyTo,
           replyKind: rkTurnError,
           bridgeToken: bridgeToken,
@@ -778,7 +784,7 @@ proc runToolLoop*(globalOutbox: AsyncQueue[OutboundMessage];
       await globalOutbox.put(OutboundMessage(
         userId: uid,
         channel: channel,
-        text: explainProviderError(errorExplainFn, resp.error),
+        text: explainProviderError((if req.providerStrict: nil else: errorExplainFn), resp.error),
         replyTo: replyTo,
         replyKind: rkTurnError,
         bridgeToken: bridgeToken,
