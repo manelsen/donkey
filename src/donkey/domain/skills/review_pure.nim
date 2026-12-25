@@ -25,6 +25,7 @@ type
     everyToolCalls*: int
     provider*:       string   ## the auxiliary route; empty = the session's
     model*:          string
+    strictRoute*:    bool     ## concrete personal selection; do not fall back
 
   ReviewCounts* = object
     turns*, toolCalls*: int

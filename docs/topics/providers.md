@@ -63,6 +63,41 @@ verification. ZAI Coding, ZAI generic, Gemini and MiniMax currently return only
 which overstates the wiring). OpenRouter and Ollama depend on the upstream
 server or model.
 
+### Model selection for background work
+
+A selection made with `/models <provider> <model>` applies to the person's
+chat, scheduled agent turns, heartbeat turns, proactive watch decisions, and
+background review/curation. It is read from the same preferences; changing
+the selection also changes later scheduled and proactive calls, without
+recreating schedules or restarting the daemon. A concrete selection is strict
+for unattended agent turns: failure is reported instead of silently charging
+another provider. If no personal provider or
+model is selected, the instance defaults apply. The opt-in auxiliary
+`DONKEY_PROACTIVE_MODEL` and `DONKEY_REVIEW_PROVIDER` / `DONKEY_REVIEW_MODEL`
+remain defaults for people without a personal selection.
+
+Specialized media readers, transcription/speech models and explicitly selected
+named agents remain separately configurable. Ordinary reminders that only
+deliver stored text do not need a model.
+
+### OpenCode Go and Zen session affinity
+
+Donkey identifies itself with its own User-Agent and sends
+`x-opencode-session` on each chat completion/stream. For a live conversation
+the value is derived from its persisted session registry ID and an opaque
+installation namespace. New sessions use different IDs, and resuming a session
+keeps its ID; a credential rotation does not affect it. Independent subagents
+and standalone requests have separate affinity.
+
+The installation namespace lives in `$DONKEY_HOME/opencode-session` (normally
+`~/.donkey/opencode-session`). It is cached after successful resolution, so
+normal model and media-reader requests do not read its file on every call.
+Restart Donkey after deliberately replacing that file. Optionally set `OPENCODE_SESSION_ID` to pin the
+namespace; it is not used directly as the session header or derived from a
+credential. If an ID cannot be resolved, the OpenCode adapter refuses the
+request locally rather than sending a request the provider cannot route.
+See [OpenCode Go's client requirements](https://opencode.ai/docs/console/go/#where-can-i-use-it).
+
 ## Instance Defaults
 
 Use `donkey.toml` to set the initial provider/model for new sessions before a

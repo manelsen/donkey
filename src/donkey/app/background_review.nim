@@ -2,8 +2,8 @@
 ## conversation and keeps what deserves a skill (E7.4).
 ##
 ## The review reads the end of the conversation (domain/skills/review_pure),
-## on the auxiliary route when the operator set one (DONKEY_REVIEW_PROVIDER
-## and _MODEL), and may only use skill_view and skill_manage, run here on the
+## on the conversation route when the person selected one, or the auxiliary
+## route when the operator set one (DONKEY_REVIEW_PROVIDER and _MODEL), and may only use skill_view and skill_manage, run here on the
 ## person's store with every write through the guard and recorded as the
 ## review's. At most MaxReviewRounds rounds of tools, within a deadline. It
 ## runs after the turn, spawned by the orchestrator: the session and its
@@ -17,6 +17,7 @@ import ../domain/skills/review_pure
 import ../infra/thread_owner
 import ../ports/fs
 import ./provider_executor
+import ./channel_prefs_parse
 import ./skill_tools
 
 const
@@ -28,6 +29,22 @@ const
 var
   gCounts {.threadvar.}: Table[string, ReviewCounts]
   gCountsOwner: ThreadOwner
+
+func effectiveReviewSettings*(settings: ReviewSettings;
+                              preferencesMd: string): ReviewSettings =
+  ## The per-person chat selection applies to review and its curator as well.
+  ## With no selection, preserve an explicitly configured auxiliary default.
+  result = settings
+  if hasExplicitModelSelection(preferencesMd):
+    let chosen = parseSmartRoutingPrefs(preferencesMd)
+    if chosen.providerName == "auto":
+      result.provider = ""
+      result.model = ""
+      result.strictRoute = false
+    else:
+      result.provider = chosen.providerName
+      result.model = chosen.modelName
+      result.strictRoute = true
 
 proc resetReviewCounts*() =
   if gCountsOwner.isOwner("review counts"): gCounts.clear()
@@ -60,7 +77,7 @@ proc runTool(fs: FsRuntimePort; paddockDir: string; call: ToolCallRequest;
 
 proc skillAgentLoop(callModel: AsyncCompleteFn; fs: FsRuntimePort; paddockDir: string;
                     system, content, provider, model, by: string;
-                    nowMs: int64): Future[Result[string, string]] {.async.} =
+                    nowMs: int64; strictRoute: bool): Future[Result[string, string]] {.async.} =
   let tools = @[
     ToolDescription(name: SkillManageToolName, description: SkillManageToolDescription,
                     schemaJson: SkillManageToolSchema),
@@ -75,7 +92,8 @@ proc skillAgentLoop(callModel: AsyncCompleteFn; fs: FsRuntimePort; paddockDir: s
     let resp =
       try:
         await callModel(CompletionRequest(system: system, messages: convo, tools: offered,
-                                          providerOverride: provider, modelOverride: model))
+                                          providerOverride: provider, modelOverride: model,
+                                          providerStrict: strictRoute))
       except CancelledError as e: raise e
       except Exception as e:  ## effect boundary: callee raises are unannotated
         return err(Result[string, string], "review: " & e.msg)
@@ -95,14 +113,14 @@ proc skillAgentLoop(callModel: AsyncCompleteFn; fs: FsRuntimePort; paddockDir: s
 
 proc runSkillAgent*(callModel: AsyncCompleteFn; fs: FsRuntimePort; paddockDir: string;
                     system, content, provider, model, by: string;
-                    nowMs: int64; deadlineMs = ReviewDeadlineMs): Future[Result[string, string]] {.async.} =
+                    nowMs: int64; deadlineMs = ReviewDeadlineMs; strictRoute = false): Future[Result[string, string]] {.async.} =
   ## A copy of the agent that may only view and write the person's skills
   ## (as `by`): the review's and the curator's. What it changed, or its
   ## last words, within `deadlineMs`; past it the loop is cancelled, so it
   ## writes nothing afterwards.
   if callModel == nil:
     return err(Result[string, string], by & ": no model available")
-  let running = skillAgentLoop(callModel, fs, paddockDir, system, content, provider, model, by, nowMs)
+  let running = skillAgentLoop(callModel, fs, paddockDir, system, content, provider, model, by, nowMs, strictRoute)
   if not await withTimeout(running, chronos.milliseconds(deadlineMs)):
     await running.cancelAndWait()
     return err(Result[string, string], by & ": took too long")
@@ -118,4 +136,4 @@ proc runReview*(callModel: AsyncCompleteFn; fs: FsRuntimePort; paddockDir: strin
     (if docs.len > 0: skillsIndex(docs) else: "## Skills you learned\n(none yet)\n")
   return await runSkillAgent(callModel, fs, paddockDir, system,
     "The conversation to review:\n\n" & reviewTranscript(history),
-    s.provider, s.model, "review", nowMs)
+    s.provider, s.model, "review", nowMs, strictRoute = s.strictRoute)

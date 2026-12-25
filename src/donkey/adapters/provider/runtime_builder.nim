@@ -146,6 +146,14 @@ proc martllmProfileAt(endpoint: string): CompatProfileFn =
 proc freeaiProfileAt(endpoint: string): CompatProfileFn =
   result = proc(): CompatProfile {.gcsafe.} = freeaiCompatProfileAt(endpoint)
 
+proc opencodeGoProfileAt(endpoint, sessionId: string): CompatProfileFn =
+  result = proc(): CompatProfile {.gcsafe.} =
+    opencodeGoCompatProfileAt(endpoint, sessionId)
+
+proc zenProfileAt(endpoint, sessionId: string): CompatProfileFn =
+  result = proc(): CompatProfile {.gcsafe.} =
+    zenCompatProfileAt(endpoint, sessionId)
+
 proc azureProfileAt(endpoint: string): CompatProfileFn =
   result = proc(): CompatProfile {.gcsafe.} = azureCompatProfileAt(endpoint)
 
@@ -167,6 +175,14 @@ proc fireworksProfileForModel(model: string): CompatProfileFn =
   result = proc(): CompatProfile {.gcsafe.} =
     fireworksCompatProfileAt(providerEndpointFor("fireworks"),
                              fireworksReasoningOffExtrasFor(model))
+
+proc missingOpenCodeSession(): ProviderBundle =
+  const message = "OpenCode session identity unavailable; request not sent"
+  ProviderBundle(
+    completeFn: proc(req: CompletionRequest): Result[CompletionResponse, string]
+        {.gcsafe, raises: [].} = err(message),
+    streamFn: proc(req: CompletionRequest; onToken: proc(tok: string) {.gcsafe.}):
+        Result[CompletionResponse, string] {.gcsafe.} = err(message))
 
 proc buildProviderBundle*(spec: ProviderSpec; http: HttpRuntimePort
                          ): ProviderBundle {.gcsafe.} =
@@ -265,26 +281,35 @@ proc buildProviderBundle*(spec: ProviderSpec; http: HttpRuntimePort
       streamFn:   adapter.makeStreamFn(),
     )
   of "opencode-go":
+    if spec.sessionId.len == 0: return missingOpenCodeSession()
     let rawModel = if spec.modelName.len > 0: spec.modelName
                    else: providerDefaultModelFor("opencode-go")
-    let adapter = newOpenAIAdapter(
+    ## The gateway answers 400 MissingSessionID without `x-opencode-session`,
+    ## so the header travels in the profile like every other deviation.
+    let adapter = newCompatAdapter(
       spec.apiKey,
       model = stripProviderPrefix(rawModel),
-      endpoint = providerEndpointFor("opencode-go"),
       providerName = "OpenCode Go",
+      profileFn = opencodeGoProfileAt(providerEndpointFor("opencode-go", spec.baseUrl),
+                                      spec.sessionId),
+      http = http,
     )
     ProviderBundle(
       completeFn: makeFn(adapter),
       streamFn:   adapter.makeStreamFn(),
     )
   of "zen":
+    if spec.sessionId.len == 0: return missingOpenCodeSession()
     let rawModel = if spec.modelName.len > 0: spec.modelName
                    else: providerDefaultModelFor("zen")
-    let adapter = newOpenAIAdapter(
+    ## Same gateway family as OpenCode Go: it expects the session header too.
+    let adapter = newCompatAdapter(
       spec.apiKey,
       model = stripProviderPrefix(rawModel),
-      endpoint = providerEndpointFor("zen"),
       providerName = "OpenCode Zen",
+      profileFn = zenProfileAt(providerEndpointFor("zen", spec.baseUrl),
+                               spec.sessionId),
+      http = http,
     )
     ProviderBundle(
       completeFn: makeFn(adapter),

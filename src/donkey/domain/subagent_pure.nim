@@ -7,6 +7,12 @@
 import std/[json, strutils]
 import ../core/pipeops
 
+func subagentConversationScope*(userId, sessionId, childId: string): string =
+  ## Domain-separated, injective encoding even if a future identity contains
+  ## delimiters. Lengths are byte counts, matching Nim string slices.
+  "subagent:" & $userId.len & ":" & userId &
+    $sessionId.len & ":" & sessionId & $childId.len & ":" & childId
+
 type
   SubagentStatus* = enum
     ssQueued    = "queued"

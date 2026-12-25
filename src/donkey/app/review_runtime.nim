@@ -22,6 +22,7 @@ import ../domain/memory/provenance_pure
 import ../domain/message
 import ../ports/memory
 import ./provider_executor
+import ./channel_prefs_parse
 
 const
   ReviewMaxTokens* = 800
@@ -128,12 +129,20 @@ proc runReview*(rt: ReviewRuntime; userId: UserId; sessionId: string;
     return ok(report)
 
   let slugs = installedSlugs(rt.homeDir)
-  let request = CompletionRequest(
+  var request = CompletionRequest(
     system: "You are the agent reviewing its own finished conversation.",
     messages: @[ChatMessage(role: roleUser,
                             text: buildReviewPrompt(digest, slugs))],
     maxTokens: ReviewMaxTokens,
   )
+  if rt.memory.loadContext != nil:
+    let preferences = rt.memory.loadContext(userId).preferencesMd
+    if hasExplicitModelSelection(preferences):
+      let chosen = parseSmartRoutingPrefs(preferences)
+      if chosen.providerName != "auto":
+        request.providerOverride = chosen.providerName
+        request.modelOverride = chosen.modelName
+        request.providerStrict = true
   let response = await safeAsyncComplete(rt.completeFn, request)
   if response.isErr:
     return err("review completion: " & response.error)

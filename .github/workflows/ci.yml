@@ -16,6 +16,8 @@ env:
   # includes this version so artifacts from another compiler are never
   # restored; the Linux tarball is checked against the official checksum.
   NIM_VERSION: '2.4.2'
+  # Official v2.4.2 source release, used only if the binary host is down.
+  NIM_SOURCE_COMMIT: b27dcb4f70883978e984e427cc24b64eeb7c875f
   NIM_LINUX_SHA256: '0ee5b16e81852a956d4fddb4aa44b5958c645c992132fa43be45f489573ee325'
 
 jobs:
@@ -48,9 +50,7 @@ jobs:
           dpkg -s libssl-dev >/dev/null 2>&1 || { echo "libssl-dev is required"; exit 1; }
 
       - name: Set up Nim
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
+        run: bash scripts/setup_nim_ci.sh
 
       - name: Cache Nim & Nimble artifacts
         uses: actions/cache@v4
@@ -133,9 +133,7 @@ jobs:
           dpkg -s libssl-dev >/dev/null 2>&1 || { echo "libssl-dev is required"; exit 1; }
 
       - name: Set up Nim
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
+        run: bash scripts/setup_nim_ci.sh
 
       - name: Cache Nim & Nimble artifacts
         uses: actions/cache@v4
@@ -202,9 +200,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Nim
-        uses: jiro4989/setup-nim-action@v2
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
+        run: bash scripts/setup_nim_ci.sh
 
       - name: Cache Nim & Nimble artifacts
         uses: actions/cache@v4
@@ -247,12 +243,7 @@ jobs:
 
       - name: Set up Nim
         run: |
-          curl -fsSL "https://nim-lang.org/download/nim-${NIM_VERSION}-linux_x64.tar.xz" -o /tmp/nim.tar.xz
-          echo "${NIM_LINUX_SHA256}  /tmp/nim.tar.xz" | sha256sum -c -
-          mkdir -p /opt/nim
-          tar -xJf /tmp/nim.tar.xz -C /opt/nim --strip-components=1
-          echo "/opt/nim/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+          bash scripts/setup_nim_ci.sh
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Install Nim dependencies

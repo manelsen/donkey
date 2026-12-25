@@ -10,6 +10,10 @@ import ../domain/message
 import ../core/pipeops
 
 type
+  ConversationAffinity* = ref object
+    ## Lives on the actor loop; rotates on explicit new/reset, not on rebuild.
+    id*: string
+
   ProviderPrefs* = object
     providerName*: string
     modelName*:    string
@@ -23,6 +27,9 @@ type
     awsAccessKeyId*:     string  ## Bedrock IAM credentials (SigV4); empty
     awsSecretAccessKey*: string  ## for every other provider
     awsSessionToken*:    string
+    sessionId*:          string   ## opaque per-conversation id for gateways
+                                  ## that require one (OpenCode); resolved by
+                                  ## the app layer, never a credential
 
   ModelCatalogEntry* = object
     providerName*: string

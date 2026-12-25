@@ -125,6 +125,7 @@ type
     maxTokens*: int           ## 0 = provider default
     tools*:     seq[ToolDescription]
     reasoning*: bool          ## whether to enable Chain-of-Thought if supported
+    gatewayConversationId*: string ## internal affinity scope, never serialized
     providerStrict*:   bool   ## the agent's provider is the only route (no fallback)
     providerOverride*: string ## a named agent's provider: routed first, the
     modelOverride*:    string ## user's routing after it as the fallback

@@ -25,7 +25,7 @@ proc runTests*() =
       for d in providerDescriptors():
         if streamsToolCalls(d.id):
           let bundle = buildProviderBundle(
-            ProviderSpec(providerName: d.id, modelName: d.defaultModel, apiKey: "k"),
+            ProviderSpec(providerName: d.id, modelName: d.defaultModel, apiKey: "k", sessionId: "test-session"),
             HttpRuntimePort())
           check bundle.streamFn != nil
 

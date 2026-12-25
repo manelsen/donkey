@@ -83,6 +83,12 @@ proc parseSmartRoutingPrefs*(preferencesMd: string): SmartRoutingPrefs {.raises:
   except CatchableError:
     scanSmartRoutingPrefs(preferencesMd)
 
+func hasExplicitModelSelection*(preferencesMd: string): bool =
+  ## /models sets both fields; manually specifying either is also a routing
+  ## preference. "auto" is an explicit choice to use smart routing.
+  let routing = parseSmartRoutingPrefs(preferencesMd)
+  routing.providerExplicit or routing.modelExplicit
+
 proc parseChannelPrefs*(preferencesMd: string): ChannelPrefs =
   ## For callers that must go on with something (building a turn): a
   ## malformed document reads as the defaults. Commands use

@@ -114,6 +114,21 @@ proc persistSession*(sm: var SessionManager; userId: UserId) =
   if saved.isErr:
     sm.reportRegistryError(saved.error)
 
+proc renewConversationId*(entry: var SessionEntry; userId: UserId;
+                          store: SessionRegistryPort;
+                          errorHook: proc(error: string) {.gcsafe, raises: [].} = nil): string {.gcsafe, raises: [].} =
+  ## /new and a successful /reset keep the actor but change its conversation.
+  ## Save the replacement registry identity before subsequent provider calls.
+  entry.sessionId = newSessionId()
+  result = entry.sessionId
+  if store.hasSessionRegistry:
+    let saved = store.upsert(SessionRegistryRecord(
+      userId: $userId, channels: entry.channels,
+      lastInboundAtMs: entry.lastInboundEpochMs,
+      sessionId: entry.sessionId, runtimeSignature: entry.toolCatalogSignature))
+    if saved.isErr and errorHook != nil:
+      errorHook(saved.error)
+
 proc restoreSessions*(sm: var SessionManager): Result[int, string] =
   ## Loads persisted session metadata into the in-memory manager. Restored
   ## entries have `restored = true`, so the first inbound message rebuilds the

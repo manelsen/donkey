@@ -120,7 +120,7 @@ proc parseProviderPrefs*(preferencesMd: string;
                          defaults: ProviderDefaults): ProviderPrefs {.gcsafe, raises: [].} =
   parseProviderPrefs(applyProviderDefaults(preferencesMd, defaults))
 
-proc buildProviderSpec*(prefs: ProviderPrefs): ProviderSpec {.gcsafe, raises: [].} =
+proc buildProviderSpec*(prefs: ProviderPrefs; conversationId = ""): ProviderSpec {.gcsafe, raises: [].} =
   ## Identity and credential come from the descriptor table; routing names and
   ## aliases are normalized there. Unknown providers keep the zai-coding
   ## fallback.
@@ -137,6 +137,9 @@ proc buildProviderSpec*(prefs: ProviderPrefs): ProviderSpec {.gcsafe, raises: []
       if descriptor.id == "bedrock": awsCredentialValue("AWS_SECRET_ACCESS_KEY") else: "",
     awsSessionToken:
       if descriptor.id == "bedrock": awsCredentialValue("AWS_SESSION_TOKEN") else: "",
+    sessionId:
+      if descriptor.id in ["opencode-go", "zen"]: opencodeGatewaySession(conversationId)
+      else: "",
   )
 
 proc buildProviderBundle*(preferencesMd: string;
@@ -160,11 +163,11 @@ func availableProviderNames*(av: ProviderAvailability): seq[string] =
     if isProviderAvailable(av, descriptor.id):
       result.add descriptor.id
 
-proc toProviderSpec*(selection: ProviderSelection): ProviderSpec =
+proc toProviderSpec*(selection: ProviderSelection; conversationId = ""): ProviderSpec =
   buildProviderSpec(ProviderPrefs(
     providerName: selection.providerName,
     modelName: selection.modelName,
-  ))
+  ), conversationId)
 
 proc buildCompleteFn*(preferencesMd: string;
                       providerRuntimeBuilder: ProviderRuntimeBuilder;
@@ -216,7 +219,7 @@ proc buildCompleteFn*(preferencesMd: string;
         if routingHook != nil:
           routingHook(selection, prefs, attemptReq)
         let startedAt = nowMs()
-        let spec = selection.toProviderSpec
+        let spec = selection.toProviderSpec(attemptReq.gatewayConversationId)
         let bundle = providerRuntimeBuilder(spec)
         if bundle.completeFn == nil:
           continue
@@ -318,7 +321,7 @@ proc buildStreamRouteFn*(preferencesMd: string;
         routingProviderCooldownHook)
       if selections.len == 0:
         return none(ProviderSpec)
-      some(selections[0].toProviderSpec)
+      some(selections[0].toProviderSpec(req.gatewayConversationId))
     except Exception:  ## effect boundary: callee raises are unannotated
       none(ProviderSpec)
 
@@ -349,7 +352,7 @@ proc buildAsyncCompleteFn*(preferencesMd: string;
       var attempted = false
       var allImageRejections = true
       for selection in costAwareSelections:
-        var spec = selection.toProviderSpec
+        var spec = selection.toProviderSpec(attemptReq.gatewayConversationId)
         var tried: seq[string] = @[]
         while true:
           tried.add(spec.apiKey)
@@ -401,7 +404,7 @@ proc buildAsyncCompleteFn*(preferencesMd: string;
         retriedWithoutImages = true
         attemptReq = withoutInlineImages(attemptReq)
         continue
-      if fallbackCompleteFn != nil:
+      if fallbackCompleteFn != nil and not attemptReq.providerStrict:
         ## If every selection refused the inline image, do not hand that same
         ## image to the fallback: its error (a 503, say) would not look like an
         ## image rejection, and the turn-level retry would never run. Surface
@@ -419,7 +422,7 @@ proc buildFallbackFn*(primary: CompleteFn; fallbacks: seq[CompleteFn]): Complete
   result = proc(req: CompletionRequest): Result[CompletionResponse, string]
                {.gcsafe, raises: [].} =
     let r = primary(req)
-    if r.isOk: return r
+    if r.isOk or req.providerStrict: return r
     for fb in fallbacks:
       let r2 = fb(req)
       if r2.isOk: return r2
@@ -799,11 +802,11 @@ proc buildReaderCompleteFn*(mediaReader: string;
   let slash = mediaReader.find('/')
   if slash <= 0 or slash == mediaReader.len - 1:
     return nil
-  let spec = buildProviderSpec(ProviderPrefs(
-    providerName: mediaReader[0 ..< slash],
-    modelName: mediaReader[slash + 1 .. ^1]))
+  let prefs = ProviderPrefs(providerName: mediaReader[0 ..< slash],
+                            modelName: mediaReader[slash + 1 .. ^1])
   result = proc(req: CompletionRequest):
       Future[Result[CompletionResponse, string]] {.async.} =
+    let spec = buildProviderSpec(prefs, req.gatewayConversationId)
     await asyncProviderComplete(providerRuntimeBuilder, spec,
                                 requestForVision(req, vsYes))
 
@@ -817,46 +820,41 @@ const FluidDeciderSystemPrompt* =
 proc buildFluidDecider*(memory: MemoryRuntimePort;
                         providerRuntimeBuilder: ProviderRuntimeBuilder;
                         auxModel: string;
-                        costPer1mUsd: float = 0.0): FluidDeciderFn {.gcsafe.} =
-  ## E24.2: o decisor de produção — modelo auxiliar barato (auxModel =
-  ## "provider/modelo" de DONKEY_PROACTIVE_MODEL; vazio = a rota da
-  ## pessoa) avaliando UM item vigiado com o contexto dela. Síncrono
-  ## (heartbeat); falha vira decisão vazia (nada sai, item fica).
+                        costPer1mUsd: float = 0.0;
+                        providerDefaults = ProviderDefaults()): FluidDeciderFn {.gcsafe.} =
+  ## Read preferences at every check. The person's /models selection wins
+  ## over the operator's optional auxiliary route. If no selection exists,
+  ## retain the auxiliary default; otherwise use the same instance defaults
+  ## and smart-routing policy as chat. Failure is a quiet decision (item kept).
   if providerRuntimeBuilder == nil or memory.loadContext == nil:
     return nil
   result = proc(userId: UserId; watchText: string): FluidDecision
       {.gcsafe, raises: [].} =
     let ctx = memory.loadContext(userId)
-    var prefsMd = ctx.preferencesMd
-    if auxModel.len > 0:
-      let slash = auxModel.find('/')
-      if slash > 0 and slash < auxModel.len - 1:
-        var lines: seq[string]
-        for line in prefsMd.splitLines:
-          let trimmed = line.strip
-          if trimmed.startsWith("provider") or trimmed.startsWith("model"):
-            continue
-          lines.add line
-        lines.add "provider = \"" & auxModel[0 ..< slash] & "\""
-        lines.add "model = \"" & auxModel[slash + 1 .. ^1] & "\""
-        prefsMd = lines.join("\n")
-    let bundle = try:
-      buildProviderBundle(prefsMd, providerRuntimeBuilder)
-    except Exception:  ## effect boundary: callee raises are unannotated
-      return FluidDecision()
-    if bundle.completeFn == nil:
-      return FluidDecision()
-    var context = ctx.memoryMd.strip
-    if context.len > 2000:
-      context = context[0 ..< 2000]
+    let slash = auxModel.find('/')
+    let reqContext = ctx.memoryMd.strip
+    let context = if reqContext.len > 2000: reqContext[0 ..< 2000] else: reqContext
     let userText = "ITEM: " & watchText &
       (if context.len > 0: "\n\nCONTEXTO DA PESSOA:\n" & context else: "")
+    let req = CompletionRequest(
+      system: FluidDeciderSystemPrompt,
+      messages: @[ChatMessage(role: "user", text: userText)],
+      maxTokens: 200)
     let resp = try:
-      bundle.completeFn(CompletionRequest(
-        system: FluidDeciderSystemPrompt,
-        messages: @[ChatMessage(role: "user", text: userText)],
-        maxTokens: 200))
-    except CatchableError:  ## effect boundary: callee raises are unannotated
+      if not hasExplicitModelSelection(ctx.preferencesMd) and
+         slash > 0 and slash < auxModel.len - 1:
+        let spec = buildProviderSpec(ProviderPrefs(
+          providerName: auxModel[0 ..< slash],
+          modelName: auxModel[slash + 1 .. ^1]))
+        let bundle = providerRuntimeBuilder(spec)
+        if bundle.completeFn == nil: return FluidDecision()
+        bundle.completeFn(req)
+      else:
+        let complete = buildCompleteFn(
+          applyProviderDefaults(ctx.preferencesMd, providerDefaults),
+          providerRuntimeBuilder)
+        complete(req)
+    except Exception:  ## effect boundary: callee raises are unannotated
       return FluidDecision()
     if resp.isErr:
       return FluidDecision()
@@ -901,6 +899,38 @@ proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
         routingFeedbackHook, routingCostHook, routingProviderCooldownHook),
       runtime: providerRuntimeBuilder)
   result.errorExplainFn = fallbackCompleteFn
+
+func scopedRequest(req: CompletionRequest; conversationId: string): CompletionRequest =
+  result = req
+  if result.gatewayConversationId.len == 0:
+    result.gatewayConversationId = conversationId
+
+proc scopeComplete(complete: CompleteFn; affinity: ConversationAffinity): CompleteFn {.gcsafe.} =
+  if complete == nil: return nil
+  result = proc(req: CompletionRequest): Result[CompletionResponse, string]
+      {.gcsafe, raises: [].} =
+    complete(scopedRequest(req, affinity.id))
+
+proc scopeAsyncComplete(complete: AsyncCompleteFn; affinity: ConversationAffinity): AsyncCompleteFn {.gcsafe.} =
+  if complete == nil: return nil
+  result = proc(req: CompletionRequest): Future[Result[CompletionResponse, string]]
+      {.gcsafe.} =
+    complete(scopedRequest(req, affinity.id))
+
+proc withConversationAffinity*(bootstrap: SessionBootstrap;
+                               affinity: ConversationAffinity): SessionBootstrap {.gcsafe.} =
+  ## Applied only after the ingress decision has acquired the persisted
+  ## SessionEntry. The loop-owned scope changes only when the actor starts a new conversation.
+  result = bootstrap
+  result.completeFn = scopeComplete(bootstrap.completeFn, affinity)
+  result.asyncCompleteFn = scopeAsyncComplete(bootstrap.asyncCompleteFn, affinity)
+  result.readerCompleteFn = scopeAsyncComplete(bootstrap.readerCompleteFn, affinity)
+  result.errorExplainFn = scopeComplete(bootstrap.errorExplainFn, affinity)
+  let route = bootstrap.streamRouting.route
+  if route != nil:
+    result.streamRouting.route = proc(req: CompletionRequest): Option[ProviderSpec]
+        {.gcsafe, raises: [].} =
+      route(scopedRequest(req, affinity.id))
 
 func withSessionToolBundle*(toolBundle: SessionToolBundle;
                             plan: SessionBootstrapPlan): SessionBootstrapPlan =

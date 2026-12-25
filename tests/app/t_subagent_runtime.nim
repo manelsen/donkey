@@ -179,6 +179,29 @@ proc runTests*() =
       check j["input_tokens"].getInt() == 7
       check j["output_tokens"].getInt() == 3
 
+    test "provider requests use distinct encoded child conversation scopes":
+      let base = subagentBase / "gateway-scope"
+      removeDir(base)
+      defer: removeDir(base)
+      let reportScope: CompleteFn = proc(req: CompletionRequest):
+          Result[CompletionResponse, string] {.gcsafe, raises: [].} =
+        ok(CompletionResponse(text: req.gatewayConversationId))
+      var parent = makeParent(base, reportScope)
+      parent.scopeSessionId = "parent/subagent/session"
+      let mgr = newSubagentManager(testWorkspace())
+      attachSubagentRuntime(parent, mgr)
+      let a = waitFor executeNativeTool(spawnCall("first"), parent, SessionState(), @[])
+      let first = parseJson(a.text)
+      let b = waitFor executeNativeTool(spawnCall("second"), parent, SessionState(), @[])
+      let second = parseJson(b.text)
+      require first["status"].getStr() == "completed"
+      require second["status"].getStr() == "completed"
+      check first["text"].getStr() == subagentConversationScope(
+        $parent.uid, parent.scopeSessionId, first["subagent_id"].getStr())
+      check second["text"].getStr() == subagentConversationScope(
+        $parent.uid, parent.scopeSessionId, second["subagent_id"].getStr())
+      check first["text"].getStr() != second["text"].getStr()
+
     test "a provider taking longer than the poll interval is not cancelled":
       let base = subagentBase / "slow-provider"
       removeDir(base)

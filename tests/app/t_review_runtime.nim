@@ -186,6 +186,23 @@ proc runTests*() =
       check res.get().memorySaved == 0
       check cap.appended.len == 0
 
+    test "memory review resolves the current selected chat model strictly":
+      let cap = Capture()
+      var port = capturePort(cap)
+      port.loadContext = proc(uid: UserId): UserContext {.gcsafe, raises: [].} =
+        UserContext(userId: uid,
+          preferencesMd: "provider = \"deepseek\"\nmodel = \"selected-chat\"")
+      var observed: CompletionRequest
+      let complete: AsyncCompleteFn = proc(req: CompletionRequest):
+          Future[Result[CompletionResponse, string]] {.gcsafe, async.} =
+        observed = req
+        ok(CompletionResponse(text: """{"nothing": true}"""))
+      let runtime = testRuntime(port, home = "", complete = complete)
+      check (waitFor runtime.runReview(UserId("u1"), "s1", userTurn("oi"))).isOk
+      check observed.providerStrict
+      check observed.providerOverride == "deepseek"
+      check observed.modelOverride == "selected-chat"
+
     test "a profile target is rejected and never written":
       let cap = Capture()
       let runtime = testRuntime(capturePort(cap), home = "",

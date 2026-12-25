@@ -396,7 +396,10 @@ proc makeBudgetedComplete(rt: SubagentRuntime;
       rt.usage.budgetError = budgetDecisionText(decision)
       rt.lastError = rt.usage.budgetError
       return err(rt.usage.budgetError)
-    let response = parentComplete(req)
+    var scoped = req
+    scoped.gatewayConversationId = subagentConversationScope(
+      $rt.parent.uid, rt.parent.scopeSessionId, rt.id)
+    let response = parentComplete(scoped)
     if response.isErr:
       rt.lastError = response.error
       return response
@@ -428,9 +431,12 @@ proc makeBudgetedAsyncComplete(rt: SubagentRuntime;
       rt.usage.budgetError = budgetDecisionText(decision)
       rt.lastError = rt.usage.budgetError
       return err(rt.usage.budgetError)
+    var scoped = req
+    scoped.gatewayConversationId = subagentConversationScope(
+      $rt.parent.uid, rt.parent.scopeSessionId, rt.id)
     let response =
       try:
-        await parentComplete(req)
+        await parentComplete(scoped)
       except CancelledError:
         raise
       except Exception as e:  ## effect boundary: callee raises are unannotated

@@ -12,7 +12,7 @@
 ## it: gcsafe with no lock and no cast. Another thread would see no keys;
 ## `ThreadOwner` logs such a use instead of letting it pass as "no credential".
 
-import std/[options, sets, strutils, tables]
+import std/[options, os, sets, strutils, tables]
 import ../core/pipeops
 import ../core/providers/credential_pool
 import ../core/providers/smart_routing
@@ -170,6 +170,28 @@ proc descriptorBaseUrl*(d: ProviderDescriptor): string {.gcsafe, raises: [].} =
     if region.len == 0: region = credentialValue("AWS_DEFAULT_REGION")
     return bedrockRuntimeUrl(region)
   if d.baseUrlEnv.len == 0: "" else: credentialValue(d.baseUrlEnv)
+
+type
+  OpenCodeSessionResolver* = proc(root, pinned, conversationId: string): string
+    {.gcsafe, raises: [].}
+
+var gOpenCodeSessionResolver {.threadvar.}: OpenCodeSessionResolver
+
+proc useOpenCodeSessionResolver*(resolver: OpenCodeSessionResolver)
+                                 {.gcsafe, raises: [].} =
+  ## The composition root injects the state adapter; no app-layer disk I/O.
+  if gCredentialsOwner.isOwner("provider credentials"):
+    gOpenCodeSessionResolver = resolver
+
+proc opencodeGatewaySession*(conversationId = ""): string {.gcsafe, raises: [].} =
+  ## A pinned value is the installation namespace, never the shared wire ID.
+  ## The resolver derives a stable ID per conversation or a one-shot ID for
+  ## an independent request. Failure stays empty and is rejected locally.
+  let resolver = gOpenCodeSessionResolver
+  if resolver == nil: return ""
+  let home = credentialValue("DONKEY_HOME").strip()
+  let root = if home.len > 0: home else: getHomeDir() / ".donkey"
+  resolver(root, credentialValue("OPENCODE_SESSION_ID").strip(), conversationId)
 
 proc awsCredentialValue*(name: string): string {.gcsafe, raises: [].} =
   ## Bedrock's IAM credentials, read from the installed snapshot.

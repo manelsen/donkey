@@ -2,11 +2,12 @@
 ## runtime_builder. They must return exactly the metadata the descriptor table
 ## already declares, so the builder and the catalog stop repeating it.
 
-import std/[os, strutils, unittest]
+import std/[json, os, strutils, unittest]
 import donkey/adapters/provider/runtime_builder
 import donkey/core/pipeops
 import donkey/domain/message
 import donkey/domain/providers/descriptors
+import donkey/domain/providers/profile_gateways
 import donkey/ports/http
 import donkey/ports/provider
 
@@ -25,8 +26,10 @@ proc recordingPort(cap: Capture): HttpRuntimePort =
       cap.url = url
       cap.body = body
       cap.headers = headers
-      ok(HttpResponse(status: 200,
-                      body: """{"choices":[{"message":{"content":"ok"}}]}""",))
+      let reply = if parseJson(body){"stream"}.getBool(false):
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"
+                  else: """{"choices":[{"message":{"content":"ok"}}]}"""
+      ok(HttpResponse(status: 200, body: reply))
   )
 
 func headerValue(headers: seq[HttpHeader]; name: string): string =
@@ -135,9 +138,57 @@ proc runTests*() =
         if descriptor.transport == ptOpenAiChat and
            descriptor.id notin ["zai", "zai-coding", "minimax"]:
           let bundle = buildProviderBundle(
-            ProviderSpec(providerName: descriptor.id, apiKey: "test-key"))
+            ProviderSpec(providerName: descriptor.id, apiKey: "test-key", sessionId: "test-session"))
           check bundle.completeFn != nil
           check bundle.streamFn != nil
+    test "the opencode gateways send the session header from the spec":
+      ## Without `x-opencode-session` the gateway answers 400 MissingSessionID
+      ## in under a second — the route never reaches a model and the turn falls
+      ## through to another provider. The id itself is resolved by the app
+      ## layer (`opencodeGatewaySession`), never from the credential, so the
+      ## builder carries it from the spec.
+      for id in ["opencode-go", "zen"]:
+        var cap = Capture()
+        let bundle = buildProviderBundle(
+          ProviderSpec(providerName: id, apiKey: "key-a", sessionId: "sess-42"),
+          http = recordingPort(cap))
+        require bundle.completeFn(CompletionRequest()).isOk
+        check cap.url == descriptorOr(id).baseUrl
+        check headerValue(cap.headers, OpenCodeSessionHeader) == "sess-42"
+        check headerValue(cap.headers, "User-Agent").startsWith("donkey/")
+        check headerValue(cap.headers, "Authorization") == "Bearer key-a"
+        let streamed = bundle.streamFn(CompletionRequest(), proc(tok: string) {.gcsafe.} = discard)
+        require streamed.isOk
+        check streamed.get().text == "ok"
+        check parseJson(cap.body)["stream"].getBool
+        check headerValue(cap.headers, OpenCodeSessionHeader) == "sess-42"
+        check headerValue(cap.headers, "User-Agent").startsWith("donkey/")
+
+      ## Missing identity must be a local explicit error; the fake returns
+      ## success for every HTTP call, so this also proves no request was sent.
+      for id in ["opencode-go", "zen"]:
+        var empty = Capture()
+        let withoutId = buildProviderBundle(
+          ProviderSpec(providerName: id, apiKey: "key-a"),
+          http = recordingPort(empty))
+        let completed = withoutId.completeFn(CompletionRequest())
+        require completed.isErr
+        check completed.error.contains("session identity unavailable")
+        let streamed = withoutId.streamFn(CompletionRequest(), proc(tok: string) {.gcsafe.} = discard)
+        require streamed.isErr
+        check empty.url.len == 0
+        check empty.headers.len == 0
+
+    test "opencode models reach the wire without the vendor prefix":
+      var cap = Capture()
+      let bundle = buildProviderBundle(
+        ProviderSpec(providerName: "opencode-go",
+                     modelName: "opencode/deepseek-4.1-flash",
+                     apiKey: "k", sessionId: "sess-42"),
+        http = recordingPort(cap))
+      require bundle.completeFn(CompletionRequest()).isOk
+      check parseJson(cap.body)["model"].getStr == "deepseek-4.1-flash"
+
     test "a cleartext remote override is ignored, not used":
       check providerEndpointFor("nvidia", "http://evil.example/v1") == descriptorOr("nvidia").baseUrl
       check providerEndpointFor("nvidia", "http://127.0.0.1:8000/v1/").startsWith("http://127.0.0.1:8000/v1")
