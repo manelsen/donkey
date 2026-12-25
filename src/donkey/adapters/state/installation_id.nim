@@ -1,55 +1,68 @@
-## installation_id.nim — the opaque id the OpenCode gateway routes by.
-##
-## The gateway answers `400 MissingSessionID` to a request that does not carry
-## `x-opencode-session`, and routes/caches by the value, so it has to be stable
-## between requests. It is *not* a credential: the app layer passes the root and
-## (optionally) a pinned value from its environment snapshot, and this module
-## only draws the random bytes once and keeps them.
-##
-## An adapter, not app code: it touches the file system, and `src/donkey/app`
-## reaches the disk through ports only (tests/architecture/t_app_raw_io).
+## OpenCode affinity: a non-credential installation namespace, plus the
+## persisted Donkey conversation identity. Standalone calls get an independent
+## random identity. The namespace is published atomically on first use.
 
-import std/[os, strutils, sysrand]
+import std/[os, strutils, sysrand, tempfiles]
+import nimcrypto/sha2
+import ./durable_file
+import ../../core/pipeops
 
 const OpenCodeSessionFile* = "opencode-session"
-  ## Where an installation keeps the id, under the state root.
 
-func hexOf(bytes: array[16, byte]): string =
-  const Digits = "0123456789abcdef"
-  result = newString(bytes.len * 2)
-  for i, b in bytes:
-    result[i * 2] = Digits[int(b) shr 4]
-    result[i * 2 + 1] = Digits[int(b) and 0xF]
-
-proc opencodeSessionIdAt*(root, pinned: string): string {.gcsafe, raises: [].} =
-  ## The id for `x-opencode-session`: `pinned` when the operator set one,
-  ## otherwise the value this installation drew and kept in
-  ## `root/opencode-session`, otherwise a freshly drawn one (persisted when the
-  ## directory allows it).
-  ##
-  ## Deliberately never derived from the API key: a digest of the credential is
-  ## a stable fingerprint an observer could verify guesses against, and rotating
-  ## the key would silently move the route. Empty when nothing could be read or
-  ## drawn — the profile then omits the header instead of inventing one per
-  ## request.
-  if pinned.len > 0:
-    return pinned
-  if root.len == 0:
-    return ""
-  let path = root / OpenCodeSessionFile
-  try:
-    let existing = readFile(path).strip()
-    if existing.len > 0:
-      return existing
-  except CatchableError:
-    discard
+proc randomId(): string {.gcsafe, raises: [].} =
   var bytes: array[16, byte]
-  if not urandom(bytes):
-    return ""
-  let generated = "donkey-" & hexOf(bytes)
+  if not urandom(bytes): return ""
+  result = "donkey-"
+  for b in bytes:
+    result.add b.toHex(2).toLowerAscii()
+
+proc readNamespace(path: string): string {.gcsafe, raises: [].} =
+  try: readFile(path).strip()
+  except CatchableError: ""
+
+proc installationNamespace(root, pinned: string): string {.gcsafe, raises: [].} =
+  if pinned.len > 0: return pinned
+  if root.len == 0: return ""
+  let path = root / OpenCodeSessionFile
+  result = readNamespace(path)
+  if result.len > 0: return
+  let generated = randomId()
+  if generated.len == 0: return ""
   try:
     createDir(root)
-    writeFile(path, generated & "\n")
+    # Write to a unique sibling and publish with a no-replace hard link.
+    # Readers see the whole file; the loser adopts the winner's namespace.
+    let (f, tmp) = createTempFile("opencode-session-", ".tmp", root)
+    defer: removeQuietly(tmp)
+    try:
+      f.write(generated & "\n")
+      let synced = syncFile(f, tmp)
+      if synced.isErr: return ""
+    finally:
+      f.close()
+    try:
+      createHardlink(tmp, path)
+      discard syncDir(root)
+    except OSError:
+      discard
+    result = readNamespace(path)
   except CatchableError:
-    discard   ## the id still routes this process; it just is not persisted
-  generated
+    result = ""
+
+proc opencodeSessionIdAt*(root, pinned, conversationId: string): string
+                         {.gcsafe, raises: [].} =
+  ## The gateway needs one stable value per conversation, not per machine.
+  ## A namespace prevents collisions with other installations. Neither the
+  ## API key nor the raw internal conversation ID goes on the wire.
+  ## An empty conversationId is a standalone request: never pool those.
+  if conversationId.len == 0: return randomId()
+  let namespace = installationNamespace(root, pinned)
+  if namespace.len == 0: return ""
+  var ctx: sha256
+  ctx.init()
+  ctx.update($namespace.len & ":" & namespace & conversationId)
+  let digest = ctx.finish()
+  ctx.clear()
+  result = "donkey-"
+  for b in digest.data:
+    result.add b.toHex(2).toLowerAscii()

@@ -175,6 +175,7 @@ type OrchestratorState = object
   subagents*:     SubagentManager
   stopGeneration*: uint64
   sessionId*:     string
+  affinityReset*: bool           ## accepted new/reset control, consumed by actor loop
   sandboxGate*:   SandboxGate ## shared session sandbox mount gate
   journal*:       TurnJournalPort ## turns in flight, for resuming after a crash
   botPersonas*:   BotPersonas     ## the operator's personas for `[[bots]]` (E3)
@@ -1113,6 +1114,7 @@ proc handleActorTask(globalOutbox: AsyncQueue[OutboundMessage];
       (msg.taskKind == tkReset and controlResult.resetApplied)):
     result.blackboard.clear()
     result.lastConsolidatedFingerprint = ""
+    result.affinityReset = true
   if controlResult.handled and msg.taskKind == tkReset:
     result =
       result |>->
@@ -1317,7 +1319,8 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
                       botPersonas:    BotPersonas = BotPersonas();
                       activity:       SessionActivity = nil;
                       initialHistory: ConversationHistory = @[];
-                      initialSessionId = ""): Future[void] {.async.} =
+                      initialSessionId = "";
+                      onNewConversation: proc() {.gcsafe, raises: [].} = nil): Future[void] {.async.} =
   ## Persistent actor. Loops: debounce → memory → LLM → reply → repeat.
   ## `env` is the snapshot tool and turn settings are read from.
   if daemonShuttingDown():
@@ -1429,6 +1432,9 @@ proc runOrchestrator*(inbox:          AsyncQueue[AgentMessage];
           toolsSuffix, state, msg, stateRuntime, asyncCompleteFn,
           readerCompleteFn = readerCompleteFn, reviewRt = review)
         stateRuntime = actorResult.stateRuntime
+        if stateRuntime.affinityReset:
+          stateRuntime.affinityReset = false
+          if onNewConversation != nil: onNewConversation()
         if actorResult.shouldStop:
           break
       finally:

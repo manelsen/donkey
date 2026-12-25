@@ -120,7 +120,7 @@ proc parseProviderPrefs*(preferencesMd: string;
                          defaults: ProviderDefaults): ProviderPrefs {.gcsafe, raises: [].} =
   parseProviderPrefs(applyProviderDefaults(preferencesMd, defaults))
 
-proc buildProviderSpec*(prefs: ProviderPrefs): ProviderSpec {.gcsafe, raises: [].} =
+proc buildProviderSpec*(prefs: ProviderPrefs; conversationId = ""): ProviderSpec {.gcsafe, raises: [].} =
   ## Identity and credential come from the descriptor table; routing names and
   ## aliases are normalized there. Unknown providers keep the zai-coding
   ## fallback.
@@ -138,7 +138,7 @@ proc buildProviderSpec*(prefs: ProviderPrefs): ProviderSpec {.gcsafe, raises: []
     awsSessionToken:
       if descriptor.id == "bedrock": awsCredentialValue("AWS_SESSION_TOKEN") else: "",
     sessionId:
-      if descriptor.id in ["opencode-go", "zen"]: opencodeGatewaySession()
+      if descriptor.id in ["opencode-go", "zen"]: opencodeGatewaySession(conversationId)
       else: "",
   )
 
@@ -163,11 +163,11 @@ func availableProviderNames*(av: ProviderAvailability): seq[string] =
     if isProviderAvailable(av, descriptor.id):
       result.add descriptor.id
 
-proc toProviderSpec*(selection: ProviderSelection): ProviderSpec =
+proc toProviderSpec*(selection: ProviderSelection; conversationId = ""): ProviderSpec =
   buildProviderSpec(ProviderPrefs(
     providerName: selection.providerName,
     modelName: selection.modelName,
-  ))
+  ), conversationId)
 
 proc buildCompleteFn*(preferencesMd: string;
                       providerRuntimeBuilder: ProviderRuntimeBuilder;
@@ -219,7 +219,7 @@ proc buildCompleteFn*(preferencesMd: string;
         if routingHook != nil:
           routingHook(selection, prefs, attemptReq)
         let startedAt = nowMs()
-        let spec = selection.toProviderSpec
+        let spec = selection.toProviderSpec(attemptReq.gatewayConversationId)
         let bundle = providerRuntimeBuilder(spec)
         if bundle.completeFn == nil:
           continue
@@ -321,7 +321,7 @@ proc buildStreamRouteFn*(preferencesMd: string;
         routingProviderCooldownHook)
       if selections.len == 0:
         return none(ProviderSpec)
-      some(selections[0].toProviderSpec)
+      some(selections[0].toProviderSpec(req.gatewayConversationId))
     except Exception:  ## effect boundary: callee raises are unannotated
       none(ProviderSpec)
 
@@ -352,7 +352,7 @@ proc buildAsyncCompleteFn*(preferencesMd: string;
       var attempted = false
       var allImageRejections = true
       for selection in costAwareSelections:
-        var spec = selection.toProviderSpec
+        var spec = selection.toProviderSpec(attemptReq.gatewayConversationId)
         var tried: seq[string] = @[]
         while true:
           tried.add(spec.apiKey)
@@ -802,11 +802,11 @@ proc buildReaderCompleteFn*(mediaReader: string;
   let slash = mediaReader.find('/')
   if slash <= 0 or slash == mediaReader.len - 1:
     return nil
-  let spec = buildProviderSpec(ProviderPrefs(
-    providerName: mediaReader[0 ..< slash],
-    modelName: mediaReader[slash + 1 .. ^1]))
+  let prefs = ProviderPrefs(providerName: mediaReader[0 ..< slash],
+                            modelName: mediaReader[slash + 1 .. ^1])
   result = proc(req: CompletionRequest):
       Future[Result[CompletionResponse, string]] {.async.} =
+    let spec = buildProviderSpec(prefs, req.gatewayConversationId)
     await asyncProviderComplete(providerRuntimeBuilder, spec,
                                 requestForVision(req, vsYes))
 
@@ -904,6 +904,38 @@ proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
         routingFeedbackHook, routingCostHook, routingProviderCooldownHook),
       runtime: providerRuntimeBuilder)
   result.errorExplainFn = fallbackCompleteFn
+
+func scopedRequest(req: CompletionRequest; conversationId: string): CompletionRequest =
+  result = req
+  if result.gatewayConversationId.len == 0:
+    result.gatewayConversationId = conversationId
+
+proc scopeComplete(complete: CompleteFn; affinity: ConversationAffinity): CompleteFn {.gcsafe.} =
+  if complete == nil: return nil
+  result = proc(req: CompletionRequest): Result[CompletionResponse, string]
+      {.gcsafe, raises: [].} =
+    complete(scopedRequest(req, affinity.id))
+
+proc scopeAsyncComplete(complete: AsyncCompleteFn; affinity: ConversationAffinity): AsyncCompleteFn {.gcsafe.} =
+  if complete == nil: return nil
+  result = proc(req: CompletionRequest): Future[Result[CompletionResponse, string]]
+      {.gcsafe.} =
+    complete(scopedRequest(req, affinity.id))
+
+proc withConversationAffinity*(bootstrap: SessionBootstrap;
+                               affinity: ConversationAffinity): SessionBootstrap {.gcsafe.} =
+  ## Applied only after the ingress decision has acquired the persisted
+  ## SessionEntry. The loop-owned scope changes only when the actor starts a new conversation.
+  result = bootstrap
+  result.completeFn = scopeComplete(bootstrap.completeFn, affinity)
+  result.asyncCompleteFn = scopeAsyncComplete(bootstrap.asyncCompleteFn, affinity)
+  result.readerCompleteFn = scopeAsyncComplete(bootstrap.readerCompleteFn, affinity)
+  result.errorExplainFn = scopeComplete(bootstrap.errorExplainFn, affinity)
+  let route = bootstrap.streamRouting.route
+  if route != nil:
+    result.streamRouting.route = proc(req: CompletionRequest): Option[ProviderSpec]
+        {.gcsafe, raises: [].} =
+      route(scopedRequest(req, affinity.id))
 
 func withSessionToolBundle*(toolBundle: SessionToolBundle;
                             plan: SessionBootstrapPlan): SessionBootstrapPlan =

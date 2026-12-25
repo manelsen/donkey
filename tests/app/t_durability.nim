@@ -86,6 +86,26 @@ proc runTests*() =
       check not rebuilt.entry[].restored
       check restarted.get(uid).channels == @[(ckTelegram, "12345"), (ckDiscord, "67890")]
 
+    test "new conversation rotates affinity without replacing the actor and persists":
+      let dir = freshDir("session-affinity")
+      defer: cleanup(dir)
+      let uid = UserId("user-affinity")
+      var sm: SessionManager
+      sm.init()
+      sm.setRegistryStore(newRuntimeStateStore(dir).sessionRegistry())
+      let entry = sm.getOrCreate(uid)
+      let oldId = entry.sessionId
+      let oldInbox = entry.inbox
+      let fresh = renewConversationId(entry[], uid, sm.registryStore)
+      check fresh.len > 0
+      check fresh != oldId
+      check entry.inbox == oldInbox
+      var restarted: SessionManager
+      restarted.init()
+      restarted.setRegistryStore(newRuntimeStateStore(dir).sessionRegistry())
+      require restarted.restoreSessions().isOk
+      check restarted.get(uid).sessionId == fresh
+
     test "session registry failure never blocks session operations":
       let dir = freshDir("session-fail")
       defer: cleanup(dir)

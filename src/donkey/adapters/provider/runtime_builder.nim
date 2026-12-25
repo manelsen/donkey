@@ -176,6 +176,14 @@ proc fireworksProfileForModel(model: string): CompatProfileFn =
     fireworksCompatProfileAt(providerEndpointFor("fireworks"),
                              fireworksReasoningOffExtrasFor(model))
 
+proc missingOpenCodeSession(): ProviderBundle =
+  const message = "OpenCode session identity unavailable; request not sent"
+  ProviderBundle(
+    completeFn: proc(req: CompletionRequest): Result[CompletionResponse, string]
+        {.gcsafe, raises: [].} = err(message),
+    streamFn: proc(req: CompletionRequest; onToken: proc(tok: string) {.gcsafe.}):
+        Result[CompletionResponse, string] {.gcsafe.} = err(message))
+
 proc buildProviderBundle*(spec: ProviderSpec; http: HttpRuntimePort
                          ): ProviderBundle {.gcsafe.} =
   ## `http` is forwarded only to the compat branches (NVIDIA, Alibaba,
@@ -273,6 +281,7 @@ proc buildProviderBundle*(spec: ProviderSpec; http: HttpRuntimePort
       streamFn:   adapter.makeStreamFn(),
     )
   of "opencode-go":
+    if spec.sessionId.len == 0: return missingOpenCodeSession()
     let rawModel = if spec.modelName.len > 0: spec.modelName
                    else: providerDefaultModelFor("opencode-go")
     ## The gateway answers 400 MissingSessionID without `x-opencode-session`,
@@ -290,6 +299,7 @@ proc buildProviderBundle*(spec: ProviderSpec; http: HttpRuntimePort
       streamFn:   adapter.makeStreamFn(),
     )
   of "zen":
+    if spec.sessionId.len == 0: return missingOpenCodeSession()
     let rawModel = if spec.modelName.len > 0: spec.modelName
                    else: providerDefaultModelFor("zen")
     ## Same gateway family as OpenCode Go: it expects the session header too.

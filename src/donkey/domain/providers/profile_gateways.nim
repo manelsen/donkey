@@ -7,6 +7,7 @@
 ##
 ## Pure: no I/O, no network.
 
+import ../../core/app_meta
 import ./compat
 import ./descriptors
 import ./openai_pure
@@ -61,11 +62,11 @@ const OpenCodeSessionHeader* = "x-opencode-session"
   ## and must not be derived from one (see `opencodeCompatProfileAt`).
 
 func opencodeCompatProfileAt*(profileId, endpoint: string;
-                              sessionId = ""): CompatProfile =
+                              sessionId: string): CompatProfile =
   ## Both OpenCode gateways speak plain OpenAI chat/completions; the session
-  ## header is the only deviation. Text and image input, tool calls.
+  ## header and a client User-Agent are the deviations. Text and image input, tool calls.
   ##
-  ## `sessionId` is an opaque installation id supplied by the caller. It is
+  ## `sessionId` is an opaque conversation id supplied by the caller. It is
   ## deliberately not a function of the API key: a digest of the credential
   ## would be a stable fingerprint an observer could verify guesses against,
   ## and rotating the key would silently change the route. The transport learns
@@ -76,15 +77,16 @@ func opencodeCompatProfileAt*(profileId, endpoint: string;
     supportsImages: true,
     quirks: defaultOpenAiQuirks(),
   )
+  result.extraHeaders.add(("User-Agent", AppSlug & "/" & AppVersion))
   if sessionId.len > 0:
     result.extraHeaders.add((OpenCodeSessionHeader, sessionId))
 
 func opencodeGoCompatProfileAt*(endpoint: string;
-                                sessionId = ""): CompatProfile =
+                                sessionId: string): CompatProfile =
   ## OpenCode Go at an explicit endpoint (tests, a proxy).
   opencodeCompatProfileAt("opencode-go", endpoint, sessionId)
 
-func zenCompatProfileAt*(endpoint: string; sessionId = ""): CompatProfile =
+func zenCompatProfileAt*(endpoint: string; sessionId: string): CompatProfile =
   ## OpenCode Zen at an explicit endpoint (tests, a proxy).
   opencodeCompatProfileAt("zen", endpoint, sessionId)
 

@@ -521,7 +521,7 @@ proc runTests*() =
       removeDir(tmpDir)
       defer: removeDir(tmpDir)
 
-      proc doTest(dir: string): Future[tuple[cancelled: bool, next: OutboundMessage]] {.async.} =
+      proc doTest(dir: string): Future[tuple[cancelled: bool, next: OutboundMessage, affinityRotations: int]] {.async.} =
         let user = UserId("u-new-during-tool")
         let userDir = dir / $user
         createDir(userDir)
@@ -530,6 +530,7 @@ proc runTests*() =
         let outbox = newAsyncQueue[OutboundMessage]()
         let started = newAsyncEvent()
         var toolCancelled = false
+        var affinityRotations = 0
         let client = ToolRuntimePort(
           invokeAsync: proc(call: ToolCall): Future[Result[ToolResult, string]] {.async.} =
             started.fire()
@@ -551,7 +552,8 @@ proc runTests*() =
         var sm: SessionManager
         let actor = runOrchestrator(inbox, addr session, outbox, mem.toRuntimePort(),
           complete, newStdHttpAdapter().toRuntimePort(), StreamFactory(), @[client],
-          @[ToolDescription(name: "browser_navigate")], userDir, newSessionState(), env = fastDebounce())
+          @[ToolDescription(name: "browser_navigate")], userDir, newSessionState(), env = fastDebounce(),
+          onNewConversation = proc() {.gcsafe, raises: [].} = inc affinityRotations)
         try:
           await inbox.put(newTaskMsg("browse", tkUserMsg, $user, "browse"))
           await started.wait().wait(seconds(3))
@@ -563,13 +565,14 @@ proc runTests*() =
               break
           await inbox.put(newTaskMsg("next", tkUserMsg, $user, "ping"))
           let next = await outbox.get().wait(seconds(3))
-          return (toolCancelled, next)
+          return (toolCancelled, next, affinityRotations)
         finally:
           await inbox.put(newCancelMsg())
           await actor.wait(seconds(4))
 
-      let (cancelled, next) = waitFor doTest(tmpDir)
+      let (cancelled, next, affinityRotations) = waitFor doTest(tmpDir)
       check cancelled
+      check affinityRotations == 1
       check next.replyKind == rkFinalAnswer
       check next.text == "pong"
 

@@ -63,6 +63,22 @@ verification. ZAI Coding, ZAI generic, Gemini and MiniMax currently return only
 which overstates the wiring). OpenRouter and Ollama depend on the upstream
 server or model.
 
+### OpenCode Go and Zen session affinity
+
+Donkey identifies itself with its own User-Agent and sends
+`x-opencode-session` on each chat completion/stream. For a live conversation
+the value is derived from its persisted session registry ID and an opaque
+installation namespace. New sessions use different IDs, and resuming a session
+keeps its ID; a credential rotation does not affect it. Independent subagents
+and standalone requests have separate affinity.
+
+The installation namespace lives in `$DONKEY_HOME/opencode-session` (normally
+`~/.donkey/opencode-session`). Optionally set `OPENCODE_SESSION_ID` to pin the
+namespace; it is not used directly as the session header or derived from a
+credential. If an ID cannot be resolved, the OpenCode adapter refuses the
+request locally rather than sending a request the provider cannot route.
+See [OpenCode Go's client requirements](https://opencode.ai/docs/console/go/#where-can-i-use-it).
+
 ## Instance Defaults
 
 Use `donkey.toml` to set the initial provider/model for new sessions before a

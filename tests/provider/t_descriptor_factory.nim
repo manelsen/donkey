@@ -26,8 +26,10 @@ proc recordingPort(cap: Capture): HttpRuntimePort =
       cap.url = url
       cap.body = body
       cap.headers = headers
-      ok(HttpResponse(status: 200,
-                      body: """{"choices":[{"message":{"content":"ok"}}]}""",))
+      let reply = if parseJson(body){"stream"}.getBool(false):
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"
+                  else: """{"choices":[{"message":{"content":"ok"}}]}"""
+      ok(HttpResponse(status: 200, body: reply))
   )
 
 func headerValue(headers: seq[HttpHeader]; name: string): string =
@@ -136,7 +138,7 @@ proc runTests*() =
         if descriptor.transport == ptOpenAiChat and
            descriptor.id notin ["zai", "zai-coding", "minimax"]:
           let bundle = buildProviderBundle(
-            ProviderSpec(providerName: descriptor.id, apiKey: "test-key"))
+            ProviderSpec(providerName: descriptor.id, apiKey: "test-key", sessionId: "test-session"))
           check bundle.completeFn != nil
           check bundle.streamFn != nil
     test "the opencode gateways send the session header from the spec":
@@ -153,21 +155,36 @@ proc runTests*() =
         require bundle.completeFn(CompletionRequest()).isOk
         check cap.url == descriptorOr(id).baseUrl
         check headerValue(cap.headers, OpenCodeSessionHeader) == "sess-42"
+        check headerValue(cap.headers, "User-Agent").startsWith("donkey/")
+        check headerValue(cap.headers, "Authorization") == "Bearer key-a"
+        let streamed = bundle.streamFn(CompletionRequest(), proc(tok: string) {.gcsafe.} = discard)
+        require streamed.isOk
+        check streamed.get().text == "ok"
+        check parseJson(cap.body)["stream"].getBool
+        check headerValue(cap.headers, OpenCodeSessionHeader) == "sess-42"
+        check headerValue(cap.headers, "User-Agent").startsWith("donkey/")
 
-      ## Nothing resolved: no header is invented per request.
-      var empty = Capture()
-      let withoutId = buildProviderBundle(
-        ProviderSpec(providerName: "opencode-go", apiKey: "key-a"),
-        http = recordingPort(empty))
-      require withoutId.completeFn(CompletionRequest()).isOk
-      check headerValue(empty.headers, OpenCodeSessionHeader).len == 0
+      ## Missing identity must be a local explicit error; the fake returns
+      ## success for every HTTP call, so this also proves no request was sent.
+      for id in ["opencode-go", "zen"]:
+        var empty = Capture()
+        let withoutId = buildProviderBundle(
+          ProviderSpec(providerName: id, apiKey: "key-a"),
+          http = recordingPort(empty))
+        let completed = withoutId.completeFn(CompletionRequest())
+        require completed.isErr
+        check completed.error.contains("session identity unavailable")
+        let streamed = withoutId.streamFn(CompletionRequest(), proc(tok: string) {.gcsafe.} = discard)
+        require streamed.isErr
+        check empty.url.len == 0
+        check empty.headers.len == 0
 
     test "opencode models reach the wire without the vendor prefix":
       var cap = Capture()
       let bundle = buildProviderBundle(
         ProviderSpec(providerName: "opencode-go",
                      modelName: "opencode/deepseek-4.1-flash",
-                     apiKey: "k"),
+                     apiKey: "k", sessionId: "sess-42"),
         http = recordingPort(cap))
       require bundle.completeFn(CompletionRequest()).isOk
       check parseJson(cap.body)["model"].getStr == "deepseek-4.1-flash"

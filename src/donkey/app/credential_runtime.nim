@@ -172,40 +172,26 @@ proc descriptorBaseUrl*(d: ProviderDescriptor): string {.gcsafe, raises: [].} =
   if d.baseUrlEnv.len == 0: "" else: credentialValue(d.baseUrlEnv)
 
 type
-  OpenCodeSessionResolver* = proc(root, pinned: string): string {.gcsafe, raises: [].}
-    ## Reads or draws the OpenCode gateway id under `root`; the file lives in an
-    ## adapter, and the composition root injects it. App code reaches the disk
-    ## through ports only (tests/architecture/t_app_raw_io).
+  OpenCodeSessionResolver* = proc(root, pinned, conversationId: string): string
+    {.gcsafe, raises: [].}
 
 var gOpenCodeSessionResolver {.threadvar.}: OpenCodeSessionResolver
 
 proc useOpenCodeSessionResolver*(resolver: OpenCodeSessionResolver)
                                  {.gcsafe, raises: [].} =
-  ## Installs the resolver the composition root wires
-  ## (`adapters/state/installation_id`). App code never imports the adapter:
-  ## app and ports must not reach `adapters/` directly
-  ## (scripts/check_boundaries.sh).
+  ## The composition root injects the state adapter; no app-layer disk I/O.
   if gCredentialsOwner.isOwner("provider credentials"):
     gOpenCodeSessionResolver = resolver
 
-proc opencodeGatewaySession*(): string {.gcsafe, raises: [].} =
-  ## The opaque id `x-opencode-session` carries. The opencode.ai gateway
-  ## answers `400 MissingSessionID` without it and routes/caches by it, so the
-  ## value has to be stable between requests. `OPENCODE_SESSION_ID` (from the
-  ## installed snapshot) pins it; otherwise the wired resolver reads or draws
-  ## the id kept under `$DONKEY_HOME/opencode-session`.
-  ##
-  ## Never derived from the API key: a digest of the credential is a stable
-  ## fingerprint an observer could verify guesses against, and rotating the key
-  ## would silently move the route. Empty when nothing is wired, or when
-  ## nothing could be read or drawn: the profile then omits the header instead
-  ## of inventing one per request.
+proc opencodeGatewaySession*(conversationId = ""): string {.gcsafe, raises: [].} =
+  ## A pinned value is the installation namespace, never the shared wire ID.
+  ## The resolver derives a stable ID per conversation or a one-shot ID for
+  ## an independent request. Failure stays empty and is rejected locally.
   let resolver = gOpenCodeSessionResolver
-  if resolver == nil:
-    return ""
+  if resolver == nil: return ""
   let home = credentialValue("DONKEY_HOME").strip()
   let root = if home.len > 0: home else: getHomeDir() / ".donkey"
-  resolver(root, credentialValue("OPENCODE_SESSION_ID").strip())
+  resolver(root, credentialValue("OPENCODE_SESSION_ID").strip(), conversationId)
 
 proc awsCredentialValue*(name: string): string {.gcsafe, raises: [].} =
   ## Bedrock's IAM credentials, read from the installed snapshot.

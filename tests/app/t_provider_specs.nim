@@ -2,13 +2,15 @@
 ##
 ## Every case below is the behaviour the hardcoded `case` had before US-001.
 
-import std/[os, strutils, unittest]
+import std/[options, os, strutils, tempfiles, unittest]
+import chronos
 import donkey/adapters/state/installation_id
 import donkey/app/credential_runtime
 import donkey/app/session_bootstrap
 import donkey/core/pipeops
 import donkey/core/providers/smart_routing
 import donkey/domain/providers/descriptors
+import donkey/domain/message
 import donkey/ports/provider
 
 const SingleKeys = [
@@ -21,13 +23,21 @@ const SingleKeys = [
 
 proc clearEnv() =
   resetCredentialPools()
+  setCredentialForTest("DONKEY_HOME", "")
+  setCredentialForTest("OPENCODE_SESSION_ID", "")
+  useOpenCodeSessionResolver(nil)
   for name in SingleKeys:
     setCredentialForTest(name, "")
     setCredentialForTest(poolEnvName(name), "")
 
-proc specFor(name: string; model = ""): ProviderSpec =
+proc specFor(name: string; model = ""; conversationId = ""): ProviderSpec =
   resetCredentialPools()
-  buildProviderSpec(ProviderPrefs(providerName: name, modelName: model))
+  buildProviderSpec(ProviderPrefs(providerName: name, modelName: model), conversationId)
+
+proc affinityBuilder(spec: ProviderSpec): ProviderBundle {.gcsafe, nimcall.} =
+  ProviderBundle(completeFn: proc(req: CompletionRequest):
+      Result[CompletionResponse, string] {.gcsafe, raises: [].} =
+    ok(CompletionResponse(text: spec.sessionId)))
 
 proc runTests*() =
   suite "buildProviderSpec parity":
@@ -60,32 +70,89 @@ proc runTests*() =
       let spec = specFor("openai", model = "gpt-custom")
       check spec.modelName == "gpt-custom"
 
-    test "the opencode session id is stable, persisted and carries no key":
-      ## The gateway routes by this id and rejects the request without it.
-      ## It must survive a restart and must not be a function of the
-      ## credential: a digest of the key would be a fingerprint to verify
-      ## guesses against, and rotating the key would move the route.
-      let root = getTempDir() / "donkey-opencode-session-spec"
-      removeDir(root)
-      defer:
-        removeDir(root)
-        clearEnv()
-      clearEnv()
+    test "opencode IDs are independent per conversation and stable on resume":
+      let root = createTempDir("donkey-opencode-session-", "")
+      defer: removeDir(root)
       useOpenCodeSessionResolver(opencodeSessionIdAt)
       setCredentialForTest("DONKEY_HOME", root)
       setCredentialForTest("OPENCODE_API_KEY", "key-a")
-
-      let first = specFor("opencode-go")
+      let first = specFor("opencode-go", conversationId = "conversation-a")
+      let second = specFor("opencode-go", conversationId = "conversation-b")
       check first.sessionId.startsWith("donkey-")
+      check second.sessionId.startsWith("donkey-")
+      check first.sessionId != second.sessionId
+      check not first.sessionId.contains("conversation-a")
       check not first.sessionId.contains("key-a")
-      ## persisted: the next turn (or a restart) reads the same id back
-      check readFile(root / OpenCodeSessionFile).strip() == first.sessionId
-      ## another credential is the same installation: same id
+      let persisted = readFile(root / OpenCodeSessionFile).strip()
+      check persisted.len > 0
+      check persisted != first.sessionId
+      ## Resume and rotate the credential; identity only depends on the
+      ## persisted namespace and the existing conversation ID.
+      useOpenCodeSessionResolver(nil)
+      useOpenCodeSessionResolver(opencodeSessionIdAt)
       setCredentialForTest("OPENCODE_API_KEY", "key-b")
-      check specFor("opencode-go").sessionId == first.sessionId
-      ## the operator can pin it instead of using the generated one
+      check specFor("opencode-go", conversationId = "conversation-a").sessionId == first.sessionId
+      check readFile(root / OpenCodeSessionFile).strip() == persisted
+      check specFor("zen", conversationId = "conversation-a").sessionId == first.sessionId
       setCredentialForTest("OPENCODE_SESSION_ID", "pinned-42")
-      check specFor("opencode-go").sessionId == "pinned-42"
+      let pinned = specFor("opencode-go", conversationId = "conversation-a").sessionId
+      check pinned != "pinned-42"
+      check pinned != first.sessionId
+      check specFor("opencode-go", conversationId = "conversation-a").sessionId == pinned
+      check specFor("opencode-go", conversationId = "conversation-b").sessionId != pinned
+
+    test "actor affinity reaches routed sync, async and streaming specs":
+      useOpenCodeSessionResolver(opencodeSessionIdAt)
+      setCredentialForTest("OPENCODE_SESSION_ID", "test-install")
+      setCredentialForTest("OPENCODE_API_KEY", "key-a")
+      let prefs = "provider = \"opencode-go\""
+      let bootstrap = SessionBootstrap(
+        completeFn: buildCompleteFn(prefs, affinityBuilder),
+        asyncCompleteFn: buildAsyncCompleteFn(prefs, affinityBuilder),
+        streamRouting: StreamRouting(route: buildStreamRouteFn(prefs),
+                                     runtime: affinityBuilder))
+      let scopeA = ConversationAffinity(id: "registry-a")
+      let a = withConversationAffinity(bootstrap, scopeA)
+      let b = withConversationAffinity(bootstrap, ConversationAffinity(id: "registry-b"))
+      let resumed = withConversationAffinity(bootstrap, ConversationAffinity(id: "registry-a"))
+      let req = CompletionRequest(messages: @[ChatMessage(role: "user", text: "hi")])
+      let aId = a.completeFn(req).get.text
+      let bId = b.completeFn(req).get.text
+      check aId.len > 0
+      check bId.len > 0
+      check aId != bId
+      check resumed.completeFn(req).get.text == aId
+      check a.streamRouting.route(req).get.sessionId == aId
+      check b.streamRouting.route(req).get.sessionId == bId
+      check (waitFor a.asyncCompleteFn(req)).get.text == aId
+      check (waitFor b.asyncCompleteFn(req)).get.text == bId
+      var child = req
+      child.gatewayConversationId = "registry-a/subagent/1"
+      check a.completeFn(child).get.text != aId
+      check a.completeFn(child).get.text == a.streamRouting.route(child).get.sessionId
+      scopeA.id = "registry-new"
+      let newId = a.completeFn(req).get.text
+      check newId != aId
+      check a.streamRouting.route(req).get.sessionId == newId
+      check (waitFor a.asyncCompleteFn(req)).get.text == newId
+
+    test "standalone requests never share affinity, even with a namespace pin":
+      useOpenCodeSessionResolver(opencodeSessionIdAt)
+      setCredentialForTest("OPENCODE_SESSION_ID", "pinned-42")
+      let a = specFor("opencode-go").sessionId
+      let b = specFor("opencode-go").sessionId
+      check a.len > 0
+      check b.len > 0
+      check a != b
+
+    test "unavailable namespace fails closed":
+      let root = createTempDir("donkey-opencode-session-", "")
+      defer: removeDir(root)
+      let badPath = root / "file-instead-of-dir"
+      writeFile(badPath, "not a directory")
+      useOpenCodeSessionResolver(opencodeSessionIdAt)
+      setCredentialForTest("DONKEY_HOME", badPath)
+      check specFor("opencode-go", conversationId = "conversation-a").sessionId.len == 0
 
     test "opencode and opencode-go resolve to the same provider":
       setCredentialForTest("OPENCODE_API_KEY", "k")

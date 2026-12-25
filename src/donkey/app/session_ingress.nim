@@ -286,11 +286,22 @@ proc startSessionOrchestrator*(plan: EnsureSessionPlan;
                                process: ProcessRuntimePort = unavailableProcess();
                                attachments: AttachmentStorePort = unavailableAttachments();
                                journal: TurnJournalPort = TurnJournalPort();
-                               botPersonas: BotPersonas = BotPersonas()) {.gcsafe.} =
+                               botPersonas: BotPersonas = BotPersonas();
+                               registryStore = SessionRegistryPort();
+                               registryErrorHook: proc(error: string) {.gcsafe, raises: [].} = nil) {.gcsafe.} =
   ## Spawns an orchestrator actor if the ingress decision requires starting a session runtime.
   if not plan.decision.startsSessionRuntime:
     return
   let restored = initialHistoryFor(plan, memory, fs)
+  let affinity = ConversationAffinity(id: plan.entry[].sessionId)
+  let scoped = withConversationAffinity(bootstrap, affinity)
+  let entry = plan.entry
+  let actorInbox = entry[].inbox
+  let uid = UserId(plan.uid)
+  proc renewAffinity() {.gcsafe, raises: [].} =
+    # A superseded actor must not rotate the replacement's registry identity.
+    if entry[].inbox == actorInbox:
+      affinity.id = renewConversationId(entry[], uid, registryStore, registryErrorHook)
   let state = newSessionState()
   state.messageSeq = max(state.messageSeq, restored.lastSeq)
   if plan.decision.rebuildsSessionRuntime and not plan.oldAskInbox.isNil:
@@ -298,26 +309,27 @@ proc startSessionOrchestrator*(plan: EnsureSessionPlan;
   if plan.decision.rebuildsSessionRuntime and not plan.oldInbox.isNil:
     plan.oldInbox.addLastNoWait(newCancelMsg())
   asyncSpawn runOrchestrator(plan.entry[].inbox, plan.entry, globalOutbox, memory,
-                             bootstrap.completeFn,
+                             scoped.completeFn,
                              http, streamFactory,
-                             bootstrap.clients, bootstrap.tools,
-                             bootstrap.paddockDir, state,
-                             typingFn, searchFn, log.child("orch"), bootstrap.providerLabel,
-                             bootstrap.skillPrompt,
+                             scoped.clients, scoped.tools,
+                             scoped.paddockDir, state,
+                             typingFn, searchFn, log.child("orch"), scoped.providerLabel,
+                             scoped.skillPrompt,
                              sandboxMode, sandboxRuntimeCmd, sandboxImage,
                              cfg.webAllowlist, cfg.toolWebPolicy,
-                             errorExplainFn = bootstrap.errorExplainFn,
-                             asyncCompleteFn = bootstrap.asyncCompleteFn,
-                             readerCompleteFn = bootstrap.readerCompleteFn,
-                             subagentWorkspace = bootstrap.subagentWorkspace,
+                             errorExplainFn = scoped.errorExplainFn,
+                             asyncCompleteFn = scoped.asyncCompleteFn,
+                             readerCompleteFn = scoped.readerCompleteFn,
+                             subagentWorkspace = scoped.subagentWorkspace,
                              fs = fs, env = cfg.env, reminders = reminders,
                              schedules = schedules, backtrail = backtrail,
-                             streamRouting = bootstrap.streamRouting,
+                             streamRouting = scoped.streamRouting,
                              process = process, attachments = attachments,
                              journal = journal, botPersonas = botPersonas,
                              activity = plan.entry[].activity,
                              initialHistory = restored.history,
-                             initialSessionId = restored.sessionId)
+                             initialSessionId = restored.sessionId,
+                             onNewConversation = renewAffinity)
 
 func sessionTaskMsg(msg: InboundMessage; msgId: string;
                      recentContext = ""): AgentMessage =
@@ -469,7 +481,9 @@ proc startSessionIngress*(sm: var SessionManager;
                            services.http, services.fs, services.reminders,
                            services.schedules, services.backtrail,
                            services.process, services.attachments,
-                           services.journal, services.botPersonas)
+                           services.journal, services.botPersonas,
+                           registryStore = sm.registryStore,
+                           registryErrorHook = sm.registryErrorHook)
   if result.plan.decision.startsNewSession:
     services.log.info("new session: " & result.plan.uid)
   elif result.plan.decision.rebuildsSessionRuntime:
