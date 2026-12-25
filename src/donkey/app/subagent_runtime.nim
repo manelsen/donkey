@@ -397,8 +397,8 @@ proc makeBudgetedComplete(rt: SubagentRuntime;
       rt.lastError = rt.usage.budgetError
       return err(rt.usage.budgetError)
     var scoped = req
-    scoped.gatewayConversationId = $($rt.parent.uid).len & ":" & $rt.parent.uid & "/" &
-      rt.parent.scopeSessionId & "/subagent/" & rt.id
+    scoped.gatewayConversationId = subagentConversationScope(
+      $rt.parent.uid, rt.parent.scopeSessionId, rt.id)
     let response = parentComplete(scoped)
     if response.isErr:
       rt.lastError = response.error
@@ -432,8 +432,8 @@ proc makeBudgetedAsyncComplete(rt: SubagentRuntime;
       rt.lastError = rt.usage.budgetError
       return err(rt.usage.budgetError)
     var scoped = req
-    scoped.gatewayConversationId = $($rt.parent.uid).len & ":" & $rt.parent.uid & "/" &
-      rt.parent.scopeSessionId & "/subagent/" & rt.id
+    scoped.gatewayConversationId = subagentConversationScope(
+      $rt.parent.uid, rt.parent.scopeSessionId, rt.id)
     let response =
       try:
         await parentComplete(scoped)

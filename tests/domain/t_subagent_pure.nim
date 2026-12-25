@@ -7,6 +7,16 @@ import donkey/domain/tools/ptc_pure
 proc runTests*() =
   suite "subagent_pure":
 
+    test "subagent affinity is deterministic and delimiter-safe":
+      let a = subagentConversationScope("user", "a/subagent/b", "c")
+      check a == subagentConversationScope("user", "a/subagent/b", "c")
+      # The old slash concatenation was identical for these two triples.
+      check a != subagentConversationScope("user", "a", "b/subagent/c")
+      check a != subagentConversationScope("other", "a/subagent/b", "c")
+      check a != subagentConversationScope("user", "a/subagent/b", "other")
+      check subagentConversationScope("", "1:abc", "x") !=
+        subagentConversationScope("1:abc", "", "x")
+
     test "default policy is read-only and includes session_search":
       let tools = defaultSubagentTools()
       check "session_search" in tools

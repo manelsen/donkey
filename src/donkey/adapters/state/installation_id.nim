@@ -20,9 +20,7 @@ proc readNamespace(path: string): string {.gcsafe, raises: [].} =
   try: readFile(path).strip()
   except CatchableError: ""
 
-proc installationNamespace(root, pinned: string): string {.gcsafe, raises: [].} =
-  if pinned.len > 0: return pinned
-  if root.len == 0: return ""
+proc readOrCreateNamespace(root: string): string {.gcsafe, raises: [].} =
   let path = root / OpenCodeSessionFile
   result = readNamespace(path)
   if result.len > 0: return
@@ -48,6 +46,21 @@ proc installationNamespace(root, pinned: string): string {.gcsafe, raises: [].} 
     result = readNamespace(path)
   except CatchableError:
     result = ""
+
+var namespaceCache {.threadvar.}: tuple[root, value: string]
+
+proc installationNamespace(root, pinned: string): string {.gcsafe, raises: [].} =
+  ## The loop resolves the namespace once per installation. Cache only
+  ## successful reads/publications, scoped to this thread and the root.
+  ## A failed first read/write is retryable, and an explicit pin wins.
+  ## No unbounded per-conversation cache or shared mutable cross-thread state.
+  if pinned.len > 0: return pinned
+  if root.len == 0: return ""
+  if namespaceCache.root == root and namespaceCache.value.len > 0:
+    return namespaceCache.value
+  result = readOrCreateNamespace(root)
+  if result.len > 0:
+    namespaceCache = (root: root, value: result)
 
 proc opencodeSessionIdAt*(root, pinned, conversationId: string): string
                          {.gcsafe, raises: [].} =

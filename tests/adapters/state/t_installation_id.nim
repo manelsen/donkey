@@ -36,5 +36,41 @@ proc runTests*() =
         check readFile(root / ("out-" & $i)) == expected
       check opencodeSessionIdAt(root, "", "other-conversation") != expected
 
+    test "warm namespace serves new conversations without touching disk":
+      let root = createTempDir("donkey-session-cache-", "")
+      defer: removeDir(root)
+      let first = opencodeSessionIdAt(root, "", "one")
+      require first.len > 0
+      require fileExists(root / OpenCodeSessionFile)
+      ## If the resolver hits the filesystem again it would recreate the
+      ## missing namespace, changing affinity for the same conversation.
+      removeFile(root / OpenCodeSessionFile)
+      check opencodeSessionIdAt(root, "", "one") == first
+      let second = opencodeSessionIdAt(root, "", "two")
+      check second.len > 0
+      check second != first
+      check not fileExists(root / OpenCodeSessionFile)
+      ## An explicit pin always takes precedence over the warm cache.
+      check opencodeSessionIdAt(root, "pinned", "one") != first
+      check opencodeSessionIdAt(root, "", "one") == first
+
+    test "namespace cache is scoped to the root and failures remain retryable":
+      let root = createTempDir("donkey-session-cache-root-", "")
+      defer: removeDir(root)
+      let a = root / "a"
+      let b = root / "b"
+      let first = opencodeSessionIdAt(a, "", "one")
+      let second = opencodeSessionIdAt(b, "", "one")
+      require first.len > 0
+      require second.len > 0
+      check first != second
+      check opencodeSessionIdAt(a, "", "one") == first
+      let blocked = root / "blocked"
+      writeFile(blocked, "not a directory")
+      check opencodeSessionIdAt(blocked, "", "one").len == 0
+      removeFile(blocked)
+      check opencodeSessionIdAt(blocked, "", "one").len > 0
+      check fileExists(blocked / OpenCodeSessionFile)
+
 when isMainModule:
   runTests()
