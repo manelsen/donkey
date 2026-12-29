@@ -138,6 +138,11 @@ func urlOrigin*(url: string): string =
   if schemeEnd <= 0:
     return "(invalid URL)"
   let scheme = url[0 ..< schemeEnd]
+  if scheme[0] notin {'A' .. 'Z', 'a' .. 'z'}:
+    return "(invalid URL)"
+  for ch in scheme:
+    if ch notin {'A' .. 'Z', 'a' .. 'z', '0' .. '9', '+', '-', '.'}:
+      return "(invalid URL)"
   let restStart = schemeEnd + 3
   if restStart >= url.len:
     return "(invalid URL)"
