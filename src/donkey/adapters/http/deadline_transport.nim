@@ -129,11 +129,62 @@ proc currentResolver(): TransportResolveFn {.gcsafe.} =
 func deadlineOf(request: TransportRequest): int =
   if request.deadlineMs > 0: request.deadlineMs else: DefaultDeadlineMs
 
+func urlOrigin*(url: string): string =
+  ## Only scheme, host and optional port are shown in errors: the userinfo,
+  ## path, query and fragment often carry credentials (a Telegram bot token
+  ## in the path, a Gemini key in the query, a webhook secret in the path),
+  ## and error text reaches the logs.
+  let schemeEnd = url.find("://")
+  if schemeEnd <= 0:
+    return "(invalid URL)"
+  let scheme = url[0 ..< schemeEnd]
+  let restStart = schemeEnd + 3
+  if restStart >= url.len:
+    return "(invalid URL)"
+  var authorityEnd = url.len
+  for i in restStart ..< url.len:
+    if url[i] in {'/', '?', '#'}:
+      authorityEnd = i
+      break
+  let authority = url[restStart ..< authorityEnd]
+  let at = authority.rfind('@')
+  let hostPort = if at >= 0: authority[at + 1 .. ^1] else: authority
+  if hostPort.len == 0:
+    return "(invalid URL)"
+  var host: string
+  var portPart = ""
+  if hostPort[0] == '[':
+    let close = hostPort.find(']')
+    if close < 0:
+      return "(invalid URL)"
+    host = hostPort[0 .. close]
+    if close + 1 < hostPort.len:
+      if hostPort[close + 1] != ':' or close + 2 >= hostPort.len:
+        return "(invalid URL)"
+      let port = hostPort[close + 2 .. ^1]
+      for ch in port:
+        if ch notin {'0' .. '9'}: return "(invalid URL)"
+      portPart = ":" & port
+  else:
+    let colon = hostPort.rfind(':')
+    if colon >= 0:
+      host = hostPort[0 ..< colon]
+      let port = hostPort[colon + 1 .. ^1]
+      if port.len > 0:
+        for ch in port:
+          if ch notin {'0' .. '9'}: return "(invalid URL)"
+        portPart = ":" & port
+    else:
+      host = hostPort
+  if host.len == 0:
+    return "(invalid URL)"
+  scheme & "://" & host & portPart
+
 func deadlineError(request: TransportRequest): string =
   let ms = request.deadlineOf
   "HTTP request exceeded its deadline of " &
     (if ms mod 1000 == 0: $(ms div 1000) & "s" else: $ms & "ms") &
-    " (" & request.meth & " " & request.url & ")"
+    " (" & request.meth & " " & urlOrigin(request.url) & ")"
 
 func methodOf(name: string): Result[HttpMethod, string] =
   case name
@@ -389,7 +440,7 @@ proc perform(request: TransportRequest; expiresAt: int64): Future[TransportReply
       let target = session.redirect(hop.address, parseUri(location)).valueOr:
         return err("redirect: " & error)
       if isDowngrade(hop.address, target):
-        return err("redirect from https to http refused: " & location)
+        return err("redirect from https to http refused: " & urlOrigin(location))
       hop = nextHop(hop, response.status, target)
       await response.closeWait()
       response = nil

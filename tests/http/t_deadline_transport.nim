@@ -143,6 +143,13 @@ proc handle(arg: ConnArg) {.thread.} =
             if client.recv(1, timeout = 100).len == 0: break
           except TimeoutError:
             discard
+      of "/bot123:SECRET/getUpdates?key=SECRET2":
+        ## The same silence for a URL carrying credentials in its path/query.
+        for _ in 0 ..< 200:
+          try:
+            if client.recv(1, timeout = 100).len == 0: break
+          except TimeoutError:
+            discard
       else:
         client.send("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
     except CatchableError:
@@ -287,6 +294,40 @@ proc runTests*() =
                                           deadlineMs: 1_000)))
       check res.isErr
       check elapsed < 3.0
+
+    test "the deadline error names the origin, not secrets carried in the URL":
+      let res = transportRequest(TransportRequest(
+        meth: "GET",
+        url: "http://user:SECRET3@127.0.0.1:" & $gPort &
+             "/bot123:SECRET/getUpdates?key=SECRET2",
+        deadlineMs: 1_000))
+      check res.isErr
+      check "exceeded its deadline" in res.error
+      check "GET" in res.error
+      check "127.0.0.1:" & $gPort in res.error
+      check "SECRET" notin res.error
+      check "SECRET2" notin res.error
+      check "SECRET3" notin res.error
+
+    test "urlOrigin keeps only scheme, host and port":
+      check urlOrigin("https://api.example.com/v1/chat?key=SECRET2#frag") ==
+        "https://api.example.com"
+      check urlOrigin("http://127.0.0.1:8080/bot123:SECRET/getUpdates?key=SECRET2") ==
+        "http://127.0.0.1:8080"
+      check urlOrigin("https://user:SECRET3@api.example.com:8443/v1") ==
+        "https://api.example.com:8443"
+      check urlOrigin("https://[2001:db8::1]:8443/path?key=SECRET2") ==
+        "https://[2001:db8::1]:8443"
+      check urlOrigin("https://[2001:db8::1]/path") ==
+        "https://[2001:db8::1]"
+      check urlOrigin("http://example.com") == "http://example.com"
+
+    test "urlOrigin reports invalid URLs without scheme or host":
+      check urlOrigin("example.com/path") == "(invalid URL)"
+      check urlOrigin("http:///path") == "(invalid URL)"
+      check urlOrigin("http://user:SECRET3@/path") == "(invalid URL)"
+      check urlOrigin("https://") == "(invalid URL)"
+      check urlOrigin("") == "(invalid URL)"
 
     test "redirects follow the limit; zero returns the redirect itself":
       let held = transportRequest(TransportRequest(
