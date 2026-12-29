@@ -1959,7 +1959,7 @@ proc main =
         attempts = StartupProbeAttempts,
         pause = proc(attempt: int) {.gcsafe, raises: [].} =
           try:
-            stderr.writeLine("sandbox runtime did not answer; trying attempt " &
+            stderr.writeLine("sandbox runtime probe failed; trying attempt " &
               $(attempt + 1) & " of " & $StartupProbeAttempts & " in " &
               $StartupProbePauseMs & " ms")
           except CatchableError:
