@@ -1949,7 +1949,22 @@ proc main =
     stderr.writeLine sandboxPolicy.error
     stderr.writeLine "Use --dev-mode only for local development, or tighten the [sandbox] policy in donkey.toml"
     quit(1)
-  let sandboxAvailability = sandboxAvailabilityResult(newProcessAdapter(), newFsAdapter(), cfg)
+  let sandboxAvailability =
+    if devMode:
+      sandboxAvailabilityResult(newProcessAdapter(), newFsAdapter(), cfg)
+    else:
+      sandboxAvailabilityResult(
+        newProcessAdapter(), newFsAdapter(), cfg,
+        timeoutMs = StartupProbeTimeoutMs,
+        attempts = StartupProbeAttempts,
+        pause = proc(attempt: int) {.gcsafe, raises: [].} =
+          try:
+            stderr.writeLine("sandbox runtime probe failed; trying attempt " &
+              $(attempt + 1) & " of " & $StartupProbeAttempts & " in " &
+              $StartupProbePauseMs & " ms")
+          except CatchableError:
+            discard
+          sleep(StartupProbePauseMs))
   if not devMode and sandboxAvailability.isErr:
     stderr.writeLine "Security Error: " & sandboxAvailability.error
     stderr.writeLine "Install the configured sandbox runtime, or switch to a supported [sandbox] mode before starting in production"
