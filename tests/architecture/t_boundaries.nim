@@ -1,4 +1,4 @@
-import std/[os, osproc, sets, strutils, tables, unittest]
+import std/[os, osproc, sets, strutils, tables, tempfiles, unittest]
 import ./t_nim_source
 
 type ImportGraph = Table[string, seq[string]]
@@ -45,6 +45,24 @@ func reachableImports(graph: ImportGraph; root: string): seq[string] =
         seen.incl name
         stack.add name
 
+proc newBoundaryCopy(): string =
+  ## Probes are planted in a temporary copy instead of the real tree so
+  ## parallel architecture tests walking src never see a probe disappear
+  ## between listing and reading it.
+  result = createTempDir("donkey_boundaries_", "")
+  copyDir("src", result / "src")
+  copyDir("scripts", result / "scripts")
+
+proc runBoundaryCheck(root: string): tuple[output: string, exitCode: int] =
+  execCmdEx("bash " & quoteShell(root / "scripts" / "check_boundaries.sh"))
+
+proc expectProbeRefused(root: string; probe, form: string) =
+  writeFile(probe, form & "\n")
+  let res = runBoundaryCheck(root)
+  removeFile(probe)
+  check res.exitCode == 1
+  check "Boundary check failed" in res.output
+
 proc runTests*() =
   suite "boundary enforcement":
     test "layer import rules stay intact":
@@ -53,20 +71,24 @@ proc runTests*() =
     test "the TOML parser stays out of core and domain in every import form":
       ## Plants each form in a throwaway module and expects the script to
       ## refuse it; the module is removed whatever happens.
+      let root = newBoundaryCopy()
+      defer: removeDir(root)
+      check runBoundaryCheck(root).exitCode == 0
       for layer in ["core", "domain"]:
         for form in ["import ../config/toml",
                      "import ../config/[toml]",
                      "import ../config/[types, toml]",
                      "import ../config/[\n  toml\n]"]:
-          let probe = "src/donkey/" & layer & "/zz_boundary_probe.nim"
-          writeFile(probe, form & "\n")
-          defer: removeFile(probe)
-          check execCmdEx("bash scripts/check_boundaries.sh").exitCode != 0
-      check execCmd("bash scripts/check_boundaries.sh") == 0
+          let probe = root / "src/donkey" / layer / "zz_boundary_probe.nim"
+          expectProbeRefused(root, probe, form)
+      check runBoundaryCheck(root).exitCode == 0
 
     test "command texts stay out of ports and the memory store":
       ## Presentation belongs to the channels: a port or the store that
       ## imports the texts module is refused.
+      let root = newBoundaryCopy()
+      defer: removeDir(root)
+      check runBoundaryCheck(root).exitCode == 0
       for (dir, form) in [("src/donkey/ports", "import ../core/commands/command_text"),
                           ("src/donkey/ports", "import ../core/commands/[\n  command_text\n]"),
                           ("src/donkey/ports", "import ../core/commands/[types,\n  command_text]"),
@@ -74,11 +96,9 @@ proc runTests*() =
                            "import ../../core/commands/command_text"),
                           ("src/donkey/adapters/memory",
                            "import ../../core/commands/[\n  command_text\n]")]:
-        let probe = dir & "/zz_boundary_probe.nim"
-        writeFile(probe, form & "\n")
-        defer: removeFile(probe)
-        check execCmdEx("bash scripts/check_boundaries.sh").exitCode != 0
-      check execCmd("bash scripts/check_boundaries.sh") == 0
+        let probe = root / dir / "zz_boundary_probe.nim"
+        expectProbeRefused(root, probe, form)
+      check runBoundaryCheck(root).exitCode == 0
 
     test "genDepend edges are read":
       let graph = parseDependDot("digraph x {\n\"a\" -> \"../adapters/b\";\n" &
