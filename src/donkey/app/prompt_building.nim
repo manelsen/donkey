@@ -399,6 +399,14 @@ func genericProviderErrorText*(errMsg: string): string =
     return "Desculpe, houve um problema de autenticação com o provedor configurado."
   if isImageRejection(lower):
     return "Desculpe, o provedor rejeitou o anexo. Tente reenviar ou use um modelo com suporte a imagens/anexos."
+  if lower.contains("exceeded its deadline"):
+    return "Desculpe, o provedor falhou temporariamente. Tente novamente em instantes."
+  if lower.contains("insufficient credits") or
+     lower.contains("requires more credits") or
+     lower.contains("payment required") or
+     lower.contains("error 402") or lower.contains("http 402") or
+     lower.contains("status 402"):
+    return "Desculpe, o provedor configurado recusou por falta de crédito. Adicione crédito ou escolha outro modelo com /models."
   if lower.contains("400") or lower.contains("bad request") or lower.contains("invalid"):
     return "Desculpe, o provedor rejeitou esta solicitação."
   if lower.contains("429") or lower.contains("rate limit") or lower.contains("500") or

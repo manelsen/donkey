@@ -117,6 +117,28 @@ proc runTests*() =
       check "anexo" in text
       check "autenticação" notin text
 
+    test "provider credit errors get the credit message":
+      let text = genericProviderErrorText(
+        """OpenRouter API error 402 Payment Required: {"error":{"message":"This request requires more credits, or fewer max_tokens. You requested up to 65536 tokens, but can only afford 804.","code":402}}""")
+      check text == "Desculpe, o provedor configurado recusou por falta de crédito. Adicione crédito ou escolha outro modelo com /models."
+      check "crédito" in genericProviderErrorText("HTTP 402")
+      check "crédito" in genericProviderErrorText("error 402: invalid request 500")
+      check "crédito" in genericProviderErrorText("insufficient credits")
+      check "crédito" in genericProviderErrorText("this model requires more credits")
+
+    test "402 digits that are not an HTTP status do not trigger the credit message":
+      let text = genericProviderErrorText("400 invalid request: 402 tokens")
+      check "crédito" notin text
+      check "rejeitou" in text
+      check "temporariamente" in genericProviderErrorText(
+        "500 server_error after 402 tokens")
+
+    test "HTTP transport deadline maps to the temporary failure message":
+      let text = genericProviderErrorText(
+        "HTTP request exceeded its deadline of 60s (POST https://example.test/v1/chat/completions)")
+      check "temporariamente" in text
+      check "ocorreu um erro" notin text
+
 proc runTurnContextTests*() =
   suite "the turn's context (E8.1)":
     test "recall, recent context, commitments and the skills index, in that order":
