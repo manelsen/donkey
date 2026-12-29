@@ -131,7 +131,7 @@ proc runTests*() =
       check second.sessionId.startsWith("donkey-")
       check first.sessionId != second.sessionId
       check not first.sessionId.contains("conversation-a")
-      check not first.sessionId.contains("key-a")
+      check not first.sessionId["donkey-".len .. ^1].contains("key-a")  ## "donkey-a…" holds "key-a"
       let persisted = readFile(root / OpenCodeSessionFile).strip()
       check persisted.len > 0
       check persisted != first.sessionId
