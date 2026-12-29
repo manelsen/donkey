@@ -69,6 +69,11 @@ const
   SandboxMountProbeCmd* = "cat " & SandboxMountProbeFile & " && touch " &
     SandboxWriteProbeFile & " && rm -f " & SandboxWriteProbeFile
   SandboxMountMismatchPrefix* = "bash sandbox mount mismatch: "
+  ## Loaded VPS hosts can stall `docker info`; retrying with a longer limit
+  ## avoids a daemon restart loop while still refusing an unavailable runtime.
+  StartupProbeAttempts* = 4
+  StartupProbeTimeoutMs* = 10_000
+  StartupProbePauseMs* = 2_000
 
 var sandboxRunCounter: Atomic[int]
 
@@ -542,7 +547,10 @@ proc probeRuntimeInfo(process: ProcessRuntimePort; runtimePath: string;
 
 proc sandboxAvailabilityResult*(process: ProcessRuntimePort; fs: FsRuntimePort;
                                 cfg: DonkeyConfig;
-                                timeoutMs = 3000): Result[string, string]
+                                timeoutMs = 3000;
+                                attempts = 1;
+                                pause: proc(attempt: int) {.gcsafe, raises: [].} = nil):
+                                Result[string, string]
                                 {.gcsafe, raises: [].} =
   if cfg.invalidSandboxMode.len > 0:
     return err("sandbox mode '" & cfg.invalidSandboxMode & "' is invalid; use 'oci', 'wasm', or 'none'")
@@ -554,17 +562,22 @@ proc sandboxAvailabilityResult*(process: ProcessRuntimePort; fs: FsRuntimePort;
     if runtimePath.len == 0:
       err("OCI runtime '" & cfg.sandboxRuntimeCmd & "' not found in PATH")
     else:
-      let (output, code) = probeRuntimeInfo(process, runtimePath, timeoutMs)
-      if code == 0:
-        ok("runtime=" & cfg.sandboxRuntimeCmd)
-      elif isDockerPermissionError(output, cfg.sandboxRuntimeCmd):
-        err(dockerPermissionHint(cfg.sandboxRuntimeCmd))
-      else:
-        let detail =
-          if output.strip.len > 0: clipUtf8(output.strip, 200)
-          else: "probe failed or timed out"
-        err("OCI runtime '" & cfg.sandboxRuntimeCmd &
-            "' is installed but not reachable: " & detail)
+      let maxAttempts = max(1, attempts)
+      var lastOutput = ""
+      for attempt in 1 .. maxAttempts:
+        let (output, code) = probeRuntimeInfo(process, runtimePath, timeoutMs)
+        if code == 0:
+          return ok("runtime=" & cfg.sandboxRuntimeCmd)
+        if isDockerPermissionError(output, cfg.sandboxRuntimeCmd):
+          return err(dockerPermissionHint(cfg.sandboxRuntimeCmd))
+        lastOutput = output
+        if attempt < maxAttempts and pause != nil:
+          pause(attempt)
+      let detail =
+        if lastOutput.strip.len > 0: clipUtf8(lastOutput.strip, 200)
+        else: "probe failed or timed out"
+      err("OCI runtime '" & cfg.sandboxRuntimeCmd &
+          "' is installed but not reachable: " & detail)
   of smWasm:
     let wasmtimePath = findExeSafe("wasmtime")
     if wasmtimePath.len == 0:
