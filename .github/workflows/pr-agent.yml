@@ -26,9 +26,9 @@ jobs:
         )
       ) }}
     runs-on: ubuntu-latest
-    # A hung run would otherwise hold a runner for six hours; a normal run
-    # takes a few minutes.
-    timeout-minutes: 20
+    # A hung run would otherwise hold a runner for six hours; 45 minutes fits
+    # the review and the suggestions at up to 15 minutes per call, plus one retry.
+    timeout-minutes: 45
     permissions:
       contents: read
       issues: write
@@ -64,6 +64,9 @@ jobs:
           # this model, so it is listed for the effort setting to be sent.
           config.reasoning_effort: "high"
           config.additional_reasoning_effort_models: '["deepseek-v4.1-flash"]'
+          # Seconds per model call. The default of 120 is too close: at high
+          # reasoning a 3.5k-token diff took 116 s (donkey#412).
+          config.ai_timeout: "900"
           github_action_config.auto_review: "true"
           github_action_config.auto_describe: "false"
           github_action_config.auto_improve: "true"
