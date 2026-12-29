@@ -72,10 +72,6 @@ type DaemonToolBundle* = object
   mcpHttp*:  seq[McpHttpClient]
   skills*:   SkillClients     ## one client per skill, shared by sessions
 
-type GlobalProviderBundle* = object
-  completeFn*:    CompleteFn
-  streamFactory*: StreamFactory
-
 type DaemonEnv* = object
   telegramToken*: string
   discordToken*:  string
@@ -186,8 +182,6 @@ type DaemonServices* = object
   mcpStdio*:         seq[McpClient]
   mcpHttp*:          seq[McpHttpClient]
   skills*:           SkillClients
-  globalCompleteFn*: CompleteFn
-  globalStreamFactory*: StreamFactory
   tgTypingFn*:       TypingFn
   globalSearchFn*:   SearchFn
   modelCatalogLoader*: ModelCatalogLoader

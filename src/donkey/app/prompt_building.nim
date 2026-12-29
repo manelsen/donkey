@@ -395,6 +395,14 @@ func genericProviderErrorText*(errMsg: string): string =
   if lower.contains("tool_call_id") or lower.contains("tool result's tool id") or
      lower.contains("tool call id"):
     return "Desculpe, houve uma inconsistência interna ao continuar uma sequência longa de ferramentas. Tente pedir novamente em uma nova mensagem."
+  if lower.contains("exceeded its deadline"):
+    return "Desculpe, o provedor falhou temporariamente. Tente novamente em instantes."
+  if lower.contains("insufficient credits") or
+     lower.contains("requires more credits") or
+     lower.contains("payment required") or
+     lower.contains("error 402") or lower.contains("http 402") or
+     lower.contains("status 402"):
+    return "Desculpe, o provedor configurado recusou por falta de crédito. Adicione crédito ou escolha outro modelo com /models."
   if lower.contains("401") or lower.contains("403") or lower.contains("unauthorized") or lower.contains("api key"):
     return "Desculpe, houve um problema de autenticação com o provedor configurado."
   if isImageRejection(lower):

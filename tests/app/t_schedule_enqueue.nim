@@ -68,14 +68,9 @@ proc makeServices(
   dmPolicy: DmPolicy = DmPolicyOpen;
 ): SessionIngressServices =
   let memory = MdFileAdapter(paddocksDir: baseDir / "paddocks")
-  let stubComplete: CompleteFn =
-    proc(req: CompletionRequest): Result[CompletionResponse, string] =
-      ok(CompletionResponse(text: "ok"))
   buildSessionIngressServices(
     memory = memory.toRuntimePort(),
     cfg = DonkeyConfig(defaultProvider: "openai", defaultModel: "gpt-4o"),
-    completeFn = stubComplete,
-    streamFactory = StreamFactory(),
     toolClients = @[],
     tools = @[],
     globalOutbox = outbox,

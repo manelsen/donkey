@@ -69,8 +69,6 @@ type
     attachments*:                AttachmentStorePort
     journal*:                    TurnJournalPort ## turns in flight (E1)
     botPersonas*:                BotPersonas     ## personas of `[[bots]]` (E3)
-    completeFn*:                 CompleteFn
-    streamFactory*:                   StreamFactory
     toolClients*:                seq[ToolRuntimePort]
     tools*:                      seq[ToolDescription]
     globalOutbox*:               AsyncQueue[OutboundMessage]
@@ -185,8 +183,6 @@ proc buildSessionIngressContext*(sm: var SessionManager;
 
 func buildSessionIngressServices*(memory: MemoryRuntimePort;
                                   cfg: DonkeyConfig;
-                                  completeFn: CompleteFn;
-                                  streamFactory: StreamFactory;
                                   toolClients: seq[ToolRuntimePort];
                                   tools: seq[ToolDescription];
                                   globalOutbox: AsyncQueue[OutboundMessage];
@@ -223,8 +219,6 @@ func buildSessionIngressServices*(memory: MemoryRuntimePort;
     backtrail: backtrail,
     process: process,
     attachments: attachments,
-    completeFn: completeFn,
-    streamFactory: streamFactory,
     toolClients: toolClients,
     tools: tools,
     globalOutbox: globalOutbox,
@@ -269,7 +263,6 @@ proc initialHistoryFor*(plan: EnsureSessionPlan; memory: MemoryRuntimePort;
 proc startSessionOrchestrator*(plan: EnsureSessionPlan;
                                cfg: DonkeyConfig;
                                memory: MemoryRuntimePort;
-                               streamFactory: StreamFactory;
                                bootstrap: SessionBootstrap;
                                globalOutbox: AsyncQueue[OutboundMessage];
                                log: Logger;
@@ -310,14 +303,13 @@ proc startSessionOrchestrator*(plan: EnsureSessionPlan;
     plan.oldInbox.addLastNoWait(newCancelMsg())
   asyncSpawn runOrchestrator(plan.entry[].inbox, plan.entry, globalOutbox, memory,
                              scoped.completeFn,
-                             http, streamFactory,
+                             http, StreamFactory(),  ## streaming follows the route
                              scoped.clients, scoped.tools,
                              scoped.paddockDir, state,
                              typingFn, searchFn, log.child("orch"), scoped.providerLabel,
                              scoped.skillPrompt,
                              sandboxMode, sandboxRuntimeCmd, sandboxImage,
                              cfg.webAllowlist, cfg.toolWebPolicy,
-                             errorExplainFn = scoped.errorExplainFn,
                              asyncCompleteFn = scoped.asyncCompleteFn,
                              readerCompleteFn = scoped.readerCompleteFn,
                              subagentWorkspace = scoped.subagentWorkspace,
@@ -415,7 +407,7 @@ proc startSessionIngress*(sm: var SessionManager;
                           " image=" & $hasImage &
                           " chars=" & $requestApproxChars(req))
   let bootstrap = buildSessionBootstrap(
-    services.memory, msg.userId, services.completeFn, services.providerRuntimeBuilder,
+    services.memory, msg.userId, services.providerRuntimeBuilder,
     normalizeProviderDefaults(services.cfg.defaultProvider, services.cfg.defaultModel),
     services.skillRuntimeBuilder, services.skillRuntimePolicyResolver,
     services.toolClients, services.tools,
@@ -474,7 +466,7 @@ proc startSessionIngress*(sm: var SessionManager;
           msg.channel, sessionReplyTo(msg)))
   startSessionOrchestrator(result.plan, services.cfg,
                            services.memory,
-                           services.streamFactory, bootstrap,
+                           bootstrap,
                            services.globalOutbox, services.log,
                            services.sandboxMode, services.sandboxRuntimeCmd, services.sandboxImage,
                            services.typingFn, services.searchFn,
