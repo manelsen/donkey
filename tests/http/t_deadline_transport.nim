@@ -322,6 +322,8 @@ proc runTests*() =
         "https://[2001:db8::1]"
       check urlOrigin("http://example.com") == "http://example.com"
       check urlOrigin("HTTPS://api.example.com/x") == "HTTPS://api.example.com"
+      check urlOrigin("http://my_host-1.local:80/x") ==
+        "http://my_host-1.local:80"
 
     test "urlOrigin reports invalid URLs without scheme or host":
       check urlOrigin("example.com/path") == "(invalid URL)"
@@ -332,6 +334,10 @@ proc runTests*() =
       check urlOrigin("/bot123:SECRET/next?url=https://x") == "(invalid URL)"
       check urlOrigin("?key=SECRET2&u=https://x") == "(invalid URL)"
       check urlOrigin("1http://host") == "(invalid URL)"
+      check urlOrigin("https://user:SECRET:443/path") == "(invalid URL)"
+      check urlOrigin("https://bot SECRET/x") == "(invalid URL)"
+      check urlOrigin("https://a%40SECRET/x") == "(invalid URL)"
+      check urlOrigin("https://[SECRET]/x") == "(invalid URL)"
 
     test "redirects follow the limit; zero returns the redirect itself":
       let held = transportRequest(TransportRequest(

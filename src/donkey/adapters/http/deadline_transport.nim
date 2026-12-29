@@ -183,6 +183,17 @@ func urlOrigin*(url: string): string =
       host = hostPort
   if host.len == 0:
     return "(invalid URL)"
+  if host[0] == '[':
+    let inner = host[1 ..< host.len - 1]
+    if inner.len == 0 or ':' notin inner:
+      return "(invalid URL)"
+    for ch in inner:
+      if ch notin {'0' .. '9', 'a' .. 'f', 'A' .. 'F', ':', '.'}:
+        return "(invalid URL)"
+  else:
+    for ch in host:
+      if ch notin {'A' .. 'Z', 'a' .. 'z', '0' .. '9', '-', '.', '_'}:
+        return "(invalid URL)"
   scheme & "://" & host & portPart
 
 func deadlineError(request: TransportRequest): string =
