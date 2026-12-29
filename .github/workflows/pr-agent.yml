@@ -51,11 +51,12 @@ jobs:
           config.fallback_models: '["openai/deepseek-v4.1-flash"]'
           # Not in PR-Agent's token table. The gateway's catalog gives 1M
           # context and 384k max output. Both caps are needed because
-          # max_model_tokens clamps every model (default 32k). 128k is our own
-          # output cap, taken from the window, leaving about 870k for the prompt.
+          # max_model_tokens clamps every model (default 32k). 384k is the
+          # gateway's maximum output for this model; it is taken from the
+          # window, leaving about 616k for the prompt.
           config.custom_model_max_tokens: "1000000"
           config.max_model_tokens: "1000000"
-          config.max_output_tokens: "128000"
+          config.max_output_tokens: "384000"
           # Reasoning is high; the gateway accepts low, high and max for this model.
           # Reasoning tokens count against max_output_tokens: on OpenRouter an older
           # release at times spent the whole cap and answered nothing (donkey#122),
