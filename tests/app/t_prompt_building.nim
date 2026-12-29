@@ -139,6 +139,13 @@ proc runTests*() =
       check "temporariamente" in text
       check "ocorreu um erro" notin text
 
+    test "deadline and credit messages are not shadowed by the auth rule":
+      check "crédito" in genericProviderErrorText(
+        "HTTP 402: this API key has insufficient credits")
+      check "temporariamente" in genericProviderErrorText(
+        "HTTP request exceeded its deadline: http://localhost:4010/v1/chat/completions")
+      check "autenticação" in genericProviderErrorText("HTTP 401: invalid api key")
+
 proc runTurnContextTests*() =
   suite "the turn's context (E8.1)":
     test "recall, recent context, commitments and the skills index, in that order":
