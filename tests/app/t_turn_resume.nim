@@ -33,13 +33,9 @@ proc makeServices(base: string; outbox: AsyncQueue[OutboundMessage];
                   journal: TurnJournalPort;
                   isRevoked: ProfileCheck = nil): SessionIngressServices =
   let memory = MdFileAdapter(paddocksDir: base / "paddocks")
-  let stubComplete: CompleteFn =
-    proc(req: CompletionRequest): Result[CompletionResponse, string] =
-      ok(CompletionResponse(text: "ok"))
   result = buildSessionIngressServices(
     memory = memory.toRuntimePort(),
     cfg = DonkeyConfig(defaultProvider: "openai", defaultModel: "gpt-4o"),
-    completeFn = stubComplete, streamFactory = StreamFactory(),
     toolClients = @[], tools = @[], globalOutbox = outbox,
     log = newLogger("test-turn-resume"), sandboxMode = smNone,
     sandboxRuntimeCmd = "", sandboxImage = "", typingFn = nil, searchFn = nil,

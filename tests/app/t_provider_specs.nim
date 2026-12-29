@@ -2,7 +2,7 @@
 ##
 ## Every case below is the behaviour the hardcoded `case` had before US-001.
 
-import std/[options, os, strutils, tempfiles, unittest]
+import std/[atomics, options, os, strutils, tempfiles, unittest]
 import chronos
 import donkey/adapters/state/installation_id
 import donkey/app/credential_runtime
@@ -51,6 +51,15 @@ proc failingRouteBuilder(spec: ProviderSpec): ProviderBundle {.gcsafe, nimcall.}
   ProviderBundle(completeFn: proc(req: CompletionRequest):
       Result[CompletionResponse, string] {.gcsafe, raises: [].} =
     err("selected route failed"))
+
+var gProviderCalls: Atomic[int]  ## async completions run on a worker thread
+
+proc countingFailingBuilder(spec: ProviderSpec): ProviderBundle {.gcsafe, nimcall.} =
+  let route = spec.providerName & "/" & spec.modelName
+  ProviderBundle(completeFn: proc(req: CompletionRequest):
+      Result[CompletionResponse, string] {.gcsafe, raises: [].} =
+    gProviderCalls.atomicInc
+    err(route & " failed"))
 
 proc runTests*() =
   suite "buildProviderSpec parity":
@@ -103,21 +112,29 @@ proc runTests*() =
       check inherited(UserId("other"), "something happened").text == "gemini/instance"
       check inherited(UserId("selected"), "something happened").text == "deepseek/chat-second"
 
-    test "a strict personal background route never reaches the global fallback":
+    test "a failed selection is the turn's error, with no other provider called":
       setCredentialForTest("DEEPSEEK_API_KEY", "key")
-      let prefs = "provider = \"deepseek\"\nmodel = \"chat-model\""
-      let fallback: CompleteFn = proc(req: CompletionRequest):
-          Result[CompletionResponse, string] {.gcsafe, raises: [].} =
-        ok(CompletionResponse(text: "wrong provider"))
-      let routed = buildAsyncCompleteFn(prefs, failingRouteBuilder,
-                                        fallbackCompleteFn = fallback)
-      let sync = buildFallbackFn(buildCompleteFn(prefs, failingRouteBuilder), @[fallback])
-      let strict = CompletionRequest(providerStrict: true,
-        providerOverride: "deepseek", modelOverride: "chat-model")
-      check (waitFor routed(strict)).isErr
-      check sync(strict).isErr
-      check (waitFor routed(CompletionRequest())).get.text == "wrong provider"
-      check sync(CompletionRequest()).get.text == "wrong provider"
+      setCredentialForTest("OPENROUTER_API_KEY", "key")
+      let memory = MemoryRuntimePort(loadContext:
+        proc(uid: UserId): UserContext {.gcsafe, raises: [].} =
+          UserContext(userId: uid, preferencesMd:
+            "provider = \"deepseek\"\nmodel = \"chat-model\""))
+      let plan = withSessionCompleteFn(countingFailingBuilder, memory,
+        UserId("u1"), ProviderDefaults(), nil, nil, nil, nil, nil,
+        plan = SessionBootstrapPlan(preferencesMd:
+          "provider = \"deepseek\"\nmodel = \"chat-model\""))
+      for strict in [false, true]:
+        let req = CompletionRequest(providerStrict: strict,
+          providerOverride: (if strict: "deepseek" else: ""),
+          modelOverride: (if strict: "chat-model" else: ""))
+        gProviderCalls.store(0)
+        let sync = plan.completeFn(req)
+        check sync.isErr and sync.error == "deepseek/chat-model failed"
+        check gProviderCalls.load == 1
+        gProviderCalls.store(0)
+        let asynced = waitFor plan.asyncCompleteFn(req)
+        check asynced.isErr and asynced.error == "deepseek/chat-model failed"
+        check gProviderCalls.load == 1
 
     test "opencode IDs are independent per conversation and stable on resume":
       let root = createTempDir("donkey-opencode-session-", "")

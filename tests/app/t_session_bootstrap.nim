@@ -522,7 +522,7 @@ model = "gemini-2.5-flash"
       defer: setCredentialForTest("GEMINI_API_KEY", "")
       setCredentialForTest("GEMINI_API_KEY", "test-gemini-key")
       let plan = (loadSessionContext(memory, userId) |> loadSessionBootstrapPlan) |>->
-        withSessionCompleteFn(nil, e34RuntimeBuilder, memory, userId,
+        withSessionCompleteFn(e34RuntimeBuilder, memory, userId,
                               ProviderDefaults(), nil, nil, nil, nil, nil,
                               mediaReader = "")
       check counter.loads == 1

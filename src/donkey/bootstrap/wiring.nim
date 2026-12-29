@@ -48,7 +48,6 @@ import donkey/adapters/provider/runtime_builder
 import donkey/adapters/memory/md_file
 when HasGraphBackend:
   import donkey/adapters/memory/multigraph_runtime
-import donkey/adapters/provider/openrouter
 import donkey/adapters/http/std_http
 import donkey/adapters/channel/telegram
 import donkey/adapters/channel/telegram_bots
@@ -86,7 +85,6 @@ import donkey/domain/providers/descriptors
 import donkey/domain/tools/browser_pure
 import donkey/ports/channel
 import donkey/ports/memory
-import donkey/ports/provider
 import donkey/ports/tool
 import donkey/app/session_manager
 import donkey/app/session_ingress
@@ -392,26 +390,6 @@ proc loadDaemonToolBundle*(cfg: DonkeyConfig; log: Logger): DaemonToolBundle =
       ))
     result.clients.add(browserPort)
 
-proc makeProviderFn[A](a: A): CompleteFn =
-  makeFn(a)
-
-proc openRouterKey*(env: Environment): string =
-  let openRouter = descriptorOr("openrouter")
-  if openRouter.envNames.len > 0: env.get(openRouter.envNames[0]) else: ""
-
-proc openRouterStream*(apiKey: string): StreamFn {.nimcall, gcsafe.} =
-  ## Runs on the stream thread: the adapter and its closure are built there.
-  newOpenRouterAdapter(apiKey).makeStreamFn()
-
-proc buildGlobalProviderBundle*(env: Environment): GlobalProviderBundle =
-  let orKey = openRouterKey(env)
-  let orAdapter = newOpenRouterAdapter(orKey)
-  result.completeFn = if orKey.len > 0: makeProviderFn(orAdapter) else: nil
-  result.streamFactory =
-    if orKey.len > 0: StreamFactory(build: openRouterStream, credential: orKey,
-                                 provider: "openrouter")
-    else: StreamFactory()
-
 func routeCostProviderIds*(): seq[string] =
   ## Cost hints cover every provider that has a descriptor.
   for descriptor in providerDescriptors():
@@ -463,9 +441,6 @@ proc initDaemonServices*(cfg: DonkeyConfig;
   result.mcpHttp = toolBundle.mcpHttp
   result.skills = toolBundle.skills
 
-  let providerBundle = buildGlobalProviderBundle(cfg.env)
-  result.globalCompleteFn = providerBundle.completeFn
-  result.globalStreamFactory = providerBundle.streamFactory
   result.tgTypingFn = makeTgTypingFn(env.telegramToken, env.identityPath,
                                      cfg.env.stripped("DONKEY_TELEGRAM_API_BASE"),
                                      telegramSettings(cfg.env), log)

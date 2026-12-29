@@ -573,8 +573,6 @@ func buildDaemonSessionServices(ctx: DaemonContext;
   result = buildSessionIngressServices(
     memory.toRuntimePort(),
     cfg,
-    ctx.services.globalCompleteFn,
-    ctx.services.globalStreamFactory,
     ctx.services.toolClients,
     ctx.services.tools,
     ctx.runtime.globalOutbox,

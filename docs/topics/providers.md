@@ -76,6 +76,12 @@ model is selected, the instance defaults apply. The opt-in auxiliary
 `DONKEY_PROACTIVE_MODEL` and `DONKEY_REVIEW_PROVIDER` / `DONKEY_REVIEW_MODEL`
 remain defaults for people without a personal selection.
 
+There is no fixed fallback provider. When the selected model fails, in chat or
+in unattended work, the turn ends with that provider's error and no other
+provider is called, not even to explain the error. Trying several providers in
+order happens only with `provider = "auto"`, or when neither the person nor the
+instance selected one.
+
 Specialized media readers, transcription/speech models and explicitly selected
 named agents remain separately configurable. Ordinary reminders that only
 deliver stored text do not need a model.

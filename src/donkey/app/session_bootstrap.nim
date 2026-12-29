@@ -64,7 +64,6 @@ type
     asyncCompleteFn*: AsyncCompleteFn
     readerCompleteFn*: AsyncCompleteFn  ## leitor multimodal configurado (E18.4), nil = desligado
     streamRouting*:   StreamRouting
-    errorExplainFn*: CompleteFn
     paddockDir*:    string
     clients*:       seq[ToolRuntimePort]
     tools*:         seq[ToolDescription]
@@ -79,7 +78,6 @@ type
     asyncCompleteFn*: AsyncCompleteFn
     readerCompleteFn*: AsyncCompleteFn  ## leitor multimodal configurado (E18.4), nil = desligado
     streamRouting*:   StreamRouting
-    errorExplainFn*: CompleteFn
     clients*:       seq[ToolRuntimePort]
     tools*:         seq[ToolDescription]
     providerLabel*: string
@@ -333,8 +331,7 @@ proc buildAsyncCompleteFn*(preferencesMd: string;
                              routingCostHook: RoutingCostHook = nil;
                              routingProviderCooldownHook: RoutingProviderCooldownHook = nil;
                              credentialResultHook: CredentialResultHook = nil;
-                             credentialNextHook: CredentialNextHook = nil;
-                             fallbackCompleteFn: CompleteFn = nil
+                             credentialNextHook: CredentialNextHook = nil
                             ): AsyncCompleteFn {.gcsafe.} =
   ## Async twin of buildCompleteFn: selection/hooks run on the event loop,
   ## while only the provider call itself runs on a worker.
@@ -404,29 +401,7 @@ proc buildAsyncCompleteFn*(preferencesMd: string;
         retriedWithoutImages = true
         attemptReq = withoutInlineImages(attemptReq)
         continue
-      if fallbackCompleteFn != nil and not attemptReq.providerStrict:
-        ## If every selection refused the inline image, do not hand that same
-        ## image to the fallback: its error (a 503, say) would not look like an
-        ## image rejection, and the turn-level retry would never run. Surface
-        ## the rejection so the turn retries once in text — and only then may
-        ## the fallback be used.
-        if allImageRejections and hasInlineImages(attemptReq):
-          return err(lastErr)
-        try:
-          return fallbackCompleteFn(attemptReq)
-        except Exception as e:  ## effect boundary: callee raises are unannotated
-          return asyncCompleteErr(e.msg)
       return err(lastErr)
-
-proc buildFallbackFn*(primary: CompleteFn; fallbacks: seq[CompleteFn]): CompleteFn =
-  result = proc(req: CompletionRequest): Result[CompletionResponse, string]
-               {.gcsafe, raises: [].} =
-    let r = primary(req)
-    if r.isOk or req.providerStrict: return r
-    for fb in fallbacks:
-      let r2 = fb(req)
-      if r2.isOk: return r2
-    r
 
 func providerLabelFromPrefs*(prefs: string): string =
   parseSmartRoutingPrefs(prefs).routingLabel
@@ -767,7 +742,6 @@ proc mergeUserSkillsIntoSession*(skillsDir: string;
 
 proc buildSessionCompleteFn*(memory: MemoryRuntimePort;
                              userId: UserId;
-                             fallbackCompleteFn: CompleteFn;
                              providerRuntimeBuilder: ProviderRuntimeBuilder;
                              providerDefaults = ProviderDefaults();
                              routingHook: RoutingTelemetryHook = nil;
@@ -775,14 +749,14 @@ proc buildSessionCompleteFn*(memory: MemoryRuntimePort;
                              routingFeedbackHook: RoutingFeedbackHook = nil;
                              routingCostHook: RoutingCostHook = nil;
                              routingProviderCooldownHook: RoutingProviderCooldownHook = nil): CompleteFn {.gcsafe.} =
+  ## The person's routed completion, preferences read on every call. Its
+  ## error is the turn's error: there is no other provider behind it.
   result = proc(req: CompletionRequest): Result[CompletionResponse, string] =
     let preferencesMd = memory.loadContext(userId).preferencesMd
-    let primary = buildCompleteFn(
+    buildCompleteFn(
       applyProviderDefaults(preferencesMd, providerDefaults),
       providerRuntimeBuilder, routingHook, routingResultHook,
-      routingFeedbackHook, routingCostHook, routingProviderCooldownHook)
-    let fallbacks = if fallbackCompleteFn != nil: @[fallbackCompleteFn] else: @[]
-    buildFallbackFn(primary, fallbacks)(req)
+      routingFeedbackHook, routingCostHook, routingProviderCooldownHook)(req)
 
 proc loadSessionBootstrapPlan*(input: SessionContext): SessionBootstrapPlan {.gcsafe.} =
   let ctx = input
@@ -864,8 +838,7 @@ proc buildFluidDecider*(memory: MemoryRuntimePort;
     FluidDecision(text: if text.toLowerAscii == "nada": "" else: text,
                   costUsd: cost)
 
-proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
-                            providerRuntimeBuilder: ProviderRuntimeBuilder;
+proc withSessionCompleteFn*(providerRuntimeBuilder: ProviderRuntimeBuilder;
                             memory: MemoryRuntimePort;
                             userId: UserId;
                             providerDefaults: ProviderDefaults;
@@ -879,7 +852,7 @@ proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
   result = plan
   result.readerCompleteFn = buildReaderCompleteFn(mediaReader, providerRuntimeBuilder)
   result.completeFn = buildSessionCompleteFn(
-    memory, userId, fallbackCompleteFn, providerRuntimeBuilder, providerDefaults,
+    memory, userId, providerRuntimeBuilder, providerDefaults,
     routingHook, routingResultHook, routingFeedbackHook, routingCostHook,
     routingProviderCooldownHook)
   if providerRuntimeBuilder != nil:
@@ -891,14 +864,12 @@ proc withSessionCompleteFn*(fallbackCompleteFn: CompleteFn;
                                   error: string) {.gcsafe.} =
         noteCredentialResult(providerName, key, ok, error),
       credentialNextHook = proc(providerName, currentKey: string): string {.gcsafe.} =
-        nextCredentialKey(providerName, currentKey),
-      fallbackCompleteFn = fallbackCompleteFn)
+        nextCredentialKey(providerName, currentKey))
     result.streamRouting = StreamRouting(
       route: buildStreamRouteFn(
         applyProviderDefaults(plan.preferencesMd, providerDefaults),
         routingFeedbackHook, routingCostHook, routingProviderCooldownHook),
       runtime: providerRuntimeBuilder)
-  result.errorExplainFn = fallbackCompleteFn
 
 func scopedRequest(req: CompletionRequest; conversationId: string): CompletionRequest =
   result = req
@@ -925,7 +896,6 @@ proc withConversationAffinity*(bootstrap: SessionBootstrap;
   result.completeFn = scopeComplete(bootstrap.completeFn, affinity)
   result.asyncCompleteFn = scopeAsyncComplete(bootstrap.asyncCompleteFn, affinity)
   result.readerCompleteFn = scopeAsyncComplete(bootstrap.readerCompleteFn, affinity)
-  result.errorExplainFn = scopeComplete(bootstrap.errorExplainFn, affinity)
   let route = bootstrap.streamRouting.route
   if route != nil:
     result.streamRouting.route = proc(req: CompletionRequest): Option[ProviderSpec]
@@ -944,7 +914,6 @@ func finalizeSessionBootstrap*(plan: SessionBootstrapPlan): SessionBootstrap =
     asyncCompleteFn: plan.asyncCompleteFn,
     readerCompleteFn: plan.readerCompleteFn,
     streamRouting: plan.streamRouting,
-    errorExplainFn: plan.errorExplainFn,
     paddockDir: plan.paddockDir,
     clients: plan.clients,
     tools: plan.tools,
@@ -966,7 +935,6 @@ proc buildSessionToolBundle*(memory:      MemoryRuntimePort;
 
 proc buildSessionBootstrap*(memory:      MemoryRuntimePort;
                             userId:      UserId;
-                            completeFn:  CompleteFn;
                             providerRuntimeBuilder: ProviderRuntimeBuilder;
                             providerDefaults = ProviderDefaults();
                             skillRuntimeBuilder: SkillRuntimeBuilder;
@@ -986,7 +954,7 @@ proc buildSessionBootstrap*(memory:      MemoryRuntimePort;
     (((loadSessionContext(memory, userId, providerDefaults) |>
        loadSessionBootstrapPlan) |>->
        withSessionCompleteFn(
-         completeFn, providerRuntimeBuilder, memory, userId, providerDefaults,
+         providerRuntimeBuilder, memory, userId, providerDefaults,
          routingHook, routingResultHook, routingFeedbackHook, routingCostHook,
          routingProviderCooldownHook, mediaReader = mediaReader)) |>->
        withSessionToolBundle(toolBundle)) |>

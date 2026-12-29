@@ -661,9 +661,9 @@ proc runToolLoop*(globalOutbox: AsyncQueue[OutboundMessage];
     ## selects, and only if its stream carries tool calls
     ## (descriptors.streamsToolCalls); otherwise the round is not streamed.
     ## It never falls back to the session's factory then: that would stream
-    ## from a provider and model routing did not pick. Without a route (no
-    ## provider runtime), the session's factory as before, which streams
-    ## tool calls only through OpenRouter.
+    ## from a provider and model routing did not pick. Without a route, the
+    ## caller's factory (the daemon passes an empty one), which streams tool
+    ## calls only when the provider label is OpenRouter.
     var roundFactory = streamFactory
     var factoryStreamsTools = providerLabel.toLowerAscii().startsWith("openrouter")
     var routeKnown = false

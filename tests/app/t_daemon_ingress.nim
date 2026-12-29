@@ -37,15 +37,11 @@ proc makeTestServices(memory: MdFileAdapter;
                       isRevoked: ProfileCheck = nil;
                       isDmAllowed: ProfileCheck = nil;
                       dmPolicy: DmPolicy = DmPolicyOpen): SessionIngressServices =
-  let stubComplete: CompleteFn = proc(req: CompletionRequest): Result[CompletionResponse, string] =
-    ok(CompletionResponse(text: "ok"))
   let emptyClients: seq[ToolRuntimePort] = @[]
   let emptyTools: seq[ToolDescription] = @[]
   buildSessionIngressServices(
     memory = memory.toRuntimePort(),
     cfg = DonkeyConfig(defaultProvider: "openai", defaultModel: "gpt-4o"),
-    completeFn = stubComplete,
-    streamFactory = StreamFactory(),
     toolClients = emptyClients,
     tools = emptyTools,
     globalOutbox = outbox,
